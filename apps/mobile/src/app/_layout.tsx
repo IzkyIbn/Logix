@@ -5,7 +5,6 @@ import { PortalHost } from "@rn-primitives/portal";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useColorScheme } from "nativewind";
 import { roleHasPermission } from "@starter/shared/permissions";
 import { siteConfig } from "@starter/shared/site";
 import { authClient } from "@/lib/auth-client";
@@ -16,7 +15,6 @@ import { NAV_THEME } from "@/lib/theme";
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const { colorScheme } = useColorScheme();
   const [queryClient] = useState(createQueryClient);
   const { data: session, isPending } = authClient.useSession();
   const userId = session?.user.id;
@@ -40,12 +38,13 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider
-        value={NAV_THEME[colorScheme === "dark" ? "dark" : "light"]}
+        value={NAV_THEME.dark}
       >
-        <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
-        <Stack>
+        <StatusBar style="light" />
+        <Stack screenOptions={{ contentStyle: { backgroundColor: "#060A14" } }}>
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
-            <Stack.Screen name="index" options={{ title: siteConfig.name }} />
+            <Stack.Screen name="index" options={{ headerShown: false, title: siteConfig.name }} />
+            <Stack.Screen name="[screen]" options={{ headerShown: false }} />
             <Stack.Screen name="notes" options={{ title: "Notes" }} />
             <Stack.Protected guard={isAdmin} redirectTo="/">
               <Stack.Screen name="admin" options={{ title: "Admin" }} />

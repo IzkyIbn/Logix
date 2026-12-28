@@ -8,7 +8,7 @@ import starter from "../../starter.config.json";
 
 // Store identifiers. Change the prefix to a reverse domain you own before the
 // first store build; the scheme keeps each derivative's identifier unique.
-const appId = `com.ngodingpakeai.${starter.scheme}`;
+const appId = "com.stoky.kyy";
 
 // The API's development port, from BETTER_AUTH_URL in the shell or the
 // repository root's .env.local / .env (the same precedence as the API). Only
@@ -39,7 +39,7 @@ export default (): ExpoConfig => ({
   scheme: starter.scheme,
   orientation: "portrait",
   icon: "./assets/images/icon.png",
-  userInterfaceStyle: "automatic",
+  userInterfaceStyle: "dark",
   ios: {
     bundleIdentifier: appId,
     icon: "./assets/expo.icon",
@@ -47,7 +47,7 @@ export default (): ExpoConfig => ({
   android: {
     package: appId,
     adaptiveIcon: {
-      backgroundColor: "#E6F4FE",
+      backgroundColor: "#060A14",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -56,13 +56,15 @@ export default (): ExpoConfig => ({
   },
   plugins: [
     "expo-router",
+    ["expo-camera", { cameraPermission: "Stoky menggunakan kamera untuk memindai tipe HP." }],
+    ["expo-image-picker", { photosPermission: "Stoky mengakses galeri untuk memilih foto referensi dan hasil pindai." }],
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#ffffff",
+        backgroundColor: "#060A14",
         image: "./assets/images/splash-icon.png",
         imageWidth: 76,
-        dark: { backgroundColor: "#0a0a0a" },
+        dark: { backgroundColor: "#060A14" },
       },
     ],
   ],
