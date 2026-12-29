@@ -17,6 +17,9 @@ apps/mobile/android/
 .env*
 !.env.example
 .data/
+apps/worker/.wrangler/
+apps/worker/.dev.vars
+apps/worker/dist/
 *.db
 *.db-shm
 *.db-wal

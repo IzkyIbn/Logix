@@ -20,6 +20,7 @@ catalog:
 # Dependency install scripts are blocked unless reviewed here.
 allowBuilds:
   esbuild: true
+  workerd: true
   # Prebuilt binaries ship as optional dependencies; their fallback compile
   # scripts are not needed.
   "@parcel/watcher": false

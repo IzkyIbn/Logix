@@ -1,10 +1,10 @@
-<!-- PRD versi 12 dari BikinPakeAI. File ini ditimpa oleh `npx @bikinpakeai/cli plan pull`: ubah PRD di BikinPakeAI, bukan di sini. -->
+<!-- PRD versi 14 dari BikinPakeAI. File ini ditimpa oleh `npx @bikinpakeai/cli plan pull`: ubah PRD di BikinPakeAI, bukan di sini. -->
 
 # PRD — Project Requirements Document
 
 ## 1. Overview
 
-Aplikasi ini bernama **Stoky** (package name Android / bundle id iOS **`com.stoky.kyy`**) — **aplikasi HP untuk pemilik toko servis handphone** yang dipakai sendiri sehari-hari. Masalah utamanya: pencatatan stok sparepart (LCD, baterai, konektor charger, IC, dll.) biasanya masih manual atau di buku, sehingga sering selisih, tidak tahu stok tinggal berapa, dan sulit menghitung untung. Di sisi lain, saat teknisi menerima servis, sering harus menebak-nebak tipe HP dan mengecek satu-satu apakah sparepart-nya ada di rak.
+Aplikasi ini bernama **Logix** (package name Android / bundle id iOS **`com.logix.kyy`**) — **aplikasi HP untuk pemilik toko servis handphone** yang dipakai sendiri sehari-hari. Masalah utamanya: pencatatan stok sparepart (LCD, baterai, konektor charger, IC, dll.) biasanya masih manual atau di buku, sehingga sering selisih, tidak tahu stok tinggal berapa, dan sulit menghitung untung. Di sisi lain, saat teknisi menerima servis, sering harus menebak-nebak tipe HP dan mengecek satu-satu apakah sparepart-nya ada di rak.
 
 Tujuan utama aplikasi:
 
@@ -21,7 +21,7 @@ Hasil akhir: pemilik toko punya satu aplikasi di HP untuk tahu stok sekarang, ca
 **Kebutuhan utama proyek**
 
 - **Platform:** aplikasi mobile (Android & iOS) berbasis **Expo**, terhubung ke **REST API yang berjalan di Cloudflare Workers**, dengan **Cloudflare D1** sebagai database dan **Cloudflare R2** untuk foto. **Semua data tinggal di Cloudflare** — tidak ada server, database, atau file yang disimpan di PC/laptop toko.
-- **Identitas aplikasi:** nama yang tampil di HP (di bawah ikon) adalah **Stoky**; **package name Android `com.stoky.kyy`**, **bundle id iOS `com.stoky.kyy`**, dan slug Expo `stoky`. Identitas ini dipakai konsisten di konfigurasi aplikasi, proses build, dan seluruh layar (mis. judul di layar login dan struk).
+- **Identitas aplikasi:** nama yang tampil di HP (di bawah ikon) adalah **Logix**; **package name Android `com.logix.kyy`**, **bundle id iOS `com.logix.kyy`**, dan slug Expo `logix`. Identitas ini dipakai konsisten di konfigurasi aplikasi, proses build, dan seluruh layar (mis. judul di layar login dan struk).
 - **Pengguna:** saat ini hanya pemilik toko (satu pengguna nyata), tetapi sistem mengakui "akun teknisi" agar nanti mudah ditambah bila toko punya karyawan.
 - **Login wajib** untuk melindungi data stok dan transaksi; pemilik bisa **mengatur profilnya sendiri** kapan saja (nama, email, nomor HP, foto profil, ganti kata sandi) — semuanya tersimpan di Cloudflare.
 - **Pencatatan stok harus cepat dilakukan di HP** — idealnya 3–4 ketukan untuk satu barang masuk/keluar, karena dilakukan sambil berdiri di toko.
@@ -33,7 +33,7 @@ Hasil akhir: pemilik toko punya satu aplikasi di HP untuk tahu stok sekarang, ca
 - **Data tipe HP dan kompatibilitas sparepart harus bisa ditambah sendiri oleh pemilik toko** lewat aplikasi, karena model HP baru terus muncul.
 - **Aplikasi belajar dari koreksi — lewat pilihan "Bukan ini":** bila hasil kenali salah, pengguna menekan **"Bukan ini"** lalu memilih tipe HP yang benar (atau mengetik kode modelnya). Sistem menyimpan pasangan **salah → benar** itu, memakai foto pindai sebagai **foto referensi berlabel** untuk model yang benar, **memperbaiki pemetaan kode model** bila kode yang terbaca ternyata milik model lain, dan **menurunkan skor kandidat yang pernah ditolak** pada foto dengan ciri kamera serupa. Semua koreksi berlaku otomatis untuk pemindaian berikutnya — tanpa melatih ulang model AI dan tanpa biaya — sehingga kesalahan yang sama tidak terulang.
 - **Bila ragu, aplikasi bertanya — bukan menebak:** kalau ada dua model atau lebih yang sama-sama mungkin, aplikasi mengajukan **1–3 pertanyaan singkat pilihan ganda** tentang ciri yang membedakan kandidat (mis. "Ada sensor sidik jari di punggung?", "Modul kameranya bulat atau kotak?", "Flash-nya di dalam modul atau di samping?"). Pengguna cukup mengetuk jawabannya (boleh dilewati), hasil langsung menyempit; jawaban itu juga disimpan sebagai **konfirmasi ciri** model, sehingga pertanyaan yang sama tidak perlu ditanya lagi.
-- **Tampilan memakai tema gelap HUD "Stoky HUD"** — latar biru-hitam, permukaan gelap, aksen cyan menyala, sudut membulat, dan tipografi monospace untuk angka & kode model. Satu set token warna/tipografi/spacing/radius/elevasi dipakai di semua layar (rinciannya di bab 8), bukan warna yang diatur per layar.
+- **Tampilan memakai tema gelap HUD "Logix HUD"** — latar biru-hitam, permukaan gelap, aksen cyan menyala, sudut membulat, dan tipografi monospace untuk angka & kode model. Satu set token warna/tipografi/spacing/radius/elevasi dipakai di semua layar (rinciannya di bab 8), bukan warna yang diatur per layar. Identitas visualnya memakai **logo Logix**: ikon kaca gelap bersudut membulat dengan jalur sirkuit neon huruf "L" bergradasi cyan → ungu, dipakai di ikon aplikasi, splash screen, dan layar login.
 - **Hemat biaya — hosting 100% Cloudflare, Rp 0/bulan:** API di **Cloudflare Workers**, database di **Cloudflare D1**, foto di **Cloudflare R2**, pengenalan gambar di **Workers AI**. Semuanya masuk paket gratis: tidak ada VPS, tidak ada komputer toko yang harus menyala, tidak ada tagihan bulanan, dan tidak ada layanan berbayar yang dipakai.
 - **Keamanan dasar:** foto dan data transaksi hanya bisa diakses setelah login; foto disimpan di bucket R2 yang bersifat privat dan hanya bisa dibuka lewat tautan sementara yang dibuat API.
 
@@ -50,7 +50,7 @@ Hasil akhir: pemilik toko punya satu aplikasi di HP untuk tahu stok sekarang, ca
 7. **Peringatan Stok Minim** — memakai dua ambang yang diisi pemilik (**Menipis ≤** dan **Aman ≥**); status tiap barang dihitung otomatis (**Habis** / **Menipis** / **Aman**) dan ditampilkan sebagai chip berwarna (Habis = merah, Menipis = kuning, Aman = hijau). Daftar barang Habis & Menipis tampil mencolok di halaman utama.
 8. **Pencarian Cepat** — cari sparepart berdasarkan nama, SKU, kategori, merek HP, merek part, atau kode pemasok, plus filter status (Aman / Menipis / Habis) dan kategori.
 9. **Simpanan Lokal & Sinkronisasi** — aplikasi menyimpan salinan data master, stok, dan tipe HP di HP agar layar terbuka instan dan tetap terbaca saat sinyal jelek; salinan diperbarui otomatis setiap kali data berubah di cloud, dengan penanda "terakhir diperbarui".
-10. **Tema Gelap HUD "Stoky HUD" (Design System)** — seluruh layar memakai satu bahasa visual gelap futuristik bergaya HUD: latar biru-hitam (#060A14), permukaan #101626, garis tipis, sudut membulat, aksen cyan menyala (#0DE5FF), dan glow halus pada elemen aktif. Termasuk token warna, skala tipografi (angka & kode model pakai font monospace), spacing kelipatan 4, radius, 5 level elevasi, serta komponen dasar (tombol, input, chip, alert, kartu, navigasi bawah) yang dipakai seragam — rincian di bab 8.
+10. **Tema Gelap HUD "Logix HUD" (Design System)** — seluruh layar memakai satu bahasa visual gelap futuristik bergaya HUD: latar biru-hitam (#060A14), permukaan #101626, garis tipis, sudut membulat, aksen cyan menyala (#0DE5FF), dan glow halus pada elemen aktif. Termasuk token warna, skala tipografi (angka & kode model pakai font monospace), spacing kelipatan 4, radius, 5 level elevasi, serta komponen dasar (tombol, input, chip, alert, kartu, navigasi bawah) yang dipakai seragam, termasuk **logo & ikon aplikasi (ikon kaca bersirkuit neon huruf "L")** untuk ikon HP, splash screen, dan layar login — rincian di bab 8.
 
 ### Fase 2 — Kasir Teknisi
 
@@ -654,8 +654,8 @@ Sisi aplikasi HP memakai template **"Starter Mobile" v0.1.0 (NgodingPakeAI)** �
 | Lapisan | Teknologi | Kegunaan |
 |---|---|---|
 | Aplikasi HP | **Expo (React Native)** + TypeScript | Semua layar: beranda, stok, kasir, kamera, laporan, profil. Navigasi & routing mengikuti template. |
-| Nama & identitas aplikasi | **Stoky** — package name Android / bundle id iOS **`com.stoky.kyy`**, slug Expo `stoky` | Nama yang tampil di HP (di bawah ikon & judul layar) dan identitas aplikasi saat dibangun/dipasang di Android & iOS. |
-| Tema & design system | Token desain di `src/theme/tokens.ts` (warna gelap + aksen cyan, tipografi, spacing, radius, elevasi) | Satu bahasa visual "Stoky HUD" di semua layar — rincian di bab 8. |
+| Nama & identitas aplikasi | **Logix** — package name Android / bundle id iOS **`com.logix.kyy`**, slug Expo `logix` | Nama yang tampil di HP (di bawah ikon & judul layar) dan identitas aplikasi saat dibangun/dipasang di Android & iOS. |
+| Tema & design system | Token desain di `src/theme/tokens.ts` (warna gelap + aksen cyan, tipografi, spacing, radius, elevasi) | Satu bahasa visual "Logix HUD" di semua layar — rincian di bab 8. |
 | Kamera | **expo-camera** (dan pemilih gambar untuk foto referensi) | Mengambil foto bagian belakang HP, kompresi sebelum dikirim. |
 | Simpanan lokal di HP | SQLite/AsyncStorage (sesuai template) | **Salinan** data master, stok, dan daftar tipe HP + **antrean transaksi offline**; sumber kebenaran tetap cloud. |
 | Backend / API | **Cloudflare Workers** + TypeScript (router ringan, mis. Hono) | REST API: auth, stok, transaksi, katalog, pengenalan HP, laporan, ringkasan beranda. |
@@ -687,13 +687,20 @@ Sisi aplikasi HP memakai template **"Starter Mobile" v0.1.0 (NgodingPakeAI)** �
 6. **Katalog referensi HP populer Indonesia** disiapkan sebagai data awal (seed) di D1 + R2: sekitar **150–300 model** yang paling sering masuk ke toko servis, masing-masing 1–3 foto bagian belakang (± 100–200 KB per foto setelah dikompres, total perkiraan < 100 MB — jauh di bawah batas 10 GB R2). Tiap model wajib membawa **kode model** (boleh lebih dari satu: varian 4G/5G, DS, region) dan **ciri fisik punggung** (jumlah lensa, susunan, bentuk & posisi modul, lebar modul dibanding lebar bodi, **posisi flash**, **posisi sensor sidik jari** bila ada di punggung) — keduanya yang dipakai saat mengenali. Sumber foto harus yang boleh dipakai ulang (foto resmi produsen/foto berlisensi bebas) atau **foto yang diambil sendiri di toko**; katalog bisa ditambah dan diperbarui lewat tombol "Perbarui katalog referensi" tanpa menggandakan model (kunci `seed_key`).
 7. **Domain tidak wajib.** Cukup pakai alamat bawaan Workers (`*.workers.dev`); domain kustom hanya tambahan bila pemilik sudah punya.
 8. **Karena data utamanya di cloud, sediakan jalan keluar untuk data:** menu ekspor CSV berkala (stok, mutasi, transaksi) sehingga pemilik tetap punya arsip sendiri, dan antrean offline memastikan transaksi tidak hilang saat internet putus.
-9. **Identitas aplikasi ditetapkan:** nama **Stoky**, package name Android **`com.stoky.kyy`**, bundle id iOS **`com.stoky.kyy`**, slug Expo `stoky`. Jangan diganti ke nama/package lain saat implementasi (mis. nama bawaan template), dan pastikan nama di konfigurasi build, nama yang tampil di HP, serta judul di layar login/struk sama-sama "Stoky".
+9. **Identitas aplikasi ditetapkan:** nama **Logix**, package name Android **`com.logix.kyy`**, bundle id iOS **`com.logix.kyy`**, slug Expo `logix`. Jangan diganti ke nama/package lain saat implementasi (mis. nama bawaan template), dan pastikan nama di konfigurasi build, nama yang tampil di HP, serta judul di layar login/struk sama-sama "Logix".
 
 Karena kerangka aplikasi Expo sudah tersedia, implementasi cukup **langsung menambah fitur di atasnya** dalam urutan fase: mulai dari master data & stok sparepart, lalu kasir teknisi, kemudian kamera pengenal tipe HP beserta katalog referensi HP populer, dan terakhir laporan.
 
-## 8. Tema & Gaya Visual — "Stoky HUD"
+## 8. Tema & Gaya Visual — "Logix HUD"
 
-Seluruh layar Stoky memakai **tema gelap futuristik bergaya HUD** sesuai lembar acuan *Product UI Styleguide* yang diberikan pemilik: latar biru-hitam gelap dengan grid halus, aksen cyan menyala, garis tipis, sudut membulat, dan glow lembut pada elemen aktif. Tema ini **dikunci** untuk semua layar (beranda, stok, kasir, kamera, laporan, profil) supaya tampilan terasa satu kesatuan.
+Seluruh layar Logix memakai **tema gelap futuristik bergaya HUD** sesuai lembar acuan *Product UI Styleguide* yang diberikan pemilik: latar biru-hitam gelap dengan grid halus, aksen cyan menyala, garis tipis, sudut membulat, dan glow lembut pada elemen aktif. Tema ini **dikunci** untuk semua layar (beranda, stok, kasir, kamera, laporan, profil) supaya tampilan terasa satu kesatuan.
+
+**Logo & ikon aplikasi — identitas visual Logix**
+
+- **Logo:** ikon berbentuk **rounded square kaca (glassmorphism)** di atas latar biru-hitam gelap — isi semi-transparan gelap, tepi bercahaya dengan **gradasi cyan → ungu-lavender**, dan di dalamnya **pola jalur sirkuit PCB neon yang membentuk huruf "L"** (pad lingkaran besar di kiri atas, beberapa jalur paralel dengan belokan 45°/90°, titik via/terminal kecil, ujung jalur membesar menjadi lingkaran di kanan bawah). Jalur utamanya bergradasi cyan → biru/ungu. Nuansa sirkuit elektronik ini selaras dengan bisnis sparepart & servis HP.
+- **Dipakai di:** ikon aplikasi (di bawah nama "Logix" pada launcher), **splash screen** (logo di tengah latar `#060A14`), layar login, header struk versi satu warna (hitam), dan halaman Profil / "Tentang aplikasi".
+- **Ukuran & format aset** (mengikuti ketentuan Expo dan toko aplikasi): iOS **1024×1024 PNG tanpa transparansi** (sistem yang membulatkan sudutnya); Google Play **512×512 PNG**; Android **adaptive icon** — kanvas 108 dp dengan **area aman ±66% (72 dp)**, layer depan berisi ikon sirkuit, layer belakang `#060A14`, plus layer `monochrome` opsional untuk themed icon.
+- **Aturan pakai:** logo dipakai tanpa teks nama di dalam ikon (nama "Logix" tampil dari konfigurasi aplikasi); jangan memotong logo sampai menyentuh tepi bingkai, jangan mengganti huruf "L" sirkuit dengan huruf lain, dan jangan menaruh logo di atas foto yang ramai (kontras turun).
 
 **Token warna** (beberapa kode pada lembar acuan terbaca ambigu, jadi dinormalkan ke nilai final berikut dan dipakai di kode)
 
@@ -713,6 +720,8 @@ Seluruh layar Stoky memakai **tema gelap futuristik bergaya HUD** sesuai lembar 
 | `warning` | `#FFC24B` | stok minim |
 | `danger` | `#FF5A6E` | gagal, batal, hapus |
 | `on-primary` | `#04121A` | teks di atas tombol cyan |
+| `accent-violet` | `#8B7BFF` | ujung gradasi jalur sirkuit logo, pasangan cyan di grafik & header aksen |
+| `gradient-brand` | linear `#0DE5FF → #8B7BFF` (±135°) | tepi ikon/logo, aksen tombol utama & header opsional |
 
 **Tipografi**
 
@@ -752,6 +761,7 @@ Seluruh layar Stoky memakai **tema gelap futuristik bergaya HUD** sesuai lembar 
 **Implementasi**
 
 - Semua nilai token ada di satu file `src/theme/tokens.ts` (warna, tipografi, spacing, radius, level elevasi); layar hanya memakai token, tidak ada warna hardcode.
+- Aset ikon & splash dibuat dari **satu file induk logo sirkuit 1024×1024** lalu diekspor ke ukuran yang dibutuhkan (1024 iOS tanpa transparansi, 512 Google Play, foreground + background adaptive Android, monochrome), dipasang lewat konfigurasi aplikasi (ikon & `expo-splash-screen`).
 - Konfigurasi Expo: `userInterfaceStyle: "dark"`, warna splash & latar `#060A14`, status bar terang (light content).
 - Glow dibuat dari border/overlay tipis, bukan blur berat, supaya ringan di HP kelas menengah dan tidak mengganggu performa kamera.
 - Struk untuk pelanggan tetap versi kertas putih (hitam di atas putih) agar bisa dicetak/dibagikan, walaupun aplikasinya bertema gelap.

@@ -1,0 +1,106 @@
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function bytesToBinary(bytes: Uint8Array) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return binary;
+}
+
+function toBase64Url(bytes: Uint8Array) {
+  return btoa(bytesToBinary(bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(value: string) {
+  const padded = value.replaceAll("-", "+").replaceAll("_", "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+}
+
+function hex(bytes: Uint8Array) {
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(value: string) {
+  return Uint8Array.from(value.match(/.{1,2}/g) ?? [], (pair) => Number.parseInt(pair, 16));
+}
+
+export async function hashPassword(password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 120_000 }, key, 256);
+  return `pbkdf2-sha256$120000$${hex(salt)}$${hex(new Uint8Array(bits))}`;
+}
+
+export async function verifyPassword(password: string, stored: string) {
+  const [scheme, rawIterations, rawSalt, rawExpected] = stored.split("$");
+  if (scheme !== "pbkdf2-sha256" || !rawIterations || !rawSalt || !rawExpected) return false;
+  const iterations = Number(rawIterations);
+  if (!Number.isInteger(iterations) || iterations < 50_000 || iterations > 500_000) return false;
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: fromHex(rawSalt), iterations }, key, 256),
+  );
+  const expected = fromHex(rawExpected);
+  if (bits.length !== expected.length) return false;
+  let difference = 0;
+  for (let index = 0; index < bits.length; index++) difference |= bits[index] ^ expected[index];
+  return difference === 0;
+}
+
+type TokenPayload = { sub: string; sid: string; exp: number; iat: number };
+
+export async function signToken(payload: TokenPayload, secret: string) {
+  const head = toBase64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${head}.${body}`)));
+  return `${head}.${body}.${toBase64Url(signature)}`;
+}
+
+export async function verifyToken(token: string, secret: string): Promise<TokenPayload | null> {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[2]), encoder.encode(`${parts[0]}.${parts[1]}`));
+    if (!valid) return null;
+    const payload = JSON.parse(decoder.decode(fromBase64Url(parts[1]))) as TokenPayload;
+    if (!payload.sub || !payload.sid || !Number.isFinite(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export async function signFileAccess(fileKey: string, secret: string, ttlSeconds = 600) {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`file:${fileKey}:${exp}`)));
+  return { exp, sig: toBase64Url(signature) };
+}
+
+export async function verifyFileAccess(fileKey: string, rawExp: string | null, rawSig: string | null, secret: string) {
+  if (!rawExp || !rawSig) return false;
+  const exp = Number(rawExp);
+  if (!Number.isInteger(exp) || exp <= Math.floor(Date.now() / 1000)) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    return await crypto.subtle.verify("HMAC", key, fromBase64Url(rawSig), encoder.encode(`file:${fileKey}:${exp}`));
+  } catch {
+    return false;
+  }
+}
+
+export async function sha256(data: ArrayBuffer | Uint8Array) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", copy.buffer)));
+}
+
+export function bytesToBase64(bytes: Uint8Array) {
+  return btoa(bytesToBinary(bytes));
+}

@@ -1,0 +1,25 @@
+export type Bindings = Omit<Cloudflare.Env, "APP_ORIGIN" | "ENVIRONMENT" | "TOKEN_TTL_SECONDS" | "JWT_SECRET"> & {
+  JWT_SECRET?: string;
+  APP_ORIGIN: string;
+  TRUSTED_ORIGINS?: string;
+  ENVIRONMENT?: string;
+  TOKEN_TTL_SECONDS?: string;
+};
+
+export type SessionUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: "owner" | "technician";
+  phone: string | null;
+  avatar_key: string | null;
+  is_active: number;
+};
+
+export type Variables = {
+  user: SessionUser;
+  sessionId: string;
+  requestId: string;
+};
+
+export type AppEnv = { Bindings: Bindings; Variables: Variables };

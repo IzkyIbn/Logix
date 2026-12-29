@@ -10,6 +10,8 @@ export default defineConfig([
     "**/dist/**",
     "**/.expo/**",
     "**/.turbo/**",
+    "**/.wrangler/**",
+    "**/worker-configuration.d.ts",
   ]),
   js.configs.recommended,
   ...tseslint.configs.recommended,
