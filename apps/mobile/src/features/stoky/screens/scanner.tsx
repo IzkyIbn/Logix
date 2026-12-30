@@ -74,7 +74,21 @@ const route = (screen: string, params?: Record<string, string>) => ({
 });
 
 function prettyFeature(value: string) {
-  return value.replaceAll("_", " ").replaceAll("-", " ");
+  const labels: Record<string, string> = {
+    dalam_layar: "Di layar (in-display)",
+    samping_tombol_power: "Di tombol power samping",
+    tengah_atas: "Di tengah punggung",
+    tengah_punggung: "Di tengah punggung",
+    dalam_modul_kamera: "Di dalam modul kamera",
+    samping_modul: "Di samping modul kamera",
+    tidak_ada: "Tidak ada",
+    usb_c: "USB-C",
+    micro_usb: "Micro-USB",
+    lightning: "Lightning",
+    bawah: "Di bawah",
+    atas: "Di atas",
+  };
+  return labels[value] ?? value.replaceAll("_", " ").replaceAll("-", " ");
 }
 
 export function ScanCameraScreen() {
@@ -747,10 +761,12 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }
 
   const photoUri = resolveMediaUrl(result?.imageUrl) ?? result?.localPhotoUri ?? null;
+  const isSavedCorrection = Boolean(result?.reused && topCandidate && topCandidate.score >= 0.99);
   const isUncertain = Boolean(
-    result?.certainty === "uncertain" ||
-      result?.manualRequired ||
-      (topCandidate && topCandidate.score < 0.72),
+    !isSavedCorrection &&
+      (result?.certainty === "uncertain" ||
+        result?.manualRequired ||
+        (topCandidate && topCandidate.score < 0.72)),
   );
   const hasModificationWarning = Boolean(
     result?.modifications &&
@@ -795,7 +811,15 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             </View>
             <View style={styles.wrapRow}>
               <Chip
-                label={result.matchMethod === "code" ? "KODE MODEL" : result.matchMethod === "camera" ? "DETEKSI FOTO" : "MANUAL"}
+                label={
+                  isSavedCorrection
+                    ? "KOREKSI TERSIMPAN"
+                    : result.matchMethod === "code"
+                      ? "KODE MODEL"
+                      : result.matchMethod === "camera"
+                        ? "DETEKSI FOTO"
+                        : "MANUAL"
+                }
                 tone={isUncertain ? "warning" : "success"}
                 small
               />
@@ -857,9 +881,20 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                   <Chip label={`Jack: ${prettyFeature(result.features.audioJack)}`} small />
                 ) : null}
                 {result.features.fingerprintPosition ? (
-                  <Chip label={`Sidik jari: ${prettyFeature(result.features.fingerprintPosition)}`} small />
+                  <Chip
+                    label={
+                      result.features.fingerprintPosition === "tidak_ada"
+                        ? "Tanpa sidik jari belakang"
+                        : result.features.fingerprintPosition === "dalam_layar"
+                          ? "Sidik jari di layar"
+                          : result.features.fingerprintPosition === "samping_tombol_power"
+                            ? "Sidik jari samping"
+                            : `Sidik jari: ${prettyFeature(result.features.fingerprintPosition)}`
+                    }
+                    small
+                  />
                 ) : null}
-                {result.features.sideFingerprint === true ? (
+                {result.features.sideFingerprint === true && result.features.fingerprintPosition !== "samping_tombol_power" ? (
                   <Chip label="Sidik jari samping" small />
                 ) : null}
                 {result.features.frameEdge ? (

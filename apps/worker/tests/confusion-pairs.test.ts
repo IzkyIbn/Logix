@@ -203,7 +203,87 @@ test("Catalog profiles provide concrete port, jack, and side fingerprint disting
   assert.equal(samsungA10s.portType, "micro_usb");
   assert.equal(samsungA15.portType, "usb_c");
   assert.equal(samsungA15.sideFingerprint, true);
+  assert.equal(samsungA15.fingerprintType, "samping");
   assert.equal(samsungA54.audioJack, "tidak_ada");
+  assert.equal(samsungA54.fingerprintType, "dalam_layar");
   assert.equal(iphone14.portType, "lightning");
   assert.equal(iphone15.portType, "usb_c");
+});
+
+test("In-display fingerprint (dalam_layar) separates AMOLED models from side-FP and rear-FP models", () => {
+  const oppoA57 = deriveHardwareProfile(modelById.get("model-oppo-a57")!);
+  const oppoA78 = deriveHardwareProfile(modelById.get("model-oppo-a78")!);
+  const redmiNote13 = deriveHardwareProfile(modelById.get("model-xiaomi-redmi-redmi-note-13")!);
+  const tecnoCamon20 = deriveHardwareProfile(modelById.get("model-tecno-camon-20")!);
+  const oppoA3s = deriveHardwareProfile(modelById.get("model-oppo-a3s")!);
+
+  assert.equal(oppoA57.fingerprintType, "samping");
+  assert.equal(oppoA78.fingerprintType, "dalam_layar");
+  assert.equal(redmiNote13.fingerprintType, "dalam_layar");
+  assert.equal(tecnoCamon20.fingerprintType, "dalam_layar");
+  assert.equal(oppoA3s.fingerprintType, "tidak_ada");
+
+  const diffs = compareModelsDistinguishers(modelById.get("model-oppo-a57")!, modelById.get("model-oppo-a78")!);
+  assert.ok(diffs.some((d) => d.includes("di layar")));
+
+  const inDisplayFeatures: Features = {
+    cameraVisible: true,
+    cameraCount: 2,
+    cameraLayout: "2-vertikal",
+    cameraShape: "pil",
+    cameraStyle: "two_big_rings",
+    lensSizePattern: "2_ring_besar",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.24,
+    flashPosition: "dalam_modul",
+    portType: "usb_c",
+    fingerprintPosition: "dalam_layar",
+    frameEdge: "flat",
+    detectedBrand: "OPPO",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: null,
+    visualReasoning: "OPPO 2 ring kamera besar dengan sidik jari di layar.",
+    rankedCandidates: [
+      { id: "model-oppo-a57", confidence: 0.80 },
+      { id: "model-oppo-a78", confidence: 0.78 },
+    ],
+  };
+  const ranked = rankVisualCandidates(inDisplayFeatures, byBrand("OPPO"), modelById, codeByModel, [], [], "OPPO");
+  assert.equal(ranked[0].id, "model-oppo-a78");
+});
+
+test("Ambiguous frameEdge misread on back-only photo does not drop exact camera match behind wrong lens count", () => {
+  const oppoPool = byBrand("OPPO");
+  const a57WithCurvedMisread: Features = {
+    cameraVisible: true,
+    cameraCount: 2,
+    cameraLayout: "2-vertikal",
+    cameraShape: "pil",
+    cameraStyle: "two_big_rings",
+    lensSizePattern: "2_ring_besar",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: null,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "curved",
+    backFinish: "matte",
+    detectedBrand: "OPPO",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: null,
+    visualReasoning: "2 ring kamera besar vertikal di kiri atas tanpa sidik jari belakang.",
+    rankedCandidates: [
+      { id: "model-oppo-a17", confidence: 0.736 },
+      { id: "model-oppo-a57", confidence: 0.552 },
+      { id: "model-oppo-a58", confidence: 0.46 },
+    ],
+  };
+
+  const ranked = rankVisualCandidates(a57WithCurvedMisread, oppoPool, modelById, codeByModel, [], [], "OPPO");
+  assert.notEqual(ranked[0].id, "model-oppo-a16");
+  assert.ok(
+    ["model-oppo-a17", "model-oppo-a57", "model-oppo-a58"].includes(ranked[0].id),
+    `Expected 2-big-ring OPPO model instead of ${ranked[0].id}`,
+  );
 });

@@ -473,6 +473,48 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(correction.status, 200);
   assert.equal((correction.body as { data: { learned: boolean } }).data.learned, true);
 
+  // Re-sending the exact same corrected photo must immediately return the corrected model (with or without brandHint).
+  const rescanSameForm = new FormData();
+  rescanSameForm.append("file", new File([TINY_PNG], "back.png", { type: "image/png" }));
+  const rescanSame = await api<{
+    reused: boolean;
+    certainty: string;
+    confidence: number;
+    questions: unknown[];
+    candidates: { id: string; score: number }[];
+  }>("/api/scans", {
+    method: "POST",
+    token: ownerToken,
+    form: rescanSameForm,
+  });
+  assert.equal(rescanSame.status, 200);
+  const rescanSameData = (rescanSame.body as {
+    data: { reused: boolean; certainty: string; confidence: number; questions: unknown[]; candidates: { id: string; score: number }[] };
+  }).data;
+  assert.equal(rescanSameData.reused, true);
+  assert.equal(rescanSameData.certainty, "confident");
+  assert.equal(rescanSameData.candidates[0].id, "model-samsung-galaxy-a12");
+  assert.equal(rescanSameData.candidates[0].score, 1);
+  assert.equal(rescanSameData.questions.length, 0);
+
+  const rescanDiffHint = await api<{
+    reused: boolean;
+    candidates: { id: string; score: number }[];
+  }>("/api/scans", {
+    method: "POST",
+    token: ownerToken,
+    body: {
+      imageBase64: Buffer.from(TINY_PNG).toString("base64"),
+      mimeType: "image/png",
+      brandHint: "OPPO",
+    },
+  });
+  assert.equal(rescanDiffHint.status, 200);
+  const rescanDiffData = (rescanDiffHint.body as { data: { reused: boolean; candidates: { id: string; score: number }[] } }).data;
+  assert.equal(rescanDiffData.reused, true);
+  assert.equal(rescanDiffData.candidates[0].id, "model-samsung-galaxy-a12");
+  assert.equal(rescanDiffData.candidates[0].score, 1);
+
   const summary = await api<{ correctionCount: number; correctionsByModel: unknown[] }>("/api/scans/learning-summary", {
     token: ownerToken,
   });

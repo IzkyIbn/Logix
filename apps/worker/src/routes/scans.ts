@@ -205,7 +205,10 @@ const questionDefinitions: Record<
       if (model.has_back_fingerprint_sensor || (model.fingerprint_position && model.fingerprint_position !== "tidak_ada")) {
         return model.fingerprint_position ?? "tengah_atas";
       }
-      return deriveHardwareProfile(model).sideFingerprint ? "samping_tombol_power" : "tidak_ada";
+      const fpType = deriveHardwareProfile(model).fingerprintType;
+      if (fpType === "samping") return "samping_tombol_power";
+      if (fpType === "dalam_layar") return "dalam_layar";
+      return "tidak_ada";
     },
   },
   audio_jack: {
@@ -378,20 +381,121 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   }
 
   const user = c.get("user");
+  const rawPhotoHash = await sha256(bytes);
   const hintBytes = new TextEncoder().encode(`|v6|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
   const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
   combined.set(bytes, 0);
   combined.set(hintBytes, bytes.byteLength);
   const photoHash = await sha256(combined);
 
+  // Match previously corrected or confirmed scans by raw image bytes first so identical photos honor saved corrections.
+  const confirmedMatch = await c.env.DB.prepare(
+    "SELECT id,user_id,image_key,candidates,confidence,detected_code,code_match,camera_features,match_method,predicted_model_id,confirmed_model_id,is_corrected,raw_photo_hash FROM scan_logs WHERE confirmed_model_id IS NOT NULL AND (raw_photo_hash=?1 OR photo_hash=?2) ORDER BY (user_id=?3) DESC, is_corrected DESC, created_at DESC LIMIT 1",
+  )
+    .bind(rawPhotoHash, photoHash, user.id)
+    .first<Record<string, unknown>>();
+
+  if (confirmedMatch && confirmedMatch.confirmed_model_id) {
+    const confirmedId = String(confirmedMatch.confirmed_model_id);
+    const [confirmedModel, primaryCodeRow, compatibleSpareparts] = await Promise.all([
+      c.env.DB.prepare("SELECT id,brand,model_name FROM phone_models WHERE id=?1")
+        .bind(confirmedId)
+        .first<{ id: string; brand: string; model_name: string }>(),
+      c.env.DB.prepare("SELECT MIN(code) AS primary_code FROM phone_model_codes WHERE phone_model_id=?1")
+        .bind(confirmedId)
+        .first<{ primary_code: string | null }>(),
+      listCompatibleSpareparts(c.env.DB, confirmedId),
+    ]);
+    if (confirmedModel) {
+      if (!confirmedMatch.raw_photo_hash) {
+        await c.env.DB.prepare("UPDATE scan_logs SET raw_photo_hash=?1 WHERE id=?2")
+          .bind(rawPhotoHash, confirmedMatch.id)
+          .run();
+      }
+      const isCorrected = Number(confirmedMatch.is_corrected ?? 0) === 1;
+      const reason = isCorrected
+        ? "Cocok dengan foto yang sebelumnya sudah dikoreksi dan tersimpan di database."
+        : "Cocok dengan foto yang sebelumnya sudah dikonfirmasi di database.";
+      const previousCandidates = JSON.parse(String(confirmedMatch.candidates ?? "[]")) as CandidateOut[];
+      const confirmedCandidate: CandidateOut = {
+        id: confirmedModel.id,
+        brand: confirmedModel.brand,
+        modelName: confirmedModel.model_name,
+        code: primaryCodeRow?.primary_code ?? "",
+        score: 1,
+        reason,
+      };
+      const candidates = [
+        confirmedCandidate,
+        ...previousCandidates.filter((item) => item.id !== confirmedModel.id).slice(0, 3),
+      ];
+      let resultScanLogId = String(confirmedMatch.id);
+      if (String(confirmedMatch.user_id) !== user.id) {
+        resultScanLogId = id();
+        await c.env.DB.prepare(
+          "INSERT INTO scan_logs (id,image_key,photo_hash,raw_photo_hash,detected_code,code_match,camera_features,match_method,layout_score,predicted_model_id,confirmed_model_id,is_corrected,confidence,candidates,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,1,?9,?9,?10,1,?11,?12,?13)",
+        )
+          .bind(
+            resultScanLogId,
+            confirmedMatch.image_key,
+            photoHash,
+            rawPhotoHash,
+            confirmedMatch.detected_code ?? null,
+            confirmedMatch.code_match ?? "none",
+            confirmedMatch.camera_features ?? null,
+            confirmedMatch.match_method ?? "camera",
+            confirmedModel.id,
+            isCorrected ? 1 : 0,
+            JSON.stringify(candidates),
+            user.id,
+            now(),
+          )
+          .run();
+      }
+      const storedFeatures = confirmedMatch.camera_features
+        ? (JSON.parse(String(confirmedMatch.camera_features)) as Partial<Features>)
+        : null;
+      return c.json({
+        data: {
+          scanLogId: resultScanLogId,
+          imageKey: confirmedMatch.image_key,
+          imageUrl: await signedFileUrl(String(confirmedMatch.image_key), c.env.JWT_SECRET),
+          brandHint: brandHint ?? confirmedModel.brand,
+          certainty: "confident" as const,
+          uncertainReason: null,
+          twinModels: [],
+          modifications: storedFeatures?.modifications ?? null,
+          detectedCode: confirmedMatch.detected_code ?? (primaryCodeRow?.primary_code || null),
+          codeMatch: confirmedMatch.code_match ?? "none",
+          unregisteredCode: false,
+          features: storedFeatures,
+          ocrText: storedFeatures?.ocrText ?? null,
+          visualReasoning: storedFeatures?.visualReasoning ?? null,
+          matchMethod: confirmedMatch.match_method,
+          confidence: 1,
+          reason,
+          candidates,
+          questions: [],
+          compatibleSpareparts,
+          manualRequired: false,
+          reused: true,
+        },
+      });
+    }
+  }
+
   const duplicate = await c.env.DB.prepare(
-    "SELECT id,image_key,candidates,confidence,detected_code,code_match,camera_features,match_method,predicted_model_id,confirmed_model_id FROM scan_logs WHERE user_id=?1 AND photo_hash=?2 ORDER BY created_at DESC LIMIT 1",
+    "SELECT id,image_key,candidates,confidence,detected_code,code_match,camera_features,match_method,predicted_model_id,confirmed_model_id FROM scan_logs WHERE user_id=?1 AND photo_hash=?2 AND confirmed_model_id IS NULL ORDER BY created_at DESC LIMIT 1",
   )
     .bind(user.id, photoHash)
     .first<Record<string, unknown>>();
-  if (duplicate) {
+  if (
+    duplicate &&
+    (duplicate.match_method === "code" ||
+      (duplicate.match_method !== "manual" && Number(duplicate.confidence ?? 0) >= 0.72))
+  ) {
     const candidates = JSON.parse(String(duplicate.candidates ?? "[]")) as CandidateOut[];
-    const topModelId = String(duplicate.confirmed_model_id ?? duplicate.predicted_model_id ?? candidates[0]?.id ?? "");
+    const topModelId = String(duplicate.predicted_model_id ?? candidates[0]?.id ?? "");
     const storedFeatures = duplicate.camera_features ? (JSON.parse(String(duplicate.camera_features)) as Partial<Features>) : null;
     const [compatibleSpareparts, pendingQuestions] = await Promise.all([
       topModelId ? listCompatibleSpareparts(c.env.DB, topModelId) : Promise.resolve([]),
@@ -499,7 +603,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       "FOLLOW THIS STRICT EVIDENCE HIERARCHY (strongest first; NEVER be fooled by phone color or protective cases!):",
       "1) [STRONGEST] TEXT & MODEL CODE: Read EVERY legible character on back Postel/KOMINFO stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22/23/24xxxxxx', 'Mxxxx', 'Xxxx'), tiny regulatory text at the bottom back, and text near camera lenses ('50MP', '48MP', 'AI TRIPLE CAMERA', 'QUAD CAMERA'). Put all regulatory/sticker text in ocrText, camera text in cameraText, exact code in detectedCode (null if unreadable), exact model name in detectedModelName (null if unreadable). Remember: a brand LOGO only proves brand, NEVER model!",
       "2) [SECOND] CAMERA MODULE: Set cameraVisible (true/false). Count ONLY real dark optical camera lenses (NOT LED flash or dummy rings) -> cameraCount. Identify cameraStyle ('two_big_rings', 'slim_pill_horizontal', 'slim_pill_vertical', 'frameless_rings', 'square_island', 'rectangular_island', 'center_circle', 'wide_visor'), cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), cameraLayout ('1-tunggal', '2-vertikal', '2-horizontal', '2-diagonal', '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
-      "3) [THIRD] FRAME, PORTS & FINGERPRINT: Especially if a frame/port photo is included, identify portType ('usb_c', 'micro_usb', 'lightning', or null if not visible), audioJack ('bawah', 'atas', 'tidak_ada', or null if not visible), sideFingerprint (true if power button on frame is flat/recessed scanner, false if clearly not, or null if not visible), and fingerprintPosition on back ('tengah_atas', 'dalam_modul_kamera', 'samping_modul', 'tidak_ada', or null if obscured/cropped).",
+      "3) [THIRD] FRAME, PORTS & FINGERPRINT: Especially if a frame/port photo is included, identify portType ('usb_c', 'micro_usb', 'lightning', or null if not visible), audioJack ('bawah', 'atas', 'tidak_ada', or null if not visible), sideFingerprint (true if power button on frame is flat/recessed scanner, false if clearly not e.g. in-display fingerprint or no FP, or null if frame not visible), and fingerprintPosition on back ('tengah_atas', 'dalam_modul_kamera', 'samping_modul', 'tidak_ada', or null if obscured/cropped). Remember: a clean back with no rear sensor can still have a side power-button sensor OR an in-display (under-screen) fingerprint sensor on AMOLED phones!",
       "4) [FOURTH] BODY SHAPE & MATERIAL (IGNORE COLOR!): Set frameEdge ('flat' boxy edges vs 'curved' rounded back edges, or null) and backFinish ('glossy', 'matte', 'glass', 'textured', or null). DO NOT identify a phone model based on color because colors vary and shift under lighting!",
       "5) [MODIFICATION CHECK]: Inspect whether the phone has a protective case (hasCase), skin/garskin/body sticker covering the back (hasSkinOrSticker), or signs of a non-original/aftermarket replacement back cover (possibleAftermarketBack, such as missing regulatory text, off-spec logo, or mismatched texture). Report in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
       "6) FREE RECALL & HONESTY: List up to 4 likely Indonesian models in freeModelGuesses: [{ name, confidence (0.1-0.90), reason }]. If twin models exist (e.g. 4G/5G or A15/A15s) without legible code, keep confidence honest <= 0.65.",
@@ -678,7 +782,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         const shortlistText = buildRichShortlistBlock(shortlist, codeByModel);
         const stage2System = [
           "You are a STRICT visual QA auditor verifying smartphone models using concrete per-model catalog distinguishers.",
-          "Compare ALL provided photos against EVERY distinguishing trait listed for each candidate: (1) camera module shape, lens count, lens size pattern, layout orientation, flash & MP text; (2) port type (USB-C vs Micro-USB vs Lightning), 3.5mm audio jack, side vs rear fingerprint; (3) body edge (flat vs curved) & back finish. NEVER rely on color!",
+          "Compare ALL provided photos against EVERY distinguishing trait listed for each candidate: (1) camera module shape, lens count, lens size pattern, layout orientation, flash & MP text; (2) port type (USB-C vs Micro-USB vs Lightning), 3.5mm audio jack, rear vs side vs in-display (dalam_layar) fingerprint; (3) body edge (flat vs curved) & back finish. NEVER rely on color!",
           "Rules:",
           "- Set verdict = 'strong_match' ONLY if camera module + lens sizes + ports/fingerprint (if visible) + body edge ALL clearly match AND it is NOT obscured by a case/skin/aftermarket backdoor (confidence 0.72-0.88).",
           "- If candidates are physical twins (tagged KEMBAR:...) and no exact code was read, you MUST be honest: use verdict = 'possible' (confidence <= 0.65) and state that model code is needed to be 100% sure.",
@@ -806,11 +910,12 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      "INSERT INTO scan_logs (id,image_key,photo_hash,detected_code,code_match,camera_features,match_method,layout_score,predicted_model_id,matched_photo_id,confidence,candidates,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+      "INSERT INTO scan_logs (id,image_key,photo_hash,raw_photo_hash,detected_code,code_match,camera_features,match_method,layout_score,predicted_model_id,matched_photo_id,confidence,candidates,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
     ).bind(
       scanId,
       imageKey,
       photoHash,
+      rawPhotoHash,
       features.detectedCode,
       codeMatch,
       JSON.stringify(features),
@@ -902,15 +1007,39 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 scanRoutes.post("/scans/:id/confirm", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, confirmSchema);
   const scanId = c.req.param("id");
-  const scan = await c.env.DB.prepare("SELECT id FROM scan_logs WHERE id=?1 AND user_id=?2")
+  const scan = await c.env.DB.prepare("SELECT id,candidates FROM scan_logs WHERE id=?1 AND user_id=?2")
     .bind(scanId, c.get("user").id)
-    .first();
+    .first<{ id: string; candidates: string | null }>();
   if (!scan) fail(404, "NOT_FOUND", "Riwayat pindai tidak ditemukan.");
-  const model = await c.env.DB.prepare("SELECT id,brand,model_name FROM phone_models WHERE id=?1")
-    .bind(input.modelId)
-    .first<{ id: string; brand: string; model_name: string }>();
+  const [model, primaryCode] = await Promise.all([
+    c.env.DB.prepare("SELECT id,brand,model_name FROM phone_models WHERE id=?1")
+      .bind(input.modelId)
+      .first<{ id: string; brand: string; model_name: string }>(),
+    c.env.DB.prepare("SELECT MIN(code) AS code FROM phone_model_codes WHERE phone_model_id=?1")
+      .bind(input.modelId)
+      .first<{ code: string | null }>(),
+  ]);
   if (!model) fail(404, "MODEL_NOT_FOUND", "Tipe HP tidak ditemukan.");
-  await c.env.DB.prepare("UPDATE scan_logs SET confirmed_model_id=?1 WHERE id=?2").bind(model.id, scanId).run();
+  const prevCandidates = JSON.parse(scan.candidates ?? "[]") as CandidateOut[];
+  const updatedCandidates: CandidateOut[] = [
+    {
+      id: model.id,
+      brand: model.brand,
+      modelName: model.model_name,
+      code: primaryCode?.code ?? "",
+      score: 1,
+      reason: "Dikonfirmasi oleh teknisi",
+    },
+    ...prevCandidates.filter((item) => item.id !== model.id).slice(0, 3),
+  ];
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE scan_logs SET confirmed_model_id=?1,candidates=?2,confidence=1 WHERE id=?3").bind(
+      model.id,
+      JSON.stringify(updatedCandidates),
+      scanId,
+    ),
+    c.env.DB.prepare("UPDATE scan_clarifications SET decided=1 WHERE scan_log_id=?1 AND answer IS NULL").bind(scanId),
+  ]);
   const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, model.id);
   return c.json({
     data: {
@@ -1082,18 +1211,35 @@ scanRoutes.post("/scans/:id/correction", requireTrustedOrigin, async (c) => {
     .bind(scanId, user.id)
     .first<Record<string, unknown>>();
   if (!scan) fail(404, "NOT_FOUND", "Riwayat pindai tidak ditemukan.");
-  const correct = await c.env.DB.prepare("SELECT id,brand,model_name FROM phone_models WHERE id=?1")
-    .bind(input.correctModelId)
-    .first<{ id: string; brand: string; model_name: string }>();
+  const [correct, primaryCode] = await Promise.all([
+    c.env.DB.prepare("SELECT id,brand,model_name FROM phone_models WHERE id=?1")
+      .bind(input.correctModelId)
+      .first<{ id: string; brand: string; model_name: string }>(),
+    c.env.DB.prepare("SELECT MIN(code) AS code FROM phone_model_codes WHERE phone_model_id=?1")
+      .bind(input.correctModelId)
+      .first<{ code: string | null }>(),
+  ]);
   if (!correct) fail(404, "MODEL_NOT_FOUND", "Tipe HP tujuan koreksi tidak ditemukan.");
 
   const wrongId = String(scan.predicted_model_id ?? "") || null;
   const detectedCode = normalizeCode(scan.detected_code);
   const codeToLearn = normalizeCode(input.correctCode) ?? detectedCode;
+  const prevCandidates = JSON.parse(String(scan.candidates ?? "[]")) as CandidateOut[];
+  const updatedCandidates: CandidateOut[] = [
+    {
+      id: correct.id,
+      brand: correct.brand,
+      modelName: correct.model_name,
+      code: codeToLearn ?? primaryCode?.code ?? "",
+      score: 1,
+      reason: "Dikoreksi oleh teknisi",
+    },
+    ...prevCandidates.filter((item) => item.id !== correct.id).slice(0, 3),
+  ];
 
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      "INSERT INTO scan_corrections (id,scan_log_id,wrong_model_id,correct_model_id,detected_code,correct_code,camera_features,photo_hash,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+      "INSERT INTO scan_corrections (id,scan_log_id,wrong_model_id,correct_model_id,detected_code,correct_code,camera_features,photo_hash,raw_photo_hash,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
     ).bind(
       id(),
       scanId,
@@ -1103,10 +1249,14 @@ scanRoutes.post("/scans/:id/correction", requireTrustedOrigin, async (c) => {
       codeToLearn,
       scan.camera_features ?? null,
       scan.photo_hash ?? null,
+      scan.raw_photo_hash ?? null,
       user.id,
       timestamp,
     ),
-    c.env.DB.prepare("UPDATE scan_logs SET confirmed_model_id=?1,is_corrected=1 WHERE id=?2").bind(input.correctModelId, scanId),
+    c.env.DB.prepare(
+      "UPDATE scan_logs SET confirmed_model_id=?1,is_corrected=1,candidates=?2,confidence=1 WHERE id=?3",
+    ).bind(input.correctModelId, JSON.stringify(updatedCandidates), scanId),
+    c.env.DB.prepare("UPDATE scan_clarifications SET decided=1 WHERE scan_log_id=?1 AND answer IS NULL").bind(scanId),
     c.env.DB.prepare("UPDATE phone_models SET correction_count=correction_count+1,updated_at=?1 WHERE id=?2").bind(
       timestamp,
       input.correctModelId,

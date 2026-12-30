@@ -287,7 +287,7 @@ export function mergeEnsembleObservations(
   let frameEdge = primary.frameEdge ?? secondary.frameEdge ?? null;
   if (primary.frameEdge && secondary.frameEdge && primary.frameEdge !== secondary.frameEdge) {
     disagreements.push("tepi bodi belum sepakat");
-    frameEdge = primary.frameEdge;
+    frameEdge = null;
   }
 
   const cameraStyle = primary.cameraStyle ?? secondary.cameraStyle ?? null;
