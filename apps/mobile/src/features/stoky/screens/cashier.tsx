@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Modal, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, Modal, Pressable, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -68,6 +68,10 @@ import {
   useOfflineStatus,
 } from "@/lib/offline-store";
 import { colors, radius, shadows, space } from "@/theme/tokens";
+
+function cleanDigits(value: string) {
+  return value.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
+}
 
 const route = (screen: string, extra?: Record<string, string>) => ({
   pathname: "/[screen]" as const,
@@ -306,12 +310,31 @@ export function CashierScreen() {
   return (
     <AppShell screen="cashier" eyebrow="Kasir teknisi" title="Transaksi servis" description="Catat HP pelanggan, jasa servis, sparepart, diskon, dan pembayaran. Stok berkurang otomatis.">
       <Card>
-        <View style={styles.sectionHead}>
-          <SectionTitle title="Pelanggan & perangkat" />
-          <View style={styles.inlineActions}>
-            <Button label="Riwayat" variant="ghost" compact onPress={() => router.push(route("transactions"))} />
-            <Button label="Pelanggan" variant="ghost" compact onPress={() => router.push(route("customers"))} />
-            <Button label="Pindai HP" icon={ScanLine} variant="secondary" compact onPress={() => router.push(route("scan-camera"))} />
+        <SectionTitle
+          title="Pelanggan & perangkat"
+          action="Riwayat"
+          onAction={() => router.push(route("transactions"))}
+        />
+        <View style={styles.quickActionPair}>
+          <View style={{ flex: 1 }}>
+            <Button
+              label="Pindai HP"
+              icon={ScanLine}
+              variant="secondary"
+              compact
+              fullWidth
+              onPress={() => router.push(route("scan-camera"))}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button
+              label="Pelanggan"
+              icon={Users}
+              variant="ghost"
+              compact
+              fullWidth
+              onPress={() => router.push(route("customers"))}
+            />
           </View>
         </View>
 
@@ -473,7 +496,7 @@ export function CashierScreen() {
         <KeyValue label="Subtotal jasa" value={formatRupiah(subtotalServices)} mono />
         <KeyValue label="Subtotal sparepart" value={formatRupiah(subtotalParts)} mono />
         <View style={styles.twoFields}>
-          <Field label="Diskon (Rp)" value={discountText} onChangeText={setDiscountText} keyboardType="numeric" />
+          <Field label="Diskon (Rp)" value={discountText} onChangeText={(v) => setDiscountText(cleanDigits(v))} keyboardType="numeric" placeholder="0" />
           <Field label="Catatan (opsional)" value={note} onChangeText={setNote} placeholder="Garansi 7 hari, dll." />
         </View>
         <View style={styles.wrapRow}>
@@ -492,7 +515,7 @@ export function CashierScreen() {
           <Field
             label="Uang diterima (Rp)"
             value={paidText}
-            onChangeText={setPaidText}
+            onChangeText={(v) => setPaidText(cleanDigits(v))}
             keyboardType="numeric"
             placeholder={String(total)}
           />
@@ -720,19 +743,19 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
             </View>
           </View>
 
-          <Pressable
+          <TouchableOpacity
+            activeOpacity={0.82}
             accessibilityRole="button"
             accessibilityLabel="Buka grafik dan laporan keuangan"
             onPress={() => router.push(route("reports"))}
-            style={({ pressed }) => [
+            style={[
               styles.monthChartFab,
               { backgroundColor: palette.yellowSoft, borderColor: palette.surface },
               !highContrast && shadows.soft,
-              pressed && styles.pressedScale,
             ]}
           >
             <BarChart3 size={19} color={palette.dark} strokeWidth={2.3} />
-          </Pressable>
+          </TouchableOpacity>
         </View>
       </AnimatedReveal>
 
@@ -776,7 +799,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
         <View
           style={[
             styles.darkPanelBackdrop,
-            { backgroundColor: palette.dark },
+            { backgroundColor: palette.dark, top: items.length > 0 ? 38 : 0 },
           ]}
         />
 
@@ -796,7 +819,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
             <Text style={[styles.darkEmptySub, { color: palette.darkCaption }]}>
               Buat transaksi baru lewat Kasir untuk menerbitkan invoice dan memotong stok otomatis.
             </Text>
-            <Button label="Buat transaksi baru" icon={Plus} onPress={() => router.push(route("cashier"))} />
+            <Button label="Buat transaksi baru" icon={Plus} fullWidth onPress={() => router.push(route("cashier"))} />
           </View>
         ) : (
           <View style={styles.paymentRowsList}>
@@ -804,17 +827,17 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
               const featured = idx === 0;
               const age = daysAgoInfo(item.created_at);
               return (
-                <Pressable
+                <TouchableOpacity
                   key={item.id}
+                  activeOpacity={0.84}
                   accessibilityRole="button"
                   onPress={() => router.push(route("transaction-detail", { id: item.id }))}
-                  style={({ pressed }) => [
+                  style={[
                     styles.paymentRow,
                     featured
                       ? { backgroundColor: palette.yellow, borderColor: palette.yellow }
                       : { backgroundColor: "transparent", borderColor: palette.darkLine },
                     featured && !highContrast && shadows.card,
-                    pressed && styles.pressedScale,
                   ]}
                 >
                   <View
@@ -861,7 +884,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
                       compact
                     />
                   </View>
-                </Pressable>
+                </TouchableOpacity>
               );
             })}
           </View>
@@ -884,20 +907,20 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
 function DarkQuickTile({ label, icon: Icon, onPress }: { label: string; icon: typeof Plus; onPress: () => void }) {
   const palette = useThemeColors();
   return (
-    <Pressable
+    <TouchableOpacity
+      activeOpacity={0.8}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.darkQuickTile,
         { borderColor: palette.darkLine },
-        pressed && styles.pressedScale,
       ]}
     >
       <Icon size={24} color={palette.yellow} strokeWidth={2.2} />
       <Text style={[styles.darkQuickLabel, { color: palette.darkText }]} numberOfLines={2}>
         {label}
       </Text>
-    </Pressable>
+    </TouchableOpacity>
   );
 }
 
@@ -1407,6 +1430,7 @@ function PaperRow({ label, value, mono = false }: { label: string; value: string
 
 const styles = StyleSheet.create({
   twoFields: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  quickActionPair: { flexDirection: "row", gap: 10 },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 7 },
   inlineActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", gap: 4 },
   choiceBox: { borderWidth: 1, borderRadius: radius.field, overflow: "hidden" },
@@ -1534,9 +1558,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.row,
     padding: 20,
-    gap: 10,
+    gap: 12,
     alignItems: "center",
-    marginTop: 48,
+    marginTop: 18,
   },
   darkEmptyTitle: { fontSize: 15, fontWeight: "700", textAlign: "center" },
   darkEmptySub: { fontSize: 13, lineHeight: 19, textAlign: "center" },

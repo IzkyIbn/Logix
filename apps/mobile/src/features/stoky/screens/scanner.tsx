@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -17,6 +17,7 @@ import {
   Search,
   ShoppingBag,
   TrendingUp,
+  X,
 } from "lucide-react-native";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
@@ -79,6 +80,25 @@ export function ScanCameraScreen() {
     candidates: { id: string; brand: string; modelName: string; code: string; score: number }[];
     compatibleSpareparts: SparepartDto[];
   } | null>(null);
+
+  async function takeNativePhoto() {
+    if (capturing || uploading) return;
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk memotret bagian belakang HP.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      quality: 0.65,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const picked = { uri: result.assets[0].uri, mimeType: result.assets[0].mimeType ?? "image/jpeg" };
+      setPhoto(picked);
+      setCameraOpen(false);
+      await submitScan(picked);
+    }
+  }
 
   async function openCamera() {
     if (!permission?.granted) {
@@ -161,52 +181,134 @@ export function ScanCameraScreen() {
       description="Potret punggung HP (modul kamera, flash, sidik jari, dan kode model) atau ketik kode modelnya."
     >
       <Card>
-        <SectionTitle title={cameraOpen ? "Kamera aktif" : "Bingkai pindai punggung HP"} />
+        <SectionTitle title={cameraOpen ? "Kamera langsung aktif" : "Pindai punggung HP"} />
         {cameraOpen ? (
-          <View style={[styles.cameraWrap, { borderColor: palette.borderStrong }]}>
-            <CameraView ref={cameraRef} style={[styles.camera, { backgroundColor: palette.dark }]} facing="back">
-              <View
-                style={[
-                  styles.scanFrame,
-                  { borderColor: palette.yellow },
-                ]}
-              >
+          <View style={[styles.cameraWrap, { borderColor: palette.borderStrong, backgroundColor: palette.dark }]}>
+            <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" />
+            <View style={styles.cameraOverlay} pointerEvents="box-none">
+              <View style={styles.cameraTopBar}>
+                <View style={styles.cameraHintPill}>
+                  <Text style={[styles.cameraHintText, { color: palette.darkText }]}>
+                    Arahkan ke modul kamera & kode model
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tutup kamera"
+                  onPress={() => setCameraOpen(false)}
+                  style={styles.cameraCloseBtn}
+                >
+                  <X size={20} color={palette.darkText} strokeWidth={2.5} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.scanFrame, { borderColor: palette.yellow }]} pointerEvents="none">
                 <View style={[styles.scanLine, { backgroundColor: palette.yellow }]} />
               </View>
-              <Text style={[styles.cameraTip, { color: palette.darkText }]}>
-                Masukkan modul kamera, flash, sidik jari, dan kode model
-              </Text>
-            </CameraView>
+
+              <View style={styles.shutterBar}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ambil foto sekarang"
+                  disabled={capturing || uploading}
+                  onPress={() => void capture()}
+                  style={[styles.shutterRing, { borderColor: palette.surface }]}
+                >
+                  <View style={[styles.shutterCore, { backgroundColor: palette.yellow }]}>
+                    <Camera size={24} color={palette.dark} strokeWidth={2.4} />
+                  </View>
+                </TouchableOpacity>
+                <Text style={[styles.shutterLabel, { color: palette.darkText }]}>
+                  {capturing ? "Mengambil foto..." : "Ketuk tombol kuning untuk memotret"}
+                </Text>
+              </View>
+            </View>
           </View>
         ) : photo ? (
           <View style={[styles.previewWrap, { borderColor: palette.border, backgroundColor: palette.dark }]}>
             <Image source={{ uri: photo.uri }} style={styles.previewImage} resizeMode="cover" />
             <Text style={[styles.cameraTip, { color: palette.darkText }]}>
-              {uploading ? "Mengirim ke Workers AI dan mencocokkan katalog..." : "Foto siap dikirim ulang jika diperlukan."}
+              {uploading ? "Mengirim ke Workers AI dan mencocokkan katalog..." : "Foto siap dipindai ulang."}
             </Text>
           </View>
         ) : (
-          <View style={[styles.previewWrap, { borderColor: palette.border, backgroundColor: palette.dark }]}>
+          <TouchableOpacity
+            activeOpacity={0.86}
+            accessibilityRole="button"
+            accessibilityLabel="Ambil foto punggung HP"
+            disabled={uploading}
+            onPress={() => void takeNativePhoto()}
+            style={[styles.previewWrap, { borderColor: palette.border, backgroundColor: palette.dark }]}
+          >
             <View style={[styles.previewFrame, { borderColor: palette.yellow }]}>
-              <View style={[styles.scanLine, { backgroundColor: palette.yellow }]} />
+              <View style={[styles.previewCameraCircle, { backgroundColor: palette.yellow }]}>
+                <Camera size={28} color={palette.dark} strokeWidth={2.3} />
+              </View>
+              <Text style={[styles.previewTapTitle, { color: palette.darkText }]}>
+                Ketuk untuk Ambil Foto
+              </Text>
             </View>
             <Text style={[styles.cameraTip, { color: palette.darkCaption }]}>
               Masukkan modul kamera, flash, sensor sidik jari, dan tulisan kode model ke bingkai.
             </Text>
-          </View>
+          </TouchableOpacity>
         )}
 
         {cameraOpen ? (
-          <View style={styles.actions}>
-            <Button label="Tutup kamera" variant="ghost" onPress={() => setCameraOpen(false)} />
-            <Button label={capturing ? "Mengambil..." : "Ambil & kenali"} icon={Camera} loading={capturing || uploading} onPress={() => void capture()} />
+          <View style={styles.actionStack}>
+            <Button
+              label={capturing ? "Mengambil foto..." : "Ambil & kenali sekarang"}
+              icon={Camera}
+              fullWidth
+              loading={capturing || uploading}
+              onPress={() => void capture()}
+            />
+            <Button label="Tutup kamera" variant="ghost" fullWidth onPress={() => setCameraOpen(false)} />
           </View>
         ) : (
-          <View style={styles.actions}>
-            <Button label="Buka kamera" icon={Camera} loading={uploading} onPress={() => void openCamera()} />
-            <Button label="Pilih dari galeri" icon={ImagePlus} variant="secondary" loading={uploading} onPress={() => void gallery()} />
+          <View style={styles.actionStack}>
+            <Button
+              label="Ambil Foto HP"
+              icon={Camera}
+              fullWidth
+              loading={uploading}
+              onPress={() => void takeNativePhoto()}
+            />
+            <View style={styles.actionPair}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label="Kamera langsung"
+                  icon={ScanLine}
+                  variant="secondary"
+                  compact
+                  fullWidth
+                  loading={uploading}
+                  onPress={() => void openCamera()}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label="Pilih galeri"
+                  icon={ImagePlus}
+                  variant="secondary"
+                  compact
+                  fullWidth
+                  loading={uploading}
+                  onPress={() => void gallery()}
+                />
+              </View>
+            </View>
             {photo ? (
-              <Button label="Pindai ulang foto ini" icon={ScanLine} variant="ghost" loading={uploading} onPress={() => void submitScan(photo)} />
+              <Button
+                label="Pindai ulang foto ini"
+                icon={ScanLine}
+                variant="ghost"
+                fullWidth
+                loading={uploading}
+                onPress={() => void submitScan(photo)}
+              />
             ) : null}
           </View>
         )}
@@ -225,7 +327,15 @@ export function ScanCameraScreen() {
           autoCapitalize="characters"
           onSubmitEditing={() => void lookupCode()}
         />
-        <Button label="Cari kode model" icon={Search} variant="secondary" loading={lookingUp} disabled={codeInput.trim().length < 2} onPress={() => void lookupCode()} />
+        <Button
+          label="Cari kode model"
+          icon={Search}
+          variant="secondary"
+          fullWidth
+          loading={lookingUp}
+          disabled={codeInput.trim().length < 2}
+          onPress={() => void lookupCode()}
+        />
 
         {codeLookup ? (
           codeLookup.unregisteredCode ? (
@@ -828,15 +938,83 @@ export function LearningSummaryScreen() {
 }
 
 const styles = StyleSheet.create({
-  cameraWrap: { height: 290, overflow: "hidden", borderRadius: radius.card, borderWidth: 1 },
-  camera: { flex: 1, justifyContent: "center", alignItems: "center", padding: 15 },
-  scanFrame: { width: "78%", height: "68%", borderWidth: 1.5, borderRadius: radius.card, justifyContent: "center", paddingHorizontal: 14 },
+  cameraWrap: { height: 360, overflow: "hidden", borderRadius: radius.card, borderWidth: 1, position: "relative" },
+  cameraOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 14,
+  },
+  cameraTopBar: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  cameraHintPill: {
+    backgroundColor: "rgba(33,33,33,0.72)",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  cameraHintText: { fontSize: 11, fontWeight: "700" },
+  cameraCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(33,33,33,0.75)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scanFrame: {
+    width: "82%",
+    height: 155,
+    borderWidth: 2,
+    borderRadius: radius.row,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
   scanLine: { height: 2 },
-  previewWrap: { minHeight: 230, overflow: "hidden", borderRadius: radius.card, borderWidth: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 14 },
-  previewFrame: { width: "76%", height: 150, borderWidth: 1.5, borderRadius: radius.card, justifyContent: "center", paddingHorizontal: 14 },
-  previewImage: { width: "76%", height: 170, borderRadius: radius.field },
+  shutterBar: { alignItems: "center", gap: 6 },
+  shutterRing: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(33,33,33,0.5)",
+  },
+  shutterCore: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shutterLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    backgroundColor: "rgba(33,33,33,0.72)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    overflow: "hidden",
+  },
+  previewWrap: { minHeight: 230, overflow: "hidden", borderRadius: radius.card, borderWidth: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 16 },
+  previewFrame: { width: "86%", minHeight: 148, borderWidth: 1.5, borderRadius: radius.row, alignItems: "center", justifyContent: "center", gap: 10, padding: 14 },
+  previewCameraCircle: { width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center" },
+  previewTapTitle: { fontSize: 14, fontWeight: "700" },
+  previewImage: { width: "82%", height: 180, borderRadius: radius.field },
   resultPhoto: { width: "100%", height: 180, borderRadius: radius.field, borderWidth: 1 },
   cameraTip: { fontSize: 12, textAlign: "center", lineHeight: 18 },
+  actionStack: { gap: 10 },
+  actionPair: { flexDirection: "row", gap: 10 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   manualResult: { minHeight: 52, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 9, borderBottomWidth: StyleSheet.hairlineWidth },
   manualName: { fontSize: 13, fontWeight: "700" },

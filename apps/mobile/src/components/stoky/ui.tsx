@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
   type KeyboardTypeOptions,
   type StyleProp,
@@ -116,6 +117,7 @@ export function Button({
   variant = "primary",
   disabled = false,
   compact = false,
+  fullWidth = false,
   loading = false,
 }: {
   label: string;
@@ -124,6 +126,7 @@ export function Button({
   variant?: "primary" | "secondary" | "ghost" | "danger" | "dark";
   disabled?: boolean;
   compact?: boolean;
+  fullWidth?: boolean;
   loading?: boolean;
 }) {
   const palette = useThemeColors();
@@ -147,39 +150,42 @@ export function Button({
           ? palette.yellowSoft
           : variant === "danger"
             ? palette.dangerSoft
-            : "transparent";
+            : palette.raised;
   const border =
     variant === "primary"
       ? palette.yellow
       : variant === "dark"
         ? palette.dark
         : variant === "secondary"
-          ? palette.yellowSoft
+          ? `${palette.yellow}AA`
           : variant === "danger"
-            ? `${palette.danger}44`
-            : "transparent";
+            ? `${palette.danger}55`
+            : palette.borderStrong;
 
   return (
-    <Pressable
+    <TouchableOpacity
+      activeOpacity={0.78}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         compact && styles.buttonCompact,
+        fullWidth && styles.buttonFullWidth,
         { backgroundColor: bg, borderColor: border },
-        pressed && !isDisabled && styles.buttonPressed,
         isDisabled && styles.disabled,
       ]}
     >
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : Icon ? (
-        <Icon size={compact ? 15 : 17} color={fg} strokeWidth={2.3} />
+        <Icon size={compact ? 15 : 18} color={fg} strokeWidth={2.3} />
       ) : null}
-      <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
-    </Pressable>
+      <Text style={[styles.buttonText, compact && styles.buttonTextCompact, { color: fg }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </TouchableOpacity>
   );
 }
 
@@ -507,7 +513,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   button: {
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: space[4],
     borderRadius: radius.tile,
     borderWidth: 1,
@@ -517,15 +523,15 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   buttonCompact: {
-    minHeight: 44,
-    paddingHorizontal: space[3],
+    minHeight: 42,
+    paddingHorizontal: 14,
   },
-  buttonPressed: {
-    transform: [{ scale: 0.97 }],
-    opacity: 0.9,
+  buttonFullWidth: {
+    width: "100%",
   },
   disabled: { opacity: 0.45 },
-  buttonText: { fontSize: 13, fontWeight: "700" },
+  buttonText: { fontSize: 14, fontWeight: "700" },
+  buttonTextCompact: { fontSize: 13, fontWeight: "700" },
   chip: {
     minHeight: 34,
     paddingHorizontal: 11,
@@ -535,13 +541,13 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     justifyContent: "center",
   },
-  chipSmall: { minHeight: 26, paddingHorizontal: 8, paddingVertical: 4 },
-  chipText: { fontSize: 11, fontWeight: "700" },
-  chipSmallText: { fontSize: 10, fontWeight: "700" },
+  chipSmall: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 5 },
+  chipText: { fontSize: 12, fontWeight: "700" },
+  chipSmallText: { fontSize: 11, fontWeight: "700" },
   fieldWrap: { gap: 6, flex: 1, minWidth: 0 },
-  fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  fieldLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4 },
-  fieldHint: { fontSize: 11 },
+  fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 },
+  fieldLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4, flexShrink: 1 },
+  fieldHint: { fontSize: 11, flexShrink: 0 },
   input: {
     minHeight: 48,
     paddingHorizontal: 14,

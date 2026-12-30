@@ -1,13 +1,16 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Animated,
   Image,
+  Keyboard,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
   type LayoutChangeEvent,
 } from "react-native";
@@ -65,7 +68,7 @@ export function AppShell({
   onRefresh,
   headerTone = "light",
   hidePageIntro = false,
-  hideSearchBar = false,
+  showSearchBar,
   heroHeader,
   children,
 }: {
@@ -77,7 +80,7 @@ export function AppShell({
   onRefresh?: () => void;
   headerTone?: "light" | "yellow";
   hidePageIntro?: boolean;
-  hideSearchBar?: boolean;
+  showSearchBar?: boolean;
   heroHeader?: ReactNode;
   children: ReactNode;
 }) {
@@ -92,7 +95,21 @@ export function AppShell({
 
   const [query, setQuery] = useState("");
   const [navWidth, setNavWidth] = useState(390);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [fabScale] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const searchEnabled = showSearchBar ?? screen === "dashboard";
 
   const normalized = query.trim().toLowerCase();
   const sparepartsQuery = useSpareparts();
@@ -215,7 +232,7 @@ export function AppShell({
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: navHeight + 36 },
+            { paddingBottom: keyboardVisible ? 28 : navHeight + 56 },
           ]}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
@@ -312,7 +329,7 @@ export function AppShell({
               </Pressable>
             </View>
 
-            {!hideSearchBar ? (
+            {searchEnabled ? (
               <View style={styles.searchWrap}>
                 <View
                   style={[
@@ -393,97 +410,100 @@ export function AppShell({
           </View>
         </ScrollView>
 
-        <View
-          onLayout={onNavLayout}
-          style={[
-            styles.navWrap,
-            { height: navHeight },
-            !highContrast && shadows.nav,
-          ]}
-        >
-          <View style={StyleSheet.absoluteFill} pointerEvents="none">
-            <Svg width={navWidth} height={navHeight}>
-              <Path
-                d={notchPath}
-                fill={palette.surface}
-                stroke={highContrast ? palette.borderStrong : palette.border}
-                strokeWidth={1}
-              />
-            </Svg>
-          </View>
-
-          <View style={[styles.navRow, { paddingBottom: Math.max(insets.bottom, 6) }]}>
-            <NavTabButton
-              label="Beranda"
-              active={activeKey === "home"}
-              icon={House}
-              onPress={() => router.push("/")}
-            />
-            <NavTabButton
-              label="Stok"
-              active={activeKey === "stock"}
-              icon={Package}
-              onPress={() => router.push("/spareparts")}
-            />
-
-            <View style={styles.fabSpacer} />
-
-            <NavTabButton
-              label="Transaksi"
-              active={activeKey === "payments"}
-              icon={ReceiptText}
-              showDot={hasReceiptAlert}
-              onPress={() => router.push({ pathname: "/[screen]", params: { screen: "transactions" } })}
-            />
-            <NavTabButton
-              label="Toko"
-              active={activeKey === "account"}
-              icon={UserRound}
-              onPress={() => router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } })}
-            />
-          </View>
-
-          <Animated.View
+        {!keyboardVisible ? (
+          <View
+            onLayout={onNavLayout}
             style={[
-              styles.fabContainer,
-              {
-                left: navWidth / 2 - 35,
-                transform: [{ scale: fabScale }],
-              },
+              styles.navWrap,
+              { height: navHeight },
+              !highContrast && shadows.nav,
             ]}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Pindai tipe HP dengan kamera"
-              onPressIn={pressFabIn}
-              onPressOut={pressFabOut}
-              onPress={() => router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } })}
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <Svg width={navWidth} height={navHeight}>
+                <Path
+                  d={notchPath}
+                  fill={palette.surface}
+                  stroke={highContrast ? palette.borderStrong : palette.border}
+                  strokeWidth={1}
+                />
+              </Svg>
+            </View>
+
+            <View style={[styles.navRow, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+              <NavTabButton
+                label="Beranda"
+                active={activeKey === "home"}
+                icon={House}
+                onPress={() => router.push("/")}
+              />
+              <NavTabButton
+                label="Stok"
+                active={activeKey === "stock"}
+                icon={Package}
+                onPress={() => router.push("/spareparts")}
+              />
+
+              <View style={styles.fabSpacer} />
+
+              <NavTabButton
+                label="Transaksi"
+                active={activeKey === "payments"}
+                icon={ReceiptText}
+                showDot={hasReceiptAlert}
+                onPress={() => router.push({ pathname: "/[screen]", params: { screen: "transactions" } })}
+              />
+              <NavTabButton
+                label="Toko"
+                active={activeKey === "account"}
+                icon={UserRound}
+                onPress={() => router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } })}
+              />
+            </View>
+
+            <Animated.View
               style={[
-                styles.fabOuterRing,
+                styles.fabContainer,
                 {
-                  backgroundColor: palette.surface,
-                  borderColor: highContrast ? palette.borderStrong : palette.surface,
+                  left: navWidth / 2 - 35,
+                  transform: [{ scale: fabScale }],
                 },
-                !highContrast && shadows.card,
               ]}
             >
-              <View
+              <TouchableOpacity
+                activeOpacity={0.86}
+                accessibilityRole="button"
+                accessibilityLabel="Pindai tipe HP dengan kamera"
+                onPressIn={pressFabIn}
+                onPressOut={pressFabOut}
+                onPress={() => router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } })}
                 style={[
-                  styles.fabCore,
+                  styles.fabOuterRing,
                   {
-                    backgroundColor: activeKey === "scan" ? palette.dark : palette.yellow,
+                    backgroundColor: palette.surface,
+                    borderColor: highContrast ? palette.borderStrong : palette.surface,
                   },
+                  !highContrast && shadows.card,
                 ]}
               >
-                <ScanLine
-                  size={24}
-                  color={activeKey === "scan" ? palette.yellow : palette.dark}
-                  strokeWidth={2.5}
-                />
-              </View>
-            </Pressable>
-          </Animated.View>
-        </View>
+                <View
+                  style={[
+                    styles.fabCore,
+                    {
+                      backgroundColor: activeKey === "scan" ? palette.dark : palette.yellow,
+                    },
+                  ]}
+                >
+                  <ScanLine
+                    size={24}
+                    color={activeKey === "scan" ? palette.yellow : palette.dark}
+                    strokeWidth={2.5}
+                  />
+                </View>
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
+        ) : null}
       </View>
     </SafeAreaView>
   );

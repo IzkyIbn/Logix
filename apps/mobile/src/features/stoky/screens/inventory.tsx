@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
@@ -63,6 +63,10 @@ import { Dropdown, EntryModal, PartCard } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage } from "@/lib/api/client";
 import { radius, shadows, space } from "@/theme/tokens";
+
+function cleanDigits(value: string) {
+  return value.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
+}
 
 const route = (name: string, extra?: Record<string, string>) => ({
   pathname: "/[screen]" as const,
@@ -416,16 +420,16 @@ export function DashboardScreen() {
 
         <View style={styles.catCardsRow}>
           <AnimatedReveal delay={120} distance={20} duration={420} style={{ flex: 1 }}>
-            <Pressable
+            <TouchableOpacity
+              activeOpacity={0.85}
               accessibilityRole="button"
               onPress={() =>
                 router.push(topCatA ? route("spareparts", { category: topCatA.name }) : route("spareparts"))
               }
-              style={({ pressed }) => [
+              style={[
                 styles.featuredCatCard,
                 { backgroundColor: palette.dark },
                 !highContrast && shadows.card,
-                pressed && styles.pressedScale,
               ]}
             >
               <View style={[styles.catIconCircle, { backgroundColor: palette.yellow }]}>
@@ -457,16 +461,17 @@ export function DashboardScreen() {
                     : "0 UNIT"}
                 </Text>
               </View>
-            </Pressable>
+            </TouchableOpacity>
           </AnimatedReveal>
 
           <AnimatedReveal delay={180} distance={20} duration={420} style={{ flex: 1 }}>
-            <Pressable
+            <TouchableOpacity
+              activeOpacity={0.85}
               accessibilityRole="button"
               onPress={() =>
                 router.push(topCatB ? route("spareparts", { category: topCatB.name }) : route("spareparts"))
               }
-              style={({ pressed }) => [
+              style={[
                 styles.featuredCatCard,
                 {
                   backgroundColor: palette.surface,
@@ -474,7 +479,6 @@ export function DashboardScreen() {
                   borderColor: highContrast ? palette.borderStrong : palette.border,
                 },
                 !highContrast && shadows.card,
-                pressed && styles.pressedScale,
               ]}
             >
               <View style={[styles.catIconCircle, { backgroundColor: palette.yellowSoft }]}>
@@ -506,7 +510,7 @@ export function DashboardScreen() {
                     : "0 UNIT"}
                 </Text>
               </View>
-            </Pressable>
+            </TouchableOpacity>
           </AnimatedReveal>
         </View>
       </View>
@@ -564,14 +568,14 @@ export function DashboardScreen() {
                   ]}
                 >
                   {recentTx.map((item, idx) => (
-                    <Pressable
+                    <TouchableOpacity
                       key={item.id}
+                      activeOpacity={0.78}
                       accessibilityRole="button"
                       onPress={() => router.push(route("transaction-detail", { id: item.id }))}
-                      style={({ pressed }) => [
+                      style={[
                         styles.orderRow,
                         idx < recentTx.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.border },
-                        pressed && { backgroundColor: palette.raised },
                       ]}
                     >
                       <View style={[styles.orderIconTile, { backgroundColor: palette.yellowSoft }]}>
@@ -596,25 +600,25 @@ export function DashboardScreen() {
                           {formatRupiah(item.total)}
                         </Text>
                       </View>
-                    </Pressable>
+                    </TouchableOpacity>
                   ))}
                 </View>
 
-                <Pressable
+                <TouchableOpacity
+                  activeOpacity={0.8}
                   accessibilityRole="button"
                   onPress={() => router.push(route("transactions"))}
-                  style={({ pressed }) => [
+                  style={[
                     styles.seeAllPill,
                     {
                       backgroundColor: palette.surface,
                       borderColor: highContrast ? palette.borderStrong : palette.border,
                     },
                     !highContrast && shadows.soft,
-                    pressed && styles.pressedScale,
                   ]}
                 >
                   <Text style={[styles.seeAllText, { color: palette.text }]}>LIHAT SEMUA</Text>
-                </Pressable>
+                </TouchableOpacity>
               </>
             )}
           </AnimatedReveal>
@@ -739,20 +743,20 @@ export function DashboardScreen() {
 function ActionTile({ label, icon: Icon, onPress }: { label: string; icon: typeof Plus; onPress: () => void }) {
   const palette = useThemeColors();
   return (
-    <Pressable
+    <TouchableOpacity
+      activeOpacity={0.8}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.actionTile,
         { borderColor: palette.border, backgroundColor: palette.bg },
-        pressed && styles.pressedScale,
       ]}
     >
       <View style={[styles.actionTileIcon, { backgroundColor: palette.yellowSoft }]}>
         <Icon size={17} color={palette.dark} />
       </View>
       <Text style={[styles.actionText, { color: palette.text }]}>{label}</Text>
-    </Pressable>
+    </TouchableOpacity>
   );
 }
 
@@ -837,29 +841,67 @@ export function SparepartsScreen({
           <View style={styles.statsGrid}>
             <StatCard label="Total SKU" value={String(allParts.length)} note={`${totalUnits} unit tersedia`} />
             <StatCard label="Nilai persediaan" value={formatCompactRupiah(inventoryValue)} note="Stok dikali modal" />
-            <StatCard
-              label="Stok minim / habis"
-              value={String(alertCount)}
-              note={missingPriceCount > 0 ? `${missingPriceCount} harga jual belum diisi` : "Semua harga jual terisi"}
-              tone={alertCount > 0 || missingPriceCount > 0 ? "warning" : "success"}
-            />
           </View>
+
+          {alertCount > 0 || missingPriceCount > 0 ? (
+            <Callout
+              title={`${alertCount} item stok minim atau habis`}
+              message={
+                missingPriceCount > 0
+                  ? `${missingPriceCount} barang belum memiliki harga jual. Ketuk status di bawah untuk menyaring.`
+                  : "Semua harga jual sudah terisi. Restok barang yang menipis agar transaksi tidak tertunda."
+              }
+              tone="warning"
+            />
+          ) : null}
 
           <Card>
             <Field
               label="Cari sparepart"
               value={query}
               onChangeText={setQuery}
-              placeholder="Nama utuh, SKU, kategori, merek HP, kode pemasok..."
+              placeholder="Nama utuh, SKU, kategori, merek HP, kode..."
             />
-            <View style={styles.wrapRow}>
-              <Button label="Tambah barang" icon={Plus} compact onPress={() => router.push(route("part-form"))} />
-              <Button label="Stok masuk" icon={ArrowDownLeft} variant="secondary" compact onPress={() => router.push(route("stock-in"))} />
-              <Button label="Stok keluar" icon={ArrowUpRight} variant="secondary" compact onPress={() => router.push(route("stock-out"))} />
-              <Button label="Impor CSV/Excel" icon={FileSpreadsheet} variant="secondary" compact onPress={() => router.push(route("spareparts-import"))} />
-              <Button label="Ekstrak kompatibel" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
-              <Button label="Tipe HP" variant="ghost" compact onPress={() => router.push(route("phone-models"))} />
-              <Button label="Folder" icon={Plus} variant="ghost" compact onPress={() => setFolderModal(true)} />
+
+            <View style={styles.stockToolbar}>
+              <Button
+                label="Tambah sparepart"
+                icon={Plus}
+                fullWidth
+                onPress={() => router.push(route("part-form"))}
+              />
+              <View style={styles.toolbarPair}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Stok masuk"
+                    icon={ArrowDownLeft}
+                    variant="secondary"
+                    compact
+                    fullWidth
+                    onPress={() => router.push(route("stock-in"))}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Stok keluar"
+                    icon={ArrowUpRight}
+                    variant="secondary"
+                    compact
+                    fullWidth
+                    onPress={() => router.push(route("stock-out"))}
+                  />
+                </View>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.utilityChipsRow}
+              >
+                <Button label="Impor CSV/Excel" icon={FileSpreadsheet} variant="ghost" compact onPress={() => router.push(route("spareparts-import"))} />
+                <Button label="Ekstrak kompatibel" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
+                <Button label="Master tipe HP" variant="ghost" compact onPress={() => router.push(route("phone-models"))} />
+                <Button label="Folder baru" icon={Plus} variant="ghost" compact onPress={() => setFolderModal(true)} />
+              </ScrollView>
             </View>
 
             <View style={styles.filters}>
@@ -1109,13 +1151,13 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
       </View>
       <Field label="Lokasi rak" value={rack} onChangeText={setRack} placeholder="Contoh: Rak A2" />
       <View style={styles.filters}>
-        <Field label="Harga modal (Rp)" value={cost} onChangeText={setCost} keyboardType="numeric" />
-        <Field label="Harga jual (Rp)" value={sell} onChangeText={setSell} keyboardType="numeric" rightHint="0 = belum diisi" />
+        <Field label="Harga modal (Rp)" value={cost} onChangeText={(v) => setCost(cleanDigits(v))} keyboardType="numeric" placeholder="0" />
+        <Field label="Harga jual (Rp)" value={sell} onChangeText={(v) => setSell(cleanDigits(v))} keyboardType="numeric" placeholder="0 (belum diisi)" />
       </View>
       <View style={styles.filters}>
-        <Field label={editing ? "Stok saat ini" : "Stok awal"} value={stock} onChangeText={setStock} keyboardType="numeric" />
-        <Field label="Menipis <=" value={lowAt} onChangeText={setLowAt} keyboardType="numeric" />
-        <Field label="Aman >=" value={safeAt} onChangeText={setSafeAt} keyboardType="numeric" />
+        <Field label={editing ? "Stok saat ini" : "Stok awal"} value={stock} onChangeText={(v) => setStock(cleanDigits(v))} keyboardType="numeric" placeholder="0" />
+        <Field label="Menipis <=" value={lowAt} onChangeText={(v) => setLowAt(cleanDigits(v))} keyboardType="numeric" placeholder="1" />
+        <Field label="Aman >=" value={safeAt} onChangeText={(v) => setSafeAt(cleanDigits(v))} keyboardType="numeric" placeholder="2" />
       </View>
 
       <SectionTitle title="Merek HP kompatibel" />
@@ -1143,10 +1185,18 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
         tone={parsedSell === 0 ? "warning" : "info"}
       />
 
-      <View style={styles.buttonRow}>
-        {editing ? <Button label="Arsipkan" icon={Trash2} variant="danger" compact onPress={() => void archivePart()} /> : null}
-        <Button label="Batal" variant="ghost" onPress={() => router.back()} />
-        <Button label={editing ? "Simpan perubahan" : "Simpan barang"} loading={saving} onPress={() => void save()} />
+      <View style={styles.formActionsStack}>
+        <Button label={editing ? "Simpan perubahan" : "Simpan barang"} fullWidth loading={saving} onPress={() => void save()} />
+        <View style={styles.toolbarPair}>
+          <View style={{ flex: 1 }}>
+            <Button label="Batal" variant="ghost" compact fullWidth onPress={() => router.back()} />
+          </View>
+          {editing ? (
+            <View style={{ flex: 1 }}>
+              <Button label="Arsipkan" icon={Trash2} variant="danger" compact fullWidth onPress={() => void archivePart()} />
+            </View>
+          ) : null}
+        </View>
       </View>
       {editing ? (
         <Text style={[styles.rowSub, { color: palette.caption }]}>
@@ -2005,6 +2055,10 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.97 }],
     opacity: 0.92,
   },
+  stockToolbar: { gap: 10 },
+  toolbarPair: { flexDirection: "row", gap: 10 },
+  utilityChipsRow: { flexDirection: "row", gap: 8, paddingVertical: 2 },
+  formActionsStack: { gap: 10, marginTop: 4 },
   statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   periodRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   chartBars: { height: 150, flexDirection: "row", alignItems: "flex-end", gap: 8, paddingTop: 8 },
