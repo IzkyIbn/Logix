@@ -108,7 +108,7 @@ catalogRoutes.get("/phone-models", async (c) => {
   const q = (url.searchParams.get("q") ?? "").trim();
   const brand = url.searchParams.get("brand") ?? "";
   const popularOnly = url.searchParams.get("popularOnly") === "1";
-  const limit = Math.min(300, Math.max(1, Number(url.searchParams.get("limit")) || 250));
+  const limit = Math.min(600, Math.max(1, Number(url.searchParams.get("limit")) || 500));
   const offset = Math.min(1_000_000, Math.max(0, Number(url.searchParams.get("offset")) || 0));
   const clauses = ["1=1"];
   const args: (string | number)[] = [];
@@ -202,8 +202,9 @@ catalogRoutes.post("/phone-models/refresh-catalog", requireTrustedOrigin, async 
       updatedModels++;
       statements.push(
         c.env.DB.prepare(
-          "UPDATE phone_models SET camera_layout=COALESCE(camera_layout,?1),camera_shape=COALESCE(camera_shape,?2),camera_position=COALESCE(camera_position,?3),camera_module_width_ratio=COALESCE(camera_module_width_ratio,?4),flash_position=COALESCE(flash_position,?5),fingerprint_position=COALESCE(fingerprint_position,?6),has_back_fingerprint_sensor=CASE WHEN fingerprint_position IS NULL THEN ?7 ELSE has_back_fingerprint_sensor END,updated_at=?8 WHERE id=?9",
+          "UPDATE phone_models SET camera_count=?1,camera_layout=?2,camera_shape=?3,camera_position=?4,camera_module_width_ratio=?5,flash_position=?6,fingerprint_position=?7,has_back_fingerprint_sensor=?8,notes=?9,updated_at=?10 WHERE id=?11",
         ).bind(
+          model.cameraCount,
           model.cameraLayout,
           model.cameraShape,
           model.cameraPosition,
@@ -211,6 +212,7 @@ catalogRoutes.post("/phone-models/refresh-catalog", requireTrustedOrigin, async 
           model.flashPosition,
           model.fingerprintPosition,
           model.hasBackFingerprintSensor ? 1 : 0,
+          model.notes,
           timestamp,
           modelId,
         ),

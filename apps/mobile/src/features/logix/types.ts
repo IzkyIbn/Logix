@@ -229,6 +229,7 @@ export type ScanCandidateDto = {
   code: string;
   score: number;
   reason?: string;
+  referencePhotoUrl?: string | null;
 };
 
 export type ScanQuestionDto = {

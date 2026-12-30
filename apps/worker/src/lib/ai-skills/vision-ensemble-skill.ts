@@ -22,8 +22,9 @@ import {
 import { extractCameraTextClues, extractCodesFromText } from "./ocr-camera-text-skill";
 
 export type VisionImageInput = {
-  role: "full_back" | "camera_closeup" | "frame_ports";
+  role: "full_back" | "camera_closeup" | "frame_ports" | "reference_photo";
   dataUri: string;
+  label?: string;
 };
 
 export type VisionModelConfig = {
@@ -357,10 +358,11 @@ export function mergeEnsembleObservations(
   return { merged, disagreements };
 }
 
-function imageRoleLabel(role: VisionImageInput["role"]): string {
-  if (role === "camera_closeup") return "Foto tambahan: CLOSE-UP MODUL KAMERA (periksa ukuran lensa, tulisan MP, bentuk pulau):";
-  if (role === "frame_ports") return "Foto tambahan: BINGKAI & PORT BAWAH/SAMPING (periksa USB-C vs Micro-USB, jack 3.5mm, sidik jari samping, tombol, speaker):";
-  return "Foto utama: PUNGGUNG PENUH HP:";
+function imageRoleLabel(img: VisionImageInput): string {
+  if (img.role === "camera_closeup") return "Foto tambahan: CLOSE-UP MODUL KAMERA (periksa ukuran lensa, tulisan MP, bentuk pulau):";
+  if (img.role === "frame_ports") return "Foto tambahan: BINGKAI & PORT BAWAH/SAMPING (periksa USB-C vs Micro-USB, jack 3.5mm, sidik jari samping, tombol, speaker):";
+  if (img.role === "reference_photo") return `FOTO REFERENSI DATABASE (${img.label ?? "kandidat"}): bandingkan bentuk modul kamera & punggung foto pelanggan dengan foto referensi ini:`;
+  return "Foto utama: PUNGGUNG PENUH HP PELANGGAN:";
 }
 
 async function runSingleVisionModel(
@@ -376,7 +378,7 @@ async function runSingleVisionModel(
     const contentParts: Record<string, unknown>[] = [{ type: "text", text: userPrompt }];
     for (const img of images) {
       if (images.length > 1) {
-        contentParts.push({ type: "text", text: imageRoleLabel(img.role) });
+        contentParts.push({ type: "text", text: imageRoleLabel(img) });
       }
       contentParts.push({ type: "image_url", image_url: { url: img.dataUri } });
     }

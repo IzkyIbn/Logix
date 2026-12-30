@@ -19,6 +19,7 @@ const BRAND_PATTERNS: [RegExp, string][] = [
   [/\bPOCO\b/i, "POCO"],
   [/\bOPPO\b/i, "OPPO"],
   [/\bVIVO\b/i, "Vivo"],
+  [/\bIQOO\b/i, "iQOO"],
   [/\bREALME\b/i, "Realme"],
   [/\b(?:INFINIX|INF)\b/i, "Infinix"],
   [/\bTECNO\b/i, "Tecno"],

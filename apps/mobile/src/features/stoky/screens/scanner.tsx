@@ -1,13 +1,15 @@
-import { useMemo, useRef, useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Image, Pressable, StyleSheet, Text, TouchableOpacity, View, type GestureResponderEvent } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { CameraView, useCameraPermissions, type FocusMode } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import {
   Camera,
   Check,
   ChevronRight,
+  Flashlight,
+  Focus,
   History,
   ImagePlus,
   ScanLine,
@@ -58,6 +60,7 @@ const POPULAR_BRAND_CHOICES = [
   "POCO",
   "Tecno",
   "itel",
+  "iQOO",
   "ASUS",
   "Huawei",
   "Honor",
@@ -98,7 +101,49 @@ export function ScanCameraScreen() {
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState<FocusMode>("off");
+  const [focusing, setFocusing] = useState(false);
+  const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
+  const [torchOn, setTorchOn] = useState(false);
+  const focusPulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusRingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [capturing, setCapturing] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (focusPulseTimer.current) clearTimeout(focusPulseTimer.current);
+      if (focusRingTimer.current) clearTimeout(focusRingTimer.current);
+    };
+  }, []);
+
+  function triggerRefocus(point?: { x: number; y: number }) {
+    if (focusPulseTimer.current) clearTimeout(focusPulseTimer.current);
+    if (focusRingTimer.current) clearTimeout(focusRingTimer.current);
+    if (point) setFocusPoint(point);
+    setFocusing(true);
+    // Briefly pulse focus lock then return to continuous autofocus ("off" in expo-camera) to force a fresh AF sweep.
+    setFocusMode("on");
+    focusPulseTimer.current = setTimeout(() => {
+      setFocusMode("off");
+      setFocusing(false);
+    }, 200);
+    focusRingTimer.current = setTimeout(() => {
+      setFocusPoint(null);
+    }, 950);
+  }
+
+  function handleCameraTap(event: GestureResponderEvent) {
+    const { locationX, locationY } = event.nativeEvent;
+    triggerRefocus({ x: locationX, y: locationY });
+  }
+
+  function closeCamera() {
+    setTorchOn(false);
+    setFocusPoint(null);
+    setFocusing(false);
+    setFocusMode("off");
+    setCameraOpen(false);
+  }
   const [uploading, setUploading] = useState(false);
   const [photo, setPhoto] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
   const [cameraCloseup, setCameraCloseup] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
@@ -190,6 +235,8 @@ export function ScanCameraScreen() {
     setPhoto(null);
     setSelectedBrand(null);
     setModelHintInput("");
+    setTorchOn(false);
+    setFocusMode("off");
     setCameraOpen(true);
   }
 
@@ -197,14 +244,14 @@ export function ScanCameraScreen() {
     if (!cameraRef.current || capturing) return;
     setCapturing(true);
     try {
-      const result = await cameraRef.current.takePictureAsync({ quality: 0.88, base64: true });
+      const result = await cameraRef.current.takePictureAsync({ quality: 0.92, base64: true });
       if (result?.uri) {
         setPhoto({ uri: result.uri, mimeType: "image/jpeg", base64: result.base64 });
         setCameraCloseup(null);
         setFramePortsPhoto(null);
         setSelectedBrand(null);
         setModelHintInput("");
-        setCameraOpen(false);
+        closeCamera();
       }
     } catch {
       Alert.alert("Foto gagal diambil", "Coba ulangi atau pilih foto dari galeri.");
@@ -296,23 +343,73 @@ export function ScanCameraScreen() {
         <SectionTitle title={cameraOpen ? "Kamera langsung aktif" : "Pindai punggung HP"} />
         {cameraOpen ? (
           <View style={[styles.cameraWrap, { borderColor: palette.borderStrong, backgroundColor: palette.dark }]}>
-            <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" />
+            <CameraView
+              ref={cameraRef}
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              active={cameraOpen}
+              autofocus={focusMode}
+              enableTorch={torchOn}
+              onCameraReady={() => triggerRefocus()}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ketuk layar untuk fokus ulang kamera"
+              onPress={handleCameraTap}
+              style={StyleSheet.absoluteFill}
+            />
+            {focusPoint ? (
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.focusReticle,
+                  {
+                    borderColor: palette.yellow,
+                    left: Math.max(12, focusPoint.x - 28),
+                    top: Math.max(12, focusPoint.y - 28),
+                  },
+                ]}
+              />
+            ) : null}
             <View style={styles.cameraOverlay} pointerEvents="box-none">
               <View style={styles.cameraTopBar}>
                 <View style={styles.cameraHintPill}>
                   <Text style={[styles.cameraHintText, { color: palette.darkText }]}>
-                    Arahkan ke modul kamera & kode model
+                    {focusing ? "Memfokuskan..." : "Auto fokus aktif · Ketuk layar untuk fokus"}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Tutup kamera"
-                  onPress={() => setCameraOpen(false)}
-                  style={styles.cameraCloseBtn}
-                >
-                  <X size={20} color={palette.darkText} strokeWidth={2.5} />
-                </TouchableOpacity>
+                <View style={styles.cameraControls}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={torchOn ? "Matikan senter" : "Nyalakan senter"}
+                    onPress={() => setTorchOn((v) => !v)}
+                    style={[
+                      styles.cameraControlBtn,
+                      torchOn ? { backgroundColor: palette.yellow } : null,
+                    ]}
+                  >
+                    <Flashlight size={18} color={torchOn ? palette.dark : palette.darkText} strokeWidth={2.3} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Fokus ulang kamera"
+                    onPress={() => triggerRefocus()}
+                    style={styles.cameraControlBtn}
+                  >
+                    <Focus size={18} color={palette.darkText} strokeWidth={2.3} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tutup kamera"
+                    onPress={closeCamera}
+                    style={styles.cameraControlBtn}
+                  >
+                    <X size={20} color={palette.darkText} strokeWidth={2.5} />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <View style={[styles.scanFrame, { borderColor: palette.yellow }]} pointerEvents="none">
@@ -379,7 +476,7 @@ export function ScanCameraScreen() {
               loading={capturing || uploading}
               onPress={() => void capture()}
             />
-            <Button label="Tutup kamera" variant="ghost" fullWidth onPress={() => setCameraOpen(false)} />
+            <Button label="Tutup kamera" variant="ghost" fullWidth onPress={closeCamera} />
           </View>
         ) : photo ? (
           <View style={styles.brandStepBox}>
@@ -906,25 +1003,35 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             {result.candidates.length > 1 ? (
               <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
                 <SectionTitle title="Kandidat terdekat lainnya" />
-                {result.candidates.slice(1).map((cand) => (
-                  <Pressable
-                    key={cand.id}
-                    accessibilityRole="button"
-                    disabled={busyAction}
-                    onPress={() => void applyCorrection(cand.id, cand.brand, cand.modelName, cand.code)}
-                    style={[styles.manualResult, { borderBottomColor: palette.border }]}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={[styles.manualName, { color: palette.text }]}>
-                        {cand.brand} {cand.modelName} ({Math.round(cand.score * 100)}%)
-                      </Text>
-                      <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={2}>
-                        {cand.reason ?? (cand.code ? `Kode ${cand.code}` : "Ketuk jika ini tipe yang benar")}
-                      </Text>
-                    </View>
-                    <ChevronRight size={16} color={palette.primary} />
-                  </Pressable>
-                ))}
+                {result.candidates.slice(1).map((cand) => {
+                  const refThumb = resolveMediaUrl(cand.referencePhotoUrl);
+                  return (
+                    <Pressable
+                      key={cand.id}
+                      accessibilityRole="button"
+                      disabled={busyAction}
+                      onPress={() => void applyCorrection(cand.id, cand.brand, cand.modelName, cand.code)}
+                      style={[styles.manualResult, { borderBottomColor: palette.border }]}
+                    >
+                      {refThumb ? (
+                        <Image
+                          source={{ uri: refThumb }}
+                          style={[styles.candThumb, { borderColor: palette.border, backgroundColor: palette.surface }]}
+                          resizeMode="cover"
+                        />
+                      ) : null}
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[styles.manualName, { color: palette.text }]}>
+                          {cand.brand} {cand.modelName} ({Math.round(cand.score * 100)}%)
+                        </Text>
+                        <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={2}>
+                          {cand.reason ?? (cand.code ? `Kode ${cand.code}` : "Ketuk jika ini tipe yang benar")}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={palette.primary} />
+                    </Pressable>
+                  );
+                })}
               </View>
             ) : null}
 
@@ -1250,19 +1357,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cameraHintPill: {
+    flexShrink: 1,
     backgroundColor: "rgba(33,33,33,0.72)",
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.pill,
   },
   cameraHintText: { fontSize: 11, fontWeight: "700" },
-  cameraCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  cameraControls: { flexDirection: "row", alignItems: "center", gap: 6 },
+  cameraControlBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: "rgba(33,33,33,0.75)",
     alignItems: "center",
     justifyContent: "center",
+  },
+  focusReticle: {
+    position: "absolute",
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    borderWidth: 2,
   },
   scanFrame: {
     width: "82%",
@@ -1305,6 +1421,7 @@ const styles = StyleSheet.create({
   previewTapTitle: { fontSize: 14, fontWeight: "700" },
   previewImage: { width: "82%", height: 180, borderRadius: radius.field },
   resultPhoto: { width: "100%", height: 180, borderRadius: radius.field, borderWidth: 1 },
+  candThumb: { width: 42, height: 42, borderRadius: 10, borderWidth: 1, marginRight: 10 },
   cameraTip: { fontSize: 12, textAlign: "center", lineHeight: 18 },
   brandStepBox: { gap: 10 },
   actionStack: { gap: 10 },

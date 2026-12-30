@@ -287,3 +287,47 @@ test("Ambiguous frameEdge misread on back-only photo does not drop exact camera 
     `Expected 2-big-ring OPPO model instead of ${ranked[0].id}`,
   );
 });
+
+test("Audited catalog specs and 2024-2025 models have accurate ports, fingerprints, camera styles, and unique codes", () => {
+  assert.ok(POPULAR_PHONE_MODELS.length >= 295, `Expected expanded catalog >= 295 models, got ${POPULAR_PHONE_MODELS.length}`);
+
+  const codeSet = new Set<string>();
+  const keySet = new Set<string>();
+  for (const m of POPULAR_PHONE_MODELS) {
+    assert.ok(!keySet.has(m.seedKey), `Duplicate seedKey: ${m.seedKey}`);
+    keySet.add(m.seedKey);
+    for (const c of m.codes) {
+      const upper = c.code.toUpperCase();
+      assert.ok(!codeSet.has(upper), `Duplicate model code: ${upper}`);
+      codeSet.add(upper);
+    }
+  }
+
+  const oppoA17k = deriveHardwareProfile(modelById.get("model-oppo-a17k")!);
+  assert.equal(oppoA17k.fingerprintType, "samping");
+  assert.equal(oppoA17k.portType, "micro_usb");
+
+  const galaxyA13 = deriveHardwareProfile(modelById.get("model-samsung-galaxy-a13")!);
+  const galaxyA32 = deriveHardwareProfile(modelById.get("model-samsung-galaxy-a32")!);
+  const galaxyA36 = deriveHardwareProfile(modelById.get("model-samsung-galaxy-a36-5g")!);
+  const redmiNote13 = deriveHardwareProfile(modelById.get("model-xiaomi-redmi-redmi-note-13")!);
+  const iphone14Pro = deriveHardwareProfile(modelById.get("model-iphone-14-pro")!);
+  const iphone16 = deriveHardwareProfile(modelById.get("model-iphone-16")!);
+  const iphone16ProMax = deriveHardwareProfile(modelById.get("model-iphone-16-pro-max")!);
+  const pocoC75 = deriveHardwareProfile(modelById.get("model-poco-c75")!);
+
+  assert.equal(galaxyA13.cameraStyle, "frameless_rings");
+  assert.equal(galaxyA13.fingerprintType, "samping");
+  assert.equal(galaxyA32.cameraStyle, "frameless_rings");
+  assert.equal(galaxyA32.fingerprintType, "dalam_layar");
+  assert.equal(galaxyA36.cameraStyle, "slim_pill_vertical");
+  assert.equal(galaxyA36.fingerprintType, "dalam_layar");
+  assert.equal(redmiNote13.cameraStyle, "frameless_rings");
+  assert.equal(redmiNote13.fingerprintType, "dalam_layar");
+  assert.equal(iphone14Pro.portType, "lightning");
+  assert.equal(iphone16.portType, "usb_c");
+  assert.equal(iphone16.cameraStyle, "slim_pill_vertical");
+  assert.equal(iphone16ProMax.portType, "usb_c");
+  assert.equal(pocoC75.cameraStyle, "center_circle");
+  assert.equal(pocoC75.fingerprintType, "samping");
+});

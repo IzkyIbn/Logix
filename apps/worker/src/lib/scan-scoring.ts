@@ -260,24 +260,24 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   if (brand.includes("iphone")) {
     frameEdge = year >= 2020 ? "flat" : "curved";
   } else if (brand.includes("oppo")) {
-    const flatOppo = /^(a17|a17k|a18|a38|a57|a58|a60|a77s|a78|a3$|a3x|reno 7|reno 8|reno 11 f)/i.test(name);
-    frameEdge = flatOppo || (year >= 2022 && !hasRearFp && !name.includes("reno 10")) ? "flat" : "curved";
-  } else if (brand.includes("vivo")) {
-    frameEdge = year >= 2022 && !hasRearFp ? "flat" : "curved";
+    const flatOppo = /^(a17|a17k|a18|a38|a57|a58|a60|a77s|a78|a3$|a3x|a3 pro|reno 7|reno 8|reno 11 f|reno 12 f|reno 13 f)/i.test(name);
+    frameEdge = flatOppo || (year >= 2022 && !hasRearFp && !name.includes("reno 10") && !name.includes("a96")) ? "flat" : "curved";
+  } else if (brand.includes("vivo") || brand.includes("iqoo")) {
+    frameEdge = year >= 2022 && !hasRearFp && !/^v30$/i.test(name) ? "flat" : "curved";
   } else if (brand.includes("samsung")) {
-    const flatSamsung = /^(galaxy a05|galaxy a06|galaxy a14|galaxy a15|galaxy a16|galaxy a24|galaxy a25|galaxy a34|galaxy a35|galaxy a54|galaxy a55)/i.test(name);
+    const flatSamsung = /^(galaxy a05|galaxy a06|galaxy a14|galaxy a15|galaxy a16|galaxy a24|galaxy a25|galaxy a26|galaxy a34|galaxy a35|galaxy a36|galaxy a54|galaxy a55|galaxy a56|galaxy s23 fe|galaxy s24)/i.test(name);
     frameEdge = flatSamsung ? "flat" : "curved";
   } else if (brand.includes("realme") || brand.includes("infinix") || brand.includes("tecno") || brand.includes("itel")) {
-    frameEdge = year >= 2022 && !hasRearFp ? "flat" : "curved";
+    frameEdge = year >= 2022 && !hasRearFp && !/hot 50 pro\+/i.test(name) ? "flat" : "curved";
   } else if (brand.includes("xiaomi") || brand.includes("redmi") || brand.includes("poco")) {
-    frameEdge = year >= 2022 && !hasRearFp && !name.includes("note 11") ? "flat" : "curved";
+    frameEdge = year >= 2022 && !hasRearFp && !name.includes("note 11") && !name.includes("note 14 pro") ? "flat" : "curved";
   } else {
     frameEdge = year >= 2023 && !hasRearFp ? "flat" : "curved";
   }
 
   let portType: PortType = "usb_c";
   if (brand.includes("iphone")) {
-    portType = name === "15" ? "usb_c" : "lightning";
+    portType = /^(15|16)/i.test(name) ? "usb_c" : "lightning";
   } else if (brand.includes("oppo")) {
     if (/^(a1k|a3s|a5s|a7|a11k|a12|a15|a15s|a16k|a17|a17k|a31|f7|f9|f11|f11 pro)$/i.test(name)) {
       portType = "micro_usb";
@@ -310,13 +310,15 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   if (brand.includes("iphone")) {
     audioJack = "tidak_ada";
   } else if (
-    (brand.includes("samsung") && /^(galaxy a33|galaxy a34|galaxy a35|galaxy a54|galaxy a55)/i.test(name)) ||
-    (brand.includes("oppo") && /^(reno 8$|reno 10|reno 11 f)/i.test(name)) ||
-    (brand.includes("vivo") && /^v25$/i.test(name)) ||
-    (brand.includes("poco") && /^x6 pro/i.test(name)) ||
+    (brand.includes("samsung") && /^(galaxy a33|galaxy a34|galaxy a35|galaxy a36|galaxy a53|galaxy a54|galaxy a55|galaxy a56|galaxy a73|galaxy s21 fe|galaxy s23 fe|galaxy s24)/i.test(name)) ||
+    (brand.includes("oppo") && /^(reno 8$|reno 10|reno 11 f|reno 12 f|reno 13 f)/i.test(name)) ||
+    ((brand.includes("vivo") || brand.includes("iqoo")) && /^(v25|v30|v40 lite|y100|z9)/i.test(name)) ||
+    (brand.includes("poco") && /^(x6 pro|x7 pro|f6)/i.test(name)) ||
+    ((brand.includes("xiaomi") || brand.includes("redmi")) && /^redmi note 14 pro/i.test(name)) ||
+    (brand.includes("realme") && /^c75$/i.test(name)) ||
     (brand.includes("honor") && /^(x8|x9b)$/i.test(name)) ||
     (brand.includes("huawei") && /^nova 5t$/i.test(name)) ||
-    (brand.includes("infinix") && /^note 40$/i.test(name))
+    (brand.includes("infinix") && /^(hot 50 pro\+|note 40|note 50)$/i.test(name))
   ) {
     audioJack = "tidak_ada";
   } else if (brand.includes("xiaomi") || brand.includes("redmi") || brand.includes("poco")) {
@@ -328,20 +330,21 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   let fingerprintType: FingerprintType = hasRearFp ? "belakang" : "tidak_ada";
   if (!hasRearFp && !brand.includes("iphone")) {
     const noFingerprintBudget =
-      (brand.includes("oppo") && /^(a1k|a3s|a16k|a17k)$/i.test(name)) ||
+      (brand.includes("oppo") && /^(a1k|a3s|a16k)$/i.test(name)) ||
       (brand.includes("vivo") && /^(y01|y02|y02t|y03|y91c)$/i.test(name)) ||
       (brand.includes("samsung") && /^(galaxy a01|galaxy a02|galaxy a02s|galaxy a03|galaxy a03 core|galaxy a04|galaxy a04e|galaxy a05|galaxy a10|galaxy j2 prime)$/i.test(name)) ||
       ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 6a|redmi 7a|redmi 8a|redmi 9a|redmi a1)$/i.test(name)) ||
       (brand.includes("realme") && /^(c1|c2|c11|c11 2021|c20|c30)$/i.test(name)) ||
       (brand.includes("polytron") && /^rocket t6$/i.test(name));
     const inDisplayFp =
-      (brand.includes("samsung") && /^(galaxy a32|galaxy a33|galaxy a34|galaxy a35|galaxy a50|galaxy a51|galaxy a52|galaxy a54|galaxy a55)/i.test(name)) ||
-      (brand.includes("oppo") && /^(a74|a78|reno 4|reno 4f|reno 5|reno 6|reno 7|reno 8$|reno 8 t|reno 10|reno 11 f)/i.test(name)) ||
-      (brand.includes("vivo") && /^v25$/i.test(name)) ||
-      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 13|redmi note 13 pro)/i.test(name)) ||
-      (brand.includes("poco") && /^(m6 pro|x6 pro)/i.test(name)) ||
-      (brand.includes("infinix") && /^note 40$/i.test(name)) ||
-      (brand.includes("tecno") && /^camon 20$/i.test(name)) ||
+      (brand.includes("samsung") && /^(galaxy a32|galaxy a33|galaxy a34|galaxy a35|galaxy a36|galaxy a50|galaxy a51|galaxy a52|galaxy a53|galaxy a54|galaxy a55|galaxy a56|galaxy a73|galaxy s21 fe|galaxy s23 fe|galaxy s24)/i.test(name)) ||
+      (brand.includes("oppo") && /^(a74|a78|reno 4|reno 4f|reno 5|reno 6|reno 7|reno 8$|reno 8 t|reno 10|reno 11 f|reno 12 f|reno 13 f)/i.test(name)) ||
+      ((brand.includes("vivo") || brand.includes("iqoo")) && /^(v25|v30|v40 lite|y100|z9)/i.test(name)) ||
+      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 13$|redmi note 13 pro|redmi note 14)/i.test(name)) ||
+      (brand.includes("poco") && /^(m6 pro|x6 5g|x6 pro|x7 pro|f6)/i.test(name)) ||
+      (brand.includes("infinix") && /^(hot 50 pro|note 40|note 50)/i.test(name)) ||
+      (brand.includes("tecno") && /^(pova 6|camon 20|camon 30)$/i.test(name)) ||
+      (brand.includes("itel") && /^s25$/i.test(name)) ||
       (brand.includes("honor") && /^x9b$/i.test(name)) ||
       (brand.includes("asus") && /^rog phone 5$/i.test(name));
     if (inDisplayFp) {
@@ -363,17 +366,33 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     cameraStyle = "wide_visor";
   } else if (shape === "bulat" && (model.camera_position === "tengah_atas" || widthRatio >= 0.34)) {
     cameraStyle = "center_circle";
-  } else if (brand.includes("samsung") && year >= 2022 && shape === "pil" && model.flash_position === "samping_kanan") {
+  } else if (
+    brand.includes("samsung") &&
+    /^(galaxy a26|galaxy a36|galaxy a56|galaxy s21 fe)/i.test(name)
+  ) {
+    cameraStyle = "slim_pill_vertical";
+  } else if (
+    brand.includes("samsung") &&
+    (year >= 2022 || /^(galaxy a32|galaxy a13)/i.test(name)) &&
+    shape === "pil" &&
+    model.flash_position === "samping_kanan"
+  ) {
     cameraStyle = "frameless_rings";
-  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 12$|redmi 13$)/i.test(name)) {
+  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 12$|redmi 13$|redmi note 13$)/i.test(name)) {
     cameraStyle = "frameless_rings";
+  } else if (brand.includes("poco") && /^m6$/i.test(name)) {
+    cameraStyle = "frameless_rings";
+  } else if (brand.includes("poco") && /^f6$/i.test(name)) {
+    cameraStyle = "two_big_rings";
   } else if (brand.includes("realme") && /^c33$/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a77s|a78|a3$|a3x|reno 8 t)/i.test(name)) {
+  } else if (brand.includes("itel") && /^s25$/i.test(name)) {
+    cameraStyle = "frameless_rings";
+  } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a77s|a78|a96|a3$|a3x|a3 pro|reno 8 t)/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("realme") && /^(c55|c67)$/i.test(name)) {
+  } else if (brand.includes("realme") && /^(c55|c65|c67|c75)$/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y19s|y27|y28)$/i.test(name)) {
+  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y19s|y27|y28|y29)$/i.test(name)) {
     cameraStyle = "two_big_rings";
   } else if (shape === "kotak") {
     cameraStyle = "square_island";
@@ -407,11 +426,11 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   }
 
   let backFinish: BackFinish = "glossy";
-  if (brand.includes("iphone") || (brand.includes("samsung") && /^(galaxy a54|galaxy a55)/i.test(name))) {
+  if (brand.includes("iphone") || (brand.includes("samsung") && /^(galaxy a54|galaxy a55|galaxy a36|galaxy a56|galaxy s23 fe|galaxy s24)/i.test(name))) {
     backFinish = "glass";
   } else if (brand.includes("oppo") && /^(a17|a17k|a12|reno 8 t)$/i.test(name)) {
     backFinish = "textured";
-  } else if (brand.includes("xiaomi") && /^(redmi 12$|redmi 13$|redmi a3|redmi 14c)/i.test(name)) {
+  } else if ((brand.includes("xiaomi") || brand.includes("poco")) && /^(redmi 12$|redmi 13$|redmi a3|redmi 14c|m6$)/i.test(name)) {
     backFinish = "glass";
   } else if (year >= 2022 && frameEdge === "flat") {
     backFinish = "matte";
@@ -428,31 +447,34 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(a18|a38)$/i.test(name)) twinGroup = "oppo-a18-a38";
     else if (/^(a58|a78)$/i.test(name)) twinGroup = "oppo-a58-a78";
     else if (/^(a57|a77s)$/i.test(name)) twinGroup = "oppo-a57-a77s";
-    else if (/^(a3$|a3x)$/i.test(name)) twinGroup = "oppo-a3-a3x";
+    else if (/^(a3$|a3x|a3 pro 5g)$/i.test(name)) twinGroup = "oppo-a3-a3x";
   } else if (brand.includes("vivo")) {
     if (/^(y12|y15|y17|y19)$/i.test(name)) twinGroup = "vivo-y12-y15-y17";
     else if (/^(y20|y20s)$/i.test(name)) twinGroup = "vivo-y20-series";
     else if (/^(y12s|y15s)$/i.test(name)) twinGroup = "vivo-y12s-y15s";
     else if (/^(y01|y02|y02t)$/i.test(name)) twinGroup = "vivo-y01-y02";
-    else if (/^(y18|y19s|y17s)$/i.test(name)) twinGroup = "vivo-y17s-y18-y19s";
+    else if (/^(y18|y19s|y17s|y28|y29)$/i.test(name)) twinGroup = "vivo-y17s-y18-y19s";
   } else if (brand.includes("samsung")) {
     if (/^(galaxy a04|galaxy a04e)$/i.test(name)) twinGroup = "samsung-a04-a04e";
     else if (/^(galaxy a05|galaxy a06)$/i.test(name)) twinGroup = "samsung-a05-a06";
-    else if (/^(galaxy a14|galaxy a15|galaxy a16)$/i.test(name)) twinGroup = "samsung-a14-a15-a16";
+    else if (/^(galaxy a14|galaxy a15|galaxy a16|galaxy m14 5g|galaxy m15 5g)$/i.test(name)) twinGroup = "samsung-a14-a15-a16";
     else if (/^(galaxy a24|galaxy a25 5g)$/i.test(name)) twinGroup = "samsung-a24-a25";
     else if (/^(galaxy a34 5g|galaxy a35 5g)$/i.test(name)) twinGroup = "samsung-a34-a35";
+    else if (/^(galaxy a36 5g|galaxy a56 5g)$/i.test(name)) twinGroup = "samsung-a36-a56";
     else if (/^(galaxy a54 5g|galaxy a55 5g)$/i.test(name)) twinGroup = "samsung-a54-a55";
+    else if (/^(galaxy a53 5g|galaxy a73 5g)$/i.test(name)) twinGroup = "samsung-a53-a73";
     else if (/^(galaxy a12|galaxy m12|galaxy a22|galaxy m22)$/i.test(name)) twinGroup = "samsung-a12-a22-m12";
   } else if (brand.includes("xiaomi") || brand.includes("redmi")) {
     if (/^(redmi 10c|redmi 12c)$/i.test(name)) twinGroup = "redmi-10c-12c";
     else if (/^(redmi note 10$|redmi note 10s)$/i.test(name)) twinGroup = "redmi-note-10-10s";
-    else if (/^(redmi a3|redmi 14c)$/i.test(name)) twinGroup = "redmi-a3-14c";
+    else if (/^(redmi a3|redmi a3x|redmi 14c)$/i.test(name)) twinGroup = "redmi-a3-14c";
   } else if (brand.includes("poco")) {
     if (/^(x3 nfc|x3 pro)$/i.test(name)) twinGroup = "poco-x3-series";
+    else if (/^(x6 5g|x6 pro 5g)$/i.test(name)) twinGroup = "poco-x6-series";
   } else if (brand.includes("realme")) {
     if (/^(c1|c2)$/i.test(name)) twinGroup = "realme-c1-c2";
     else if (/^(c21|c21y|c25y)$/i.test(name)) twinGroup = "realme-c21-c25y";
-    else if (/^(c51|c53|c61|c63|note 50)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
+    else if (/^(c51|c53|c61|c63|note 50|note 60)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
   } else if (brand.includes("infinix")) {
     if (/^(smart 8|smart 9|hot 40i)$/i.test(name)) twinGroup = "infinix-smart8-9-hot40i";
     else if (/^(hot 10 play|hot 11 play)$/i.test(name)) twinGroup = "infinix-hot10-11-play";
@@ -460,7 +482,11 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     if (/^(spark 10c|spark 10 pro|spark 20|spark 20c|spark go 2024)$/i.test(name)) twinGroup = "tecno-spark-boba";
   } else if (brand.includes("iphone")) {
     if (/^(7 plus|8 plus)$/i.test(name)) twinGroup = "iphone-7p-8p";
-    else if (/^(13|14)$/i.test(name)) twinGroup = "iphone-13-14";
+    else if (/^(13|14|15)$/i.test(name)) twinGroup = "iphone-13-14";
+    else if (/^(11 pro|11 pro max)$/i.test(name)) twinGroup = "iphone-11-pro";
+    else if (/^(12 pro|12 pro max)$/i.test(name)) twinGroup = "iphone-12-pro";
+    else if (/^(13 pro|13 pro max|14 pro|14 pro max)$/i.test(name)) twinGroup = "iphone-13p-14p";
+    else if (/^(15 pro|15 pro max|16 pro|16 pro max)$/i.test(name)) twinGroup = "iphone-15p-16p";
   }
 
   const fpText =

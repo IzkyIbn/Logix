@@ -99,6 +99,7 @@ type CandidateOut = {
   code: string;
   score: number;
   reason?: string;
+  referencePhotoUrl?: string | null;
 };
 
 type ClarificationQuestion = {
@@ -536,7 +537,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const timestamp = now();
 
   const [modelsRes, codeRowsRes, confusionsRes, correctionsRes] = await Promise.all([
-    c.env.DB.prepare("SELECT * FROM phone_models ORDER BY is_popular_id DESC,brand,model_name LIMIT 300").all<ModelRow>(),
+    c.env.DB.prepare("SELECT * FROM phone_models ORDER BY is_popular_id DESC,brand,model_name LIMIT 600").all<ModelRow>(),
     c.env.DB.prepare("SELECT phone_model_id, MIN(code) AS primary_code FROM phone_model_codes GROUP BY phone_model_id").all<{
       phone_model_id: string;
       primary_code: string;
@@ -780,16 +781,57 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     if (shortlist.length > 0) {
       try {
         const shortlistText = buildRichShortlistBlock(shortlist, codeByModel);
+        const topShortlistIds = shortlist.slice(0, 4).map((m) => m.id);
+        const stage2Images: VisionImageInput[] = [...visionImages];
+        const attachedRefLabels: string[] = [];
+        if (topShortlistIds.length > 0) {
+          const refRows = await c.env.DB.prepare(
+            `SELECT phone_model_id, image_key, source FROM phone_model_photos WHERE phone_model_id IN (${topShortlistIds.map((_, i) => `?${i + 1}`).join(",")}) ORDER BY CASE source WHEN 'correction' THEN 0 ELSE 1 END, is_primary DESC, created_at DESC`,
+          )
+            .bind(...topShortlistIds)
+            .all<{ phone_model_id: string; image_key: string; source: string }>();
+          const pickedRefModels = new Set<string>();
+          for (const ref of refRows.results) {
+            if (pickedRefModels.has(ref.phone_model_id) || attachedRefLabels.length >= 2) continue;
+            try {
+              const obj = await c.env.PHOTOS.get(ref.image_key);
+              if (!obj || obj.size === 0 || obj.size > 1_800_000) continue;
+              const refBytes = new Uint8Array(await obj.arrayBuffer());
+              const refMime = obj.httpMetadata?.contentType || "image/jpeg";
+              const refModel = modelById.get(ref.phone_model_id);
+              if (!refModel) continue;
+              const label = `${refModel.brand} ${refModel.model_name} (id:${refModel.id})`;
+              stage2Images.push({
+                role: "reference_photo",
+                label,
+                dataUri: `data:${refMime};base64,${bytesToBase64(refBytes)}`,
+              });
+              attachedRefLabels.push(label);
+              pickedRefModels.add(ref.phone_model_id);
+            } catch {
+              // Skip unreadable R2 reference photo without blocking verification.
+            }
+          }
+        }
+        if (attachedRefLabels.length > 0) {
+          activeSkills.push("perbandingan-foto-referensi");
+        }
+
         const stage2System = [
           "You are a STRICT visual QA auditor verifying smartphone models using concrete per-model catalog distinguishers.",
-          "Compare ALL provided photos against EVERY distinguishing trait listed for each candidate: (1) camera module shape, lens count, lens size pattern, layout orientation, flash & MP text; (2) port type (USB-C vs Micro-USB vs Lightning), 3.5mm audio jack, rear vs side vs in-display (dalam_layar) fingerprint; (3) body edge (flat vs curved) & back finish. NEVER rely on color!",
+          "Compare ALL provided customer photos against EVERY distinguishing trait listed for each candidate: (1) camera module shape, lens count, lens size pattern, layout orientation, flash & MP text; (2) port type (USB-C vs Micro-USB vs Lightning), 3.5mm audio jack, rear vs side vs in-display (dalam_layar) fingerprint; (3) body edge (flat vs curved) & back finish. NEVER rely on color!",
+          attachedRefLabels.length > 0
+            ? "Reference photos labeled [FOTO REFERENSI DATABASE] are real back photos from the catalog/shop corrections. Compare the customer's camera module and back directly side-by-side against those reference photos."
+            : "",
           "Rules:",
           "- Set verdict = 'strong_match' ONLY if camera module + lens sizes + ports/fingerprint (if visible) + body edge ALL clearly match AND it is NOT obscured by a case/skin/aftermarket backdoor (confidence 0.72-0.88).",
           "- If candidates are physical twins (tagged KEMBAR:...) and no exact code was read, you MUST be honest: use verdict = 'possible' (confidence <= 0.65) and state that model code is needed to be 100% sure.",
           "- Put any candidate whose camera bump, lens size/layout, port type, fingerprint location, or body edge DOES NOT visually match into rejectedIds with a concise Indonesian reason!",
           "- If NONE match the real camera & body in the photos, set noneMatch: true, verifiedMatches: [], and explain honestly in mismatchExplanation.",
           "Return ONLY valid JSON with keys: verifiedMatches ([{ id, verdict, confidence, reason }]), rejectedIds ([{ id, reason }]), noneMatch (boolean), mismatchExplanation (string or null), visualSummary (1 Indonesian sentence).",
-        ].join(" ");
+        ]
+          .filter(Boolean)
+          .join(" ");
 
         const stage2BrandGuide = getBrandFieldGuide(effectiveBrand);
         const stage2Memory = buildShopMemoryBriefing(confusionsRes.results, modelById, effectiveBrand);
@@ -798,6 +840,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
           `Ciri terdeteksi: ${features.cameraCount ?? "?"} lensa, gaya ${features.cameraStyle ?? "-"}, pola ukuran lensa ${features.lensSizePattern ?? "-"}, bentuk ${features.cameraShape ?? "-"}, susunan ${features.cameraLayout ?? "-"}, port ${features.portType ?? "tidak terlihat"}, jack ${features.audioJack ?? "tidak terlihat"}, sidik jari belakang ${features.fingerprintPosition ?? "tidak terlihat"}, sidik jari samping ${features.sideFingerprint === null || features.sideFingerprint === undefined ? "tidak terlihat" : features.sideFingerprint ? "ya" : "tidak"}, tepi bodi ${features.frameEdge ?? "-"}, bahan ${features.backFinish ?? "-"}.`,
           features.modifications ? `PERINGATAN MODIFIKASI: ${JSON.stringify(features.modifications)}` : "",
           ensembleDisagreements.length ? `Perbedaan observasi antar-AI yang wajib dipastikan dari foto: ${ensembleDisagreements.join(", ")}.` : "",
+          attachedRefLabels.length ? `Foto referensi terlampir untuk dibandingkan langsung: ${attachedRefLabels.join(", ")}.` : "",
           stage2BrandGuide,
           stage2Memory,
           "Kandidat katalog lengkap dengan ciri pembeda fisik:",
@@ -807,7 +850,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
           .filter(Boolean)
           .join("\n\n");
 
-        const verification = await runStage2Verifier(c.env.AI, visionImages, stage2System, stage2User, 20_000);
+        const verification = await runStage2Verifier(c.env.AI, stage2Images, stage2System, stage2User, 20_000);
         const parsedVer = parseVerificationOutput(verification.text, shortlistIds);
         features.verifierRan = true;
         features.verifierRejectedAll = parsedVer.rejectedAll;
@@ -873,6 +916,22 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
   if (!aiAvailable && !matched.length) method = "manual";
 
+  const refUrlByModel = new Map<string, string | null>();
+  if (matched.length > 0) {
+    const candidateIds = matched.map((item) => item.id);
+    const refPhotos = await c.env.DB.prepare(
+      `SELECT id,phone_model_id,image_key,caption FROM phone_model_photos WHERE phone_model_id IN (${candidateIds.map((_, i) => `?${i + 1}`).join(",")}) ORDER BY is_primary DESC, created_at DESC`,
+    )
+      .bind(...candidateIds)
+      .all<{ id: string; phone_model_id: string; image_key: string; caption: string | null }>();
+    const primaryRef = refPhotos.results.find((photo) => photo.phone_model_id === matched[0].id);
+    if (primaryRef) matchedPhotoId = primaryRef.id;
+    for (const photo of refPhotos.results) {
+      if (refUrlByModel.has(photo.phone_model_id)) continue;
+      refUrlByModel.set(photo.phone_model_id, await signedFileUrl(photo.image_key, c.env.JWT_SECRET));
+    }
+  }
+
   const candidates: CandidateOut[] = matched.map((item) => ({
     id: item.id,
     brand: item.brand,
@@ -880,6 +939,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     code: item.code,
     score: item.score,
     ...(item.reason ? { reason: item.reason } : {}),
+    ...(refUrlByModel.get(item.id) ? { referencePhotoUrl: refUrlByModel.get(item.id) } : {}),
   }));
   const best = matched[0];
   const confidence = best?.score ?? 0;
@@ -1106,7 +1166,7 @@ scanRoutes.get("/scans/learning-summary", async (c) => {
     c.env.DB.prepare(
       "SELECT COUNT(*) AS total_scans, SUM(CASE WHEN confirmed_model_id IS NOT NULL THEN 1 ELSE 0 END) AS confirmed_scans, SUM(CASE WHEN confirmed_model_id IS NOT NULL AND is_corrected=0 THEN 1 ELSE 0 END) AS exact_hits FROM scan_logs",
     ).first<{ total_scans: number; confirmed_scans: number | null; exact_hits: number | null }>(),
-    c.env.DB.prepare("SELECT * FROM phone_models LIMIT 300").all<ModelRow>(),
+    c.env.DB.prepare("SELECT * FROM phone_models LIMIT 600").all<ModelRow>(),
   ]);
 
   const modelMap = new Map(allModelsRes.results.map((m) => [m.id, m]));
