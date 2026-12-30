@@ -17,7 +17,7 @@ export function LogixLogo({ size = 40 }: { size?: number }) {
   );
 }
 
-// Monochrome circuit "L" emblem for white-paper customer receipts.
+// Monochrome emblem for white-paper receipts.
 export function LogixReceiptMark({ size = 34, color = colors.ink }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="Logo Logix">
@@ -44,7 +44,7 @@ export function LogixReceiptMark({ size = 34, color = colors.ink }: { size?: num
   );
 }
 
-// Crisp monochrome-yellow storefront mark used in the circular header avatar when no photo is uploaded.
+// Fallback storefront icon when no shop photo is uploaded.
 export function StorefrontMark({ size = 28 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 32 32" accessibilityLabel="Ikon Toko">

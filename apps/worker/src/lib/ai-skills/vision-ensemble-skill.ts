@@ -1,14 +1,3 @@
-/**
- * Skill 4: Dual-Brain Multi-Photo Vision Consensus & Verification Skill.
- * Supports 1 to 3 photos in the same multimodal request:
- *   - Photo 1: Full rear body (primary)
- *   - Photo 2 (optional): Camera module close-up (lens sizes, MP text, bump profile)
- *   - Photo 3 (optional): Frame & bottom/side ports (USB-C vs Micro-USB, 3.5mm jack, side fingerprint, buttons)
- * Runs Google Gemma 4 26B-A4B and Meta Llama 4 Scout 17B in parallel, merges observations
- * strictly following the user's evidence hierarchy (Code/Text > Camera > Frame/Ports > Body Shape/Finish > Modification Check; NEVER color!),
- * and runs Stage-2 deep catalog verification on Gemma 4 26B.
- */
-
 import type { AppEnv } from "../../types";
 import {
   hasBackFingerprint,
@@ -100,7 +89,7 @@ export function parseJsonObject(value: unknown): Record<string, unknown> {
     const direct = JSON.parse(candidate);
     if (direct && typeof direct === "object") return direct as Record<string, unknown>;
   } catch {
-    // Fall through to outermost brace scan.
+    // Fall back to brace-slicing when the response wraps JSON in prose.
   }
   const start = candidate.indexOf("{");
   const end = candidate.lastIndexOf("}");

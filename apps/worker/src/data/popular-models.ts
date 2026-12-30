@@ -35,7 +35,6 @@ function slug(value: string) {
 }
 
 const RAW_MODELS: CompactRow[] = [
-  // Samsung Galaxy A / M / S / J series (32 models)
   ["Samsung", "Galaxy A01", 2020, ["SM-A015F", "SM-A015G"], 2, "2-vertikal", "pil", "kiri_atas", 0.16, "bawah_modul", "tidak_ada"],
   ["Samsung", "Galaxy A02", 2021, ["SM-A022F", "SM-A022G"], 2, "2-vertikal", "pil", "kiri_atas", 0.18, "bawah_modul", "tidak_ada"],
   ["Samsung", "Galaxy A02s", 2020, ["SM-A025F", "SM-A025G"], 3, "3-vertikal", "persegi_panjang", "kiri_atas", 0.24, "dalam_modul", "tidak_ada"],
@@ -77,7 +76,6 @@ const RAW_MODELS: CompactRow[] = [
   ["Samsung", "Galaxy M22", 2021, ["SM-M225F"], 4, "4-kotak", "kotak", "kiri_atas", 0.28, "bawah_modul", "tidak_ada"],
   ["Samsung", "Galaxy J2 Prime", 2016, ["SM-G532G"], 1, "1-tunggal", "kotak", "tengah_atas", 0.16, "samping_kiri", "tidak_ada"],
 
-  // Xiaomi / Redmi (28 models)
   ["Xiaomi / Redmi", "Redmi 6A", 2018, ["M1804C3CG"], 1, "1-tunggal", "pil", "kiri_atas", 0.18, "dalam_modul", "tidak_ada"],
   ["Xiaomi / Redmi", "Redmi 7A", 2019, ["M1903C3EG"], 1, "1-tunggal", "pil", "kiri_atas", 0.15, "bawah_modul", "tidak_ada"],
   ["Xiaomi / Redmi", "Redmi 8", 2019, ["M1908C3IG"], 2, "2-vertikal", "pil", "tengah_atas", 0.18, "atas_modul", "tengah_atas"],
@@ -111,7 +109,6 @@ const RAW_MODELS: CompactRow[] = [
   ["Xiaomi / Redmi", "Redmi Note 13", 2024, ["23129RAA4G"], 3, "3-segitiga", "kotak", "kiri_atas", 0.36, "dalam_modul", "tidak_ada"],
   ["Xiaomi / Redmi", "Redmi Note 13 Pro 5G", 2024, ["2312DRA50G"], 3, "3-segitiga", "kotak", "kiri_atas", 0.42, "dalam_modul", "tidak_ada"],
 
-  // POCO (10 models)
   ["POCO", "M3", 2020, ["M2010J19CG"], 3, "3-vertikal", "persegi_panjang", "tengah_atas", 0.82, "dalam_modul", "tidak_ada"],
   ["POCO", "M3 Pro 5G", 2021, ["M2103K19PG"], 3, "3-vertikal", "persegi_panjang", "kiri_atas", 0.26, "dalam_modul", "tidak_ada"],
   ["POCO", "M4 Pro 4G", 2022, ["2201117PG"], 3, "3-segitiga", "persegi_panjang", "tengah_atas", 0.84, "dalam_modul", "tidak_ada"],
@@ -125,7 +122,6 @@ const RAW_MODELS: CompactRow[] = [
   ["POCO", "C40", 2022, ["220333QPG"], 2, "2-vertikal", "persegi_panjang", "tengah_atas", 0.82, "dalam_modul", "dalam_modul_kamera"],
   ["POCO", "C65", 2023, ["2310FPCA4G"], 3, "3-segitiga", "persegi_panjang", "tengah_atas", 0.78, "dalam_modul", "tidak_ada"],
 
-  // OPPO (31 models)
   ["OPPO", "A1k", 2019, ["CPH1923"], 1, "1-tunggal", "pil", "kiri_atas", 0.14, "bawah_modul", "tidak_ada"],
   ["OPPO", "A3x", 2024, ["CPH2641"], 2, "2-vertikal", "persegi_panjang", "kiri_atas", 0.27, "dalam_modul", "tidak_ada"],
   ["OPPO", "A3", 2024, ["CPH2669"], 2, "2-vertikal", "persegi_panjang", "kiri_atas", 0.27, "dalam_modul", "tidak_ada"],
@@ -170,7 +166,6 @@ const RAW_MODELS: CompactRow[] = [
   ["OPPO", "F11", 2019, ["CPH1911"], 2, "2-vertikal", "pil", "tengah_atas", 0.16, "atas_modul", "tengah_atas"],
   ["OPPO", "F11 Pro", 2019, ["CPH1969"], 2, "2-vertikal", "pil", "tengah_atas", 0.16, "atas_modul", "tengah_atas"],
 
-  // Vivo (22 models)
   ["Vivo", "Y01", 2022, ["V2118"], 1, "1-tunggal", "persegi_panjang", "kiri_atas", 0.27, "dalam_modul", "tidak_ada"],
   ["Vivo", "Y02", 2022, ["V2217"], 1, "1-tunggal", "persegi_panjang", "kiri_atas", 0.28, "dalam_modul", "tidak_ada"],
   ["Vivo", "Y02t", 2023, ["V2254"], 1, "1-tunggal", "persegi_panjang", "kiri_atas", 0.28, "dalam_modul", "tidak_ada"],
@@ -201,7 +196,6 @@ const RAW_MODELS: CompactRow[] = [
   ["Vivo", "Y91c", 2019, ["1820"], 1, "1-tunggal", "pil", "kiri_atas", 0.14, "bawah_modul", "tidak_ada"],
   ["Vivo", "V25", 2022, ["V2202"], 3, "3-vertikal", "persegi_panjang", "kiri_atas", 0.32, "dalam_modul", "tidak_ada"],
 
-  // Realme (18 models)
   ["Realme", "2", 2018, ["RMX1805"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["Realme", "C1", 2018, ["RMX1811"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tidak_ada"],
   ["Realme", "C2", 2019, ["RMX1941"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tidak_ada"],
@@ -227,7 +221,6 @@ const RAW_MODELS: CompactRow[] = [
   ["Realme", "7i", 2020, ["RMX2103"], 4, "4-l", "persegi_panjang", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["Realme", "Narzo 50A", 2021, ["RMX3430"], 3, "3-kotak", "kotak", "kiri_atas", 0.44, "dalam_modul", "dalam_modul_kamera"],
 
-  // Infinix (14 models)
   ["Infinix", "Smart 5", 2020, ["X657", "X657C"], 2, "2-vertikal", "persegi_panjang", "kiri_atas", 0.25, "dalam_modul", "tengah_atas"],
   ["Infinix", "Smart 6", 2021, ["X6511", "X6511B"], 2, "2-vertikal", "persegi_panjang", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["Infinix", "Smart 7", 2023, ["X6515"], 2, "2-vertikal", "kotak", "kiri_atas", 0.44, "dalam_modul", "dalam_modul_kamera"],
@@ -246,7 +239,6 @@ const RAW_MODELS: CompactRow[] = [
   ["Infinix", "Note 30", 2023, ["X6833B"], 3, "3-segitiga", "kotak", "kiri_atas", 0.44, "dalam_modul", "tidak_ada"],
   ["Infinix", "Note 40", 2024, ["X6853"], 3, "3-segitiga", "kotak", "kiri_atas", 0.44, "dalam_modul", "tidak_ada"],
 
-  // Tecno (8 models)
   ["Tecno", "Spark Go 2023", 2023, ["BF7"], 2, "2-vertikal", "kotak", "kiri_atas", 0.42, "dalam_modul", "dalam_modul_kamera"],
   ["Tecno", "Spark Go 2024", 2023, ["BG6"], 2, "2-segitiga", "kotak", "kiri_atas", 0.36, "dalam_modul", "tidak_ada"],
   ["Tecno", "Spark 10C", 2023, ["KI5Q"], 2, "2-segitiga", "kotak", "kiri_atas", 0.38, "dalam_modul", "tidak_ada"],
@@ -256,7 +248,6 @@ const RAW_MODELS: CompactRow[] = [
   ["Tecno", "Pova 5", 2023, ["LH7N"], 2, "2-vertikal", "persegi_panjang", "kiri_atas", 0.34, "dalam_modul", "tidak_ada"],
   ["Tecno", "Camon 20", 2023, ["CK6N"], 3, "3-segitiga", "persegi_panjang", "kiri_atas", 0.38, "dalam_modul", "tidak_ada"],
 
-  // itel (7 models)
   ["itel", "A05s", 2023, ["A663L"], 1, "1-tunggal", "persegi_panjang", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["itel", "A60s", 2023, ["A662LM"], 2, "2-vertikal", "kotak", "kiri_atas", 0.42, "dalam_modul", "dalam_modul_kamera"],
   ["itel", "A70", 2023, ["A665L"], 2, "2-segitiga", "kotak", "kiri_atas", 0.38, "dalam_modul", "tidak_ada"],
@@ -265,7 +256,6 @@ const RAW_MODELS: CompactRow[] = [
   ["itel", "P55 NFC", 2024, ["A666LN"], 2, "2-segitiga", "kotak", "kiri_atas", 0.38, "dalam_modul", "tidak_ada"],
   ["itel", "S23", 2023, ["S665L"], 2, "2-sejajar", "bulat", "kiri_atas", 0.36, "dalam_modul", "tidak_ada"],
 
-  // iPhone (12 models)
   ["iPhone", "7 Plus", 2016, ["A1784", "A1661"], 2, "2-horizontal", "pil", "kiri_atas", 0.26, "samping_kanan", "tidak_ada"],
   ["iPhone", "8 Plus", 2017, ["A1897", "A1864"], 2, "2-horizontal", "pil", "kiri_atas", 0.26, "samping_kanan", "tidak_ada"],
   ["iPhone", "X", 2017, ["A1901", "A1865"], 2, "2-vertikal", "pil", "kiri_atas", 0.16, "dalam_modul", "tidak_ada"],
@@ -280,7 +270,6 @@ const RAW_MODELS: CompactRow[] = [
   ["iPhone", "14", 2022, ["A2882", "A2649"], 2, "2-diagonal", "kotak", "kiri_atas", 0.39, "dalam_modul", "tidak_ada"],
   ["iPhone", "15", 2023, ["A3090", "A2846"], 2, "2-diagonal", "kotak", "kiri_atas", 0.4, "dalam_modul", "tidak_ada"],
 
-  // Honor, Advan, Polytron, ASUS, Huawei, Nokia, Motorola, ZTE (17 models)
   ["Honor", "X8", 2022, ["TFY-LX2"], 4, "4-kotak", "kotak", "kiri_atas", 0.32, "dalam_modul", "tidak_ada"],
   ["Honor", "X9b", 2023, ["ALI-NX1"], 3, "3-bulat", "bulat", "tengah_atas", 0.56, "dalam_modul", "tidak_ada"],
   ["Advan", "G5", 2020, ["9501"], 3, "3-vertikal", "persegi_panjang", "kiri_atas", 0.24, "dalam_modul", "tidak_ada"],

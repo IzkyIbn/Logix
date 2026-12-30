@@ -31,7 +31,6 @@ function photoFilePart(uri: string, fallbackName: string, mimeType?: string | nu
 }
 
 export const logixApi = {
-  // Dashboard & Reports
   dashboardSummary(period: "7d" | "30d" | "month") {
     return apiFetch<{ data: DashboardSummaryDto }>("/api/dashboard/summary", { query: { period } }).then((r) => r.data);
   },
@@ -45,7 +44,6 @@ export const logixApi = {
     return apiFetch<string>("/api/reports/export", { query: { type, period }, responseType: "text" });
   },
 
-  // Spareparts & Inventory
   listSpareparts(params?: { q?: string; category?: string; brand?: string; status?: string; modelId?: string; limit?: number }) {
     return apiFetch<{ data: SparepartDto[]; meta: { total: number; hasMore: boolean } }>("/api/spareparts", {
       query: { limit: 200, ...params },
@@ -130,7 +128,6 @@ export const logixApi = {
     }).then((r) => r.data);
   },
 
-  // Phone models & Services
   listPhoneModels(params?: { q?: string; brand?: string; popularOnly?: string; limit?: number }) {
     return apiFetch<{ data: PhoneModelListItem[]; meta: { total: number } }>("/api/phone-models", {
       query: { limit: 300, ...params },
@@ -183,7 +180,6 @@ export const logixApi = {
     return apiFetch<{ data: { id: string; archived: boolean } }>(`/api/services/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => r.data);
   },
 
-  // Transactions & Customers
   listTransactions(params?: { q?: string; status?: string; from?: string; to?: string; limit?: number }) {
     return apiFetch<{ data: TransactionListItem[]; meta: { total: number } }>("/api/transactions", { query: { limit: 100, ...params } });
   },
@@ -228,7 +224,6 @@ export const logixApi = {
     }>(`/api/customers/${encodeURIComponent(id)}/transactions`).then((r) => r.data);
   },
 
-  // Scans & Learning
   scanPhoto(
     file: { uri: string; mimeType?: string | null; base64?: string | null },
     options?: {
@@ -311,7 +306,6 @@ export const logixApi = {
     return apiFetch<{ data: LearningSummaryDto }>("/api/scans/learning-summary").then((r) => r.data);
   },
 
-  // Profile, Shop Settings & Technicians
   updateProfile(body: { name: string; username?: string; phone?: string | null }) {
     return apiFetch<{ data: AuthUser & { reauthenticationRequired: boolean } }>("/api/auth/profile", {
       method: "PATCH",

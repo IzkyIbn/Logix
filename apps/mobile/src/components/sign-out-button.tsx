@@ -96,7 +96,7 @@ export function DeleteAccountButton() {
           >
             <Text style={[styles.title, { color: palette.danger }]}>Hapus akun permanen?</Text>
             <Text style={[styles.body, { color: palette.textSecondary }]}>
-              Akun dan sesi aktif Anda akan dihapus dari Cloudflare. Masukkan kata sandi akun Anda untuk konfirmasi.
+              Akun dan sesi aktif Anda akan dihapus permanen. Masukkan kata sandi akun Anda untuk konfirmasi.
             </Text>
 
             <Field

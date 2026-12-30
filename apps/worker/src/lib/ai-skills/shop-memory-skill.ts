@@ -1,11 +1,3 @@
-/**
- * Skill 3: Active Repair-Shop Learning Memory Skill.
- * Formats past technician corrections and frequent confusion pairs from Cloudflare D1
- * WITH concrete per-pair hardware differences (ports, audio jack, fingerprint, camera style,
- * frame edge) directly into the Vision AI prompts so the AI learns exactly how to tell
- * previously confused pairs apart.
- */
-
 import { compareModelsDistinguishers, type ConfusionRow, type ModelRow } from "../scan-scoring";
 
 export function buildShopMemoryBriefing(

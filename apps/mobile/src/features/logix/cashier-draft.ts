@@ -1,6 +1,6 @@
 import type { ScanResultDto, SparepartDto } from "./types";
 
-// Holds transient cross-screen handoffs (e.g., scan result -> cashier cart) without stuffing large JSON into URL params.
+// Transient handoff from scan results to cashier cart without large URL params.
 export type CashierPrefill = {
   phoneModelId?: string;
   phoneBrand?: string;

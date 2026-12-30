@@ -329,8 +329,8 @@ export function ScanCameraScreen() {
             <Image source={{ uri: photo.uri }} style={styles.previewImage} resizeMode="contain" />
             <Text style={[styles.cameraTip, { color: palette.darkText }]}>
               {uploading
-                ? "Mengirim foto ke AI Cloudflare dan mencocokkan database tipe HP..."
-                : "Foto siap. Pilih merek HP di bawah agar AI mendeteksi lebih akurat."}
+                ? "Memeriksa foto dan mencocokkan tipe HP..."
+                : "Foto siap. Pilih merek HP di bawah."}
             </Text>
           </View>
         ) : (
@@ -371,7 +371,7 @@ export function ScanCameraScreen() {
           <View style={styles.brandStepBox}>
             <SectionTitle title="Langkah 2: Ini merek HP apa?" />
             <BodyText muted style={{ fontSize: 13 }}>
-              Pilih merek HP yang difoto agar AI Cloudflare lebih cepat dan akurat mencocokkan tipe pastinya di database.
+              Pilih merek HP yang difoto agar pencocokan lebih tepat.
             </BodyText>
             <View style={styles.wrapRow}>
               {POPULAR_BRAND_CHOICES.map((brand) => (
@@ -383,7 +383,7 @@ export function ScanCameraScreen() {
                 />
               ))}
               <Chip
-                label="Tidak tahu (AI tebak)"
+                label="Tidak tahu mereknya"
                 selected={selectedBrand === "Tidak tahu"}
                 tone={selectedBrand === "Tidak tahu" ? "purple" : "default"}
                 onPress={() => setSelectedBrand("Tidak tahu")}
@@ -391,7 +391,7 @@ export function ScanCameraScreen() {
             </View>
             <View style={[styles.extraBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
               <Text style={[styles.extraTitle, { color: palette.text }]}>
-                Foto tambahan (opsional, sangat membantu tipe mirip)
+                Foto tambahan (opsional, membantu tipe mirip)
               </Text>
               <View style={styles.actionPair}>
                 <TouchableOpacity
@@ -413,7 +413,7 @@ export function ScanCameraScreen() {
                     <Camera size={18} color={palette.textSecondary} />
                   )}
                   <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
-                    {cameraCloseup ? "Dekat kamera ✓" : "+ Dekat kamera"}
+                    {cameraCloseup ? "Dekat kamera (siap)" : "+ Dekat kamera"}
                   </Text>
                   {cameraCloseup ? (
                     <TouchableOpacity
@@ -447,7 +447,7 @@ export function ScanCameraScreen() {
                     <Camera size={18} color={palette.textSecondary} />
                   )}
                   <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
-                    {framePortsPhoto ? "Bingkai & port ✓" : "+ Bingkai & port"}
+                    {framePortsPhoto ? "Bingkai & port (siap)" : "+ Bingkai & port"}
                   </Text>
                   {framePortsPhoto ? (
                     <TouchableOpacity
@@ -570,8 +570,8 @@ export function ScanCameraScreen() {
         {codeLookup ? (
           codeLookup.unregisteredCode ? (
             <Callout
-              title={`Kode ${codeLookup.code} belum terdaftar di database Cloudflare`}
-              message="Coba ketik nama seri atau merek HP, atau gunakan foto punggung HP lalu pilih mereknya."
+              title={`Kode ${codeLookup.code} belum ada di daftar tipe HP`}
+              message="Coba ketik nama seri atau merek HP, atau foto punggung HP lalu pilih mereknya."
               tone="warning"
             />
           ) : (
@@ -602,13 +602,13 @@ export function ScanCameraScreen() {
       </Card>
 
       <Card>
-        <SectionTitle title="Riwayat & pembelajaran AI" />
+        <SectionTitle title="Riwayat & catatan koreksi" />
         <View style={styles.actionPair}>
           <View style={{ flex: 1 }}>
             <Button label="Riwayat pindai" icon={History} variant="secondary" compact fullWidth onPress={() => router.push(route("scan-history"))} />
           </View>
           <View style={{ flex: 1 }}>
-            <Button label="Ringkasan belajar" icon={TrendingUp} variant="secondary" compact fullWidth onPress={() => router.push(route("learning-summary"))} />
+            <Button label="Catatan koreksi" icon={TrendingUp} variant="secondary" compact fullWidth onPress={() => router.push(route("learning-summary"))} />
           </View>
         </View>
       </Card>
@@ -784,7 +784,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             <View style={styles.resultHead}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.resultTitle, { color: palette.text }]}>
-                  {topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Belum teridentifikasi"}
+                  {topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Belum dikenali"}
                 </Text>
                 <Text style={[styles.sub, { color: palette.caption }]}>
                   {result.detectedCode ? `Kode terbaca: ${result.detectedCode}` : topCandidate?.code ? `Kode katalog: ${topCandidate.code}` : "Tanpa kode terbaca"}
@@ -795,38 +795,20 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             </View>
             <View style={styles.wrapRow}>
               <Chip
-                label={result.matchMethod === "code" ? "KODE / STIKER" : result.matchMethod === "camera" ? "VISION AI" : "MANUAL"}
+                label={result.matchMethod === "code" ? "KODE MODEL" : result.matchMethod === "camera" ? "DETEKSI FOTO" : "MANUAL"}
                 tone={isUncertain ? "warning" : "success"}
                 small
               />
               {isUncertain ? <Chip label="Belum pasti" tone="warning" small /> : null}
               {result.brandHint ? <Chip label={`Merek: ${result.brandHint}`} selected small /> : null}
-              {result.aiUsed ? (
-                <Chip
-                  label={
-                    result.aiModel?.includes("gemma-4") && result.aiModel?.includes("llama-4")
-                      ? "Gemma 4 + Llama 4"
-                      : result.aiModel?.includes("gemma-4")
-                        ? "AI Gemma 4 (26B)"
-                        : result.aiModel?.includes("llama-4")
-                          ? "AI Llama 4 Vision"
-                          : "Workers AI"
-                  }
-                  tone="purple"
-                  small
-                />
-              ) : null}
-              {result.aiModel?.includes("+verified") ? (
-                <Chip label="Terverifikasi 2 Tahap" tone="success" small />
-              ) : null}
             </View>
 
             {hasModificationWarning ? (
               <Callout
-                title="Terdeteksi casing / skin / tutup belakang non-ori"
+                title="Terdeteksi casing, skin, atau tutup belakang pengganti"
                 message={
                   result.modifications?.note ||
-                  "Keyakinan AI diturunkan otomatis karena bodi tertutup casing, skin, atau tutup belakang pengganti. Lepaskan casing atau cek kode model tercetak."
+                  "Hasil belum pasti karena bodi tertutup casing, skin, atau tutup belakang pengganti. Lepaskan casing atau cek kode model tercetak."
                 }
                 tone="warning"
               />
@@ -834,15 +816,15 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
 
             {result.twinModels && result.twinModels.length >= 2 ? (
               <Callout
-                title="Tipe kembar fisik terdeteksi"
-                message={`${result.twinModels.join(" / ")} memiliki bentuk kamera & bodi hampir sama. Pastikan lewat kode model di punggung bawah atau menu Tentang Ponsel.`}
+                title="Tipe kembar fisik"
+                message={`${result.twinModels.join(" / ")} memiliki bentuk kamera dan bodi hampir sama. Pastikan lewat kode model di punggung bawah atau menu Tentang Ponsel.`}
                 tone="warning"
               />
             ) : null}
 
             {result.reason ? (
               <Callout
-                title={confirmedLabel ?? (isUncertain ? "Belum pasti (perlu konfirmasi)" : "Analisis AI Vision")}
+                title={confirmedLabel ?? (isUncertain ? "Belum pasti, perlu konfirmasi" : "Hasil pemeriksaan foto")}
                 message={
                   result.ocrText
                     ? `${result.reason}\nTeks terbaca di punggung: "${result.ocrText}"`
@@ -923,7 +905,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
 
             {showCorrection ? (
               <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
-                <Text style={[styles.questionTitle, { color: palette.text }]}>Pilih tipe HP yang benar dari database Cloudflare</Text>
+                <Text style={[styles.questionTitle, { color: palette.text }]}>Pilih tipe HP yang benar</Text>
                 <Field label="Cari merek, model, atau kode" value={correctionSearch} onChangeText={setCorrectionSearch} placeholder="Contoh: OPPO A57, Redmi Note 11, SM-A125F" />
                 <Field label="Kode model tercetak (opsional, untuk dipelajari)" value={correctCodeInput} onChangeText={setCorrectCodeInput} placeholder="Contoh: CPH2387" autoCapitalize="characters" />
                 {filteredModels.map((model) => (
@@ -978,7 +960,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             <SectionTitle title={`Sparepart cocok (${result.compatibleSpareparts.length})`} />
             {result.compatibleSpareparts.length === 0 ? (
               <BodyText muted style={{ fontSize: 13 }}>
-                Belum ada sparepart yang dipetakan untuk tipe HP ini. Anda bisa menjalankan Ekstrak Kompatibilitas atau memetakan di Master Sparepart.
+                Belum ada sparepart yang terhubung untuk tipe HP ini. Jalankan pencocokan otomatis atau atur di Stok.
               </BodyText>
             ) : (
               result.compatibleSpareparts.map((part) => (
@@ -1055,7 +1037,7 @@ export function ScanHistoryScreen() {
         />
       ) : (
         <Card>
-          <SectionTitle title={`${shown.length} catatan pindai`} action="Ringkasan belajar" onAction={() => router.push(route("learning-summary"))} />
+          <SectionTitle title={`${shown.length} catatan pindai`} action="Catatan koreksi" onAction={() => router.push(route("learning-summary"))} />
           {shown.map((item) => {
             const thumb = resolveMediaUrl(item.imageUrl);
             const targetModelId = item.confirmed_model_id ?? item.predicted_model_id;
@@ -1076,7 +1058,7 @@ export function ScanHistoryScreen() {
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.manualName, { color: palette.text }]}>
-                    {item.brand ? `${item.brand} ${item.model_name}` : "Belum teridentifikasi"}
+                    {item.brand ? `${item.brand} ${item.model_name}` : "Belum dikenali"}
                   </Text>
                   <Text style={[styles.sub, { color: palette.caption }]}>
                     {item.detected_code ? `Kode ${item.detected_code} · ` : ""}
@@ -1111,16 +1093,16 @@ export function LearningSummaryScreen() {
   return (
     <AppShell
       screen="learning-summary"
-      eyebrow="Pembelajaran pindai"
-      title="Ringkasan belajar"
-      description="Setiap koreksi Bukan ini dan jawaban pertanyaan penentu langsung disimpan ke Cloudflare D1 untuk memperbaiki pindaian berikutnya."
+      eyebrow="Catatan koreksi"
+      title="Catatan koreksi"
+      description="Setiap koreksi dan jawaban ciri fisik disimpan untuk memperbaiki pindaian berikutnya."
       refreshing={summaryQuery.isRefetching}
       onRefresh={() => void summaryQuery.refetch()}
     >
       {summaryQuery.isLoading ? (
-        <StateView kind="loading" title="Memuat ringkasan pembelajaran" />
+        <StateView kind="loading" title="Memuat catatan koreksi" />
       ) : summaryQuery.isError ? (
-        <StateView kind="error" title="Gagal memuat ringkasan belajar" message={errorMessage(summaryQuery.error)} actionLabel="Coba lagi" onAction={() => void summaryQuery.refetch()} />
+        <StateView kind="error" title="Gagal memuat catatan koreksi" message={errorMessage(summaryQuery.error)} actionLabel="Coba lagi" onAction={() => void summaryQuery.refetch()} />
       ) : data ? (
         <>
           <View style={styles.metrics}>
@@ -1147,7 +1129,7 @@ export function LearningSummaryScreen() {
                       {item.brand} {item.model_name}
                     </Text>
                     <Text style={[styles.sub, { color: palette.caption }]}>
-                      {item.correction_count} koreksi · {item.photo_count} foto referensi di R2
+                      {item.correction_count} koreksi · {item.photo_count} foto tersimpan
                     </Text>
                   </View>
                   <Chip label={`${item.correction_count}x`} tone="warning" small />
@@ -1167,7 +1149,7 @@ export function LearningSummaryScreen() {
                 <View key={`${pair.wrong_model_id}-${pair.correct_model_id}`} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.rowTitle, { color: palette.text }]}>
-                      {pair.wrong_brand} {pair.wrong_model} {"->"} {pair.correct_brand} {pair.correct_model}
+                      {pair.wrong_brand} {pair.wrong_model} tertukar dengan {pair.correct_brand} {pair.correct_model}
                     </Text>
                     <Text style={[styles.sub, { color: palette.caption }]}>
                       Tertukar {pair.wrong_count} kali · {formatDateTime(pair.updated_at)}

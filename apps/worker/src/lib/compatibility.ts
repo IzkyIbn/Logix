@@ -145,7 +145,6 @@ export function extractCompatibilityFromName(
 
     let matchedToken: string | null = null;
 
-    // 1. Direct normalized model code match (highest confidence)
     for (const code of model.codes) {
       const codeCompact = compact(code);
       if (codeCompact.length < 4) continue;
@@ -166,7 +165,6 @@ export function extractCompatibilityFromName(
       }
     }
 
-    // 2. Segment-based model name matching (respecting brand context)
     if (!matchedToken) {
       for (const seg of segments) {
         const brandCompatible =

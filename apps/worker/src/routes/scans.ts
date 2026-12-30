@@ -431,7 +431,6 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const imageKey = `scan_${user.id}_${scanId}.${extensionFor(mimeType)}`;
   const timestamp = now();
 
-  // Load Cloudflare D1 catalog BEFORE calling Vision AI so the model grounds directly against our catalog.
   const [modelsRes, codeRowsRes, confusionsRes, correctionsRes] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM phone_models ORDER BY is_popular_id DESC,brand,model_name LIMIT 300").all<ModelRow>(),
     c.env.DB.prepare("SELECT phone_model_id, MIN(code) AS primary_code FROM phone_model_codes GROUP BY phone_model_id").all<{
@@ -495,7 +494,6 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   if (shopMemory) activeSkills.push("memori-koreksi-toko");
 
   try {
-    // STAGE 1: Dual-Brain Parallel Forensic Analysis following strict Evidence Strength Hierarchy!
     const stage1System = [
       "You are a master Indonesian smartphone repair technician performing forensic hardware identification from 1 to 3 photos.",
       "FOLLOW THIS STRICT EVIDENCE HIERARCHY (strongest first; NEVER be fooled by phone color or protective cases!):",
@@ -503,9 +501,9 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       "2) [SECOND] CAMERA MODULE: Set cameraVisible (true/false). Count ONLY real dark optical camera lenses (NOT LED flash or dummy rings) -> cameraCount. Identify cameraStyle ('two_big_rings', 'slim_pill_horizontal', 'slim_pill_vertical', 'frameless_rings', 'square_island', 'rectangular_island', 'center_circle', 'wide_visor'), cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), cameraLayout ('1-tunggal', '2-vertikal', '2-horizontal', '2-diagonal', '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
       "3) [THIRD] FRAME, PORTS & FINGERPRINT: Especially if a frame/port photo is included, identify portType ('usb_c', 'micro_usb', 'lightning', or null if not visible), audioJack ('bawah', 'atas', 'tidak_ada', or null if not visible), sideFingerprint (true if power button on frame is flat/recessed scanner, false if clearly not, or null if not visible), and fingerprintPosition on back ('tengah_atas', 'dalam_modul_kamera', 'samping_modul', 'tidak_ada', or null if obscured/cropped).",
       "4) [FOURTH] BODY SHAPE & MATERIAL (IGNORE COLOR!): Set frameEdge ('flat' boxy edges vs 'curved' rounded back edges, or null) and backFinish ('glossy', 'matte', 'glass', 'textured', or null). DO NOT identify a phone model based on color because colors vary and shift under lighting!",
-      "5) [MODIFICATION CHECK]: Inspect whether the phone has a protective case (hasCase), skin/garskin/body sticker covering the back (hasSkinOrSticker), or signs of a non-original/aftermarket replacement back cover (possibleAftermarketBack — e.g. missing regulatory text, off-spec logo, mismatched texture). Report in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
+      "5) [MODIFICATION CHECK]: Inspect whether the phone has a protective case (hasCase), skin/garskin/body sticker covering the back (hasSkinOrSticker), or signs of a non-original/aftermarket replacement back cover (possibleAftermarketBack, such as missing regulatory text, off-spec logo, or mismatched texture). Report in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
       "6) FREE RECALL & HONESTY: List up to 4 likely Indonesian models in freeModelGuesses: [{ name, confidence (0.1-0.90), reason }]. If twin models exist (e.g. 4G/5G or A15/A15s) without legible code, keep confidence honest <= 0.65.",
-      "7) Write 1-2 concise Indonesian sentences in visualReasoning referencing ONLY strong physical evidence (text/code, camera lenses/sizes, ports/buttons, body edge/material, or case/modification warning — never color).",
+      "7) Write 1-2 concise Indonesian sentences in visualReasoning referencing ONLY strong physical evidence (text/code, camera lenses/sizes, ports/buttons, body edge/material, or case/modification warning, never color).",
       "Return ONLY valid JSON with keys: detectedBrand, detectedCode, detectedModelName, ocrText, cameraText, cameraVisible, cameraCount, cameraStyle, cameraShape, cameraLayout, lensSizePattern, cameraPosition, cameraModuleWidthRatio, flashPosition, portType, audioJack, sideFingerprint, fingerprintPosition, frameEdge, backFinish, backDesign, modifications, freeModelGuesses, visualReasoning.",
     ].join(" ");
 
@@ -623,7 +621,6 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
   let topContradictions: string[] = [];
   if (!matched.length && aiAvailable) {
-    // Build a smart shortlist combining Stage-1 free-recall hardware matches + top physically compatible D1 models.
     const freeMatchedMap = new Map<string, AiCandidateGuess>();
     for (const freeGuess of features.freeModelGuesses ?? []) {
       let bestModel: ModelRow | null = null;
@@ -676,7 +673,6 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       }
     }
 
-    // STAGE 2: Strict visual cross-verification comparing the photo pixel-by-pixel against each shortlisted model's real camera & body design.
     if (shortlist.length > 0) {
       try {
         const shortlistText = buildRichShortlistBlock(shortlist, codeByModel);
@@ -723,7 +719,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         }
         aiModelTag = `${aiModelTag}+verified`;
       } catch {
-        // Graceful fallback to Stage-1 free-recall + physics scoring if Stage 2 times out.
+        // Fall back to stage-1 guesses and physics scoring if verification times out.
         if (freeMatchedMap.size > 0) {
           features.rankedCandidates = [...freeMatchedMap.values()];
         }
@@ -854,9 +850,9 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       : codeMatch === "partial"
         ? `Cocok sebagian dari ${features.detectedCode ? `kode ${features.detectedCode}` : `petunjuk ${nameHints[0] ?? ""}`}.`
         : !aiAvailable && effectiveBrand && best
-          ? `Kandidat ${effectiveBrand} dari database Cloudflare D1. Jawab pertanyaan ciri fisik di bawah atau pilih tipe yang sesuai.`
+          ? `Kandidat ${effectiveBrand} dari daftar tipe HP. Jawab pertanyaan ciri fisik di bawah atau pilih tipe yang sesuai.`
           : !aiAvailable
-            ? "Pengenalan AI sedang tidak aktif. Pilih merek/tipe HP dari database Cloudflare atau ketik kode model."
+            ? "Deteksi foto sedang tidak aktif. Pilih tipe HP dari daftar atau ketik kode model."
             : best
               ? effectiveBrand
                 ? `Dikenali dalam lini ${effectiveBrand} dari ciri fisik kamera, port/bingkai, dan sidik jari.`
@@ -1142,7 +1138,7 @@ scanRoutes.post("/scans/:id/correction", requireTrustedOrigin, async (c) => {
       brand: correct.brand,
       modelName: correct.model_name,
       learned: true,
-      message: "Koreksi tersimpan, pindaian berikutnya sudah belajar.",
+      message: "Koreksi tersimpan untuk referensi pindaian berikutnya.",
       compatibleSpareparts,
     },
   });

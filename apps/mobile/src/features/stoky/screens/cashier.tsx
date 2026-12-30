@@ -385,7 +385,7 @@ export function CashierScreen() {
         {selectedModel ? (
           <Callout
             title={`Perangkat: ${selectedModel.brand} ${selectedModel.model_name}`}
-            message={`Kode: ${selectedModel.model_codes || "Belum ada"} · ${compatParts.length} sparepart terpetakan.`}
+            message={`Kode: ${selectedModel.model_codes || "Belum ada"} · ${compatParts.length} sparepart cocok.`}
             tone="info"
           />
         ) : null}
@@ -603,7 +603,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           <SectionTitle title="Antrean offline" action="Buka antrean" onAction={() => router.push(route("offline-queue"))} />
           <Callout
             title={`${offline.queue.length} transaksi menunggu terkirim`}
-            message="Transaksi akan dikirim otomatis ke Cloudflare begitu koneksi kembali normal."
+            message="Transaksi akan dikirim saat koneksi kembali normal."
             tone="warning"
           />
           <Button label="Kelola antrean offline" variant="secondary" compact onPress={() => router.push(route("offline-queue"))} />
@@ -1248,7 +1248,7 @@ export function OfflineQueueScreen() {
   async function runSync() {
     const res = await syncOfflineQueue(queryClient);
     if (res.synced > 0) {
-      Alert.alert("Sinkronisasi berhasil", `${res.synced} transaksi berhasil dikirim ke Cloudflare.${res.failed > 0 ? ` ${res.failed} transaksi masih tertunda.` : ""}`);
+      Alert.alert("Sinkronisasi berhasil", `${res.synced} transaksi berhasil dikirim.${res.failed > 0 ? ` ${res.failed} transaksi masih tertunda.` : ""}`);
     } else if (res.failed > 0) {
       Alert.alert("Sinkronisasi tertunda", "Server belum bisa dijangkau atau ada transaksi yang perlu diperiksa.");
     }
@@ -1261,7 +1261,7 @@ export function OfflineQueueScreen() {
         message={
           offline.queue.length === 0
             ? "Tidak ada transaksi yang menunggu dikirim."
-            : `${offline.queue.length} transaksi tersimpan aman di perangkat dan siap dikirim ke Cloudflare.`
+            : `${offline.queue.length} transaksi tersimpan di perangkat, menunggu koneksi.`
         }
         tone={offline.queue.length > 0 ? "warning" : "success"}
       />
@@ -1270,7 +1270,7 @@ export function OfflineQueueScreen() {
         <StateView
           kind="empty"
           title="Antrean offline kosong"
-          message="Semua transaksi Anda sudah tersinkron dengan Cloudflare D1."
+          message="Semua transaksi sudah tersinkron."
           actionLabel="Buka riwayat transaksi"
           onAction={() => router.push(route("transactions"))}
         />

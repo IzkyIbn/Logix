@@ -1,10 +1,3 @@
-/**
- * Skill 1: Indonesian Smartphone Hardware Visual Field Guide.
- * Provides concrete, real-world visual hardware signatures per brand so Vision AI models
- * accurately distinguish body shape (curved vs flat), camera bump style, lens layout,
- * decorative glossy strips, and rear vs side fingerprint sensors.
- */
-
 const BRAND_GUIDES: Record<string, string> = {
   oppo: [
     "PANDUAN FISIK KHUSUS OPPO (INDONESIA):",

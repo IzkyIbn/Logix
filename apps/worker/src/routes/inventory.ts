@@ -417,7 +417,7 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
             existingEntry.id,
             Math.abs(row.stockQty - existingEntry.stockQty),
             row.costPrice,
-            `Penyesuaian impor ${existingEntry.stockQty} → ${row.stockQty}`,
+            `Penyesuaian impor ${existingEntry.stockQty} ke ${row.stockQty}`,
             batchId,
             user.id,
             timestamp,
@@ -553,7 +553,7 @@ inventoryRoutes.post("/spareparts/compatibility/batch", requireTrustedOrigin, as
       statements.push(
         c.env.DB.prepare(
           "INSERT OR IGNORE INTO sparepart_compatibility (id,sparepart_id,phone_model_id,note,created_at) VALUES (?1,?2,?3,?4,?5)",
-        ).bind(id(), entry.sparepartId, modelId, entry.note ?? "Ekstrak otomatis dari nama barang", timestamp),
+        ).bind(id(), entry.sparepartId, modelId, entry.note ?? "Cocok otomatis dari nama barang", timestamp),
       );
     }
   }
@@ -778,7 +778,7 @@ inventoryRoutes.patch("/spareparts/:id", requireTrustedOrigin, async (c) => {
         partId,
         Math.abs(merged.stockQty - current.stock_qty),
         merged.costPrice,
-        `Penyesuaian stok manual ${current.stock_qty} → ${merged.stockQty}`,
+        `Penyesuaian stok manual ${current.stock_qty} ke ${merged.stockQty}`,
         c.get("user").id,
         timestamp,
       ),
@@ -858,7 +858,7 @@ inventoryRoutes.post("/stock/movements", requireTrustedOrigin, async (c) => {
   const unitCost = input.unitCost ?? part.cost_price;
   const nextCost = input.movementType === "in" && input.updateCostPrice && input.unitCost !== undefined ? input.unitCost : part.cost_price;
   const reasonParts = [
-    input.reason || (isAdjust ? `Penyesuaian ${part.stock_qty} → ${nextStock}` : null),
+    input.reason || (isAdjust ? `Penyesuaian ${part.stock_qty} ke ${nextStock}` : null),
     input.supplier ? `Pemasok: ${input.supplier}` : null,
   ].filter(Boolean);
   const reason = reasonParts.length ? reasonParts.join(" · ") : null;

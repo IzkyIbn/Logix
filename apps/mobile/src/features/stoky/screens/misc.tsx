@@ -96,7 +96,7 @@ export function ReportsScreen() {
       </View>
 
       {profitQuery.isLoading || stockQuery.isLoading ? (
-        <StateView kind="loading" title="Menghitung laporan dari Cloudflare D1" />
+        <StateView kind="loading" title="Menghitung laporan toko" />
       ) : profitQuery.isError || stockQuery.isError ? (
         <StateView
           kind="error"
@@ -200,7 +200,7 @@ export function ReportsScreen() {
           <Card>
             <SectionTitle title="Ekspor data CSV" />
             <BodyText muted style={{ fontSize: 13 }}>
-              Unduh dan bagikan arsip CSV langsung dari database Cloudflare D1.
+              Unduh atau bagikan data toko dalam format CSV.
             </BodyText>
             <View style={styles.wrapRow}>
               <Button label="Ekspor stok" icon={Download} variant="secondary" compact loading={exporting === "spareparts"} onPress={() => void handleExport("spareparts", "Logix Stok Sparepart")} />
@@ -264,7 +264,7 @@ export function ProfileScreen() {
           avatarUrl: uploaded.avatarUrl,
         });
       }
-      Alert.alert("Foto profil diperbarui", "Foto profil baru tersimpan aman di Cloudflare R2.");
+      Alert.alert("Foto profil diperbarui", "Foto profil berhasil disimpan.");
     } catch (error) {
       Alert.alert("Unggah foto gagal", errorMessage(error));
     } finally {
@@ -300,7 +300,7 @@ export function ProfileScreen() {
         setNameDraft(null);
         setUsernameDraft(null);
         setPhoneDraft(null);
-        Alert.alert("Profil tersimpan", "Identitas akun diperbarui di Cloudflare.");
+        Alert.alert("Profil tersimpan", "Perubahan profil sudah disimpan.");
       }
     } catch (error) {
       Alert.alert("Gagal menyimpan profil", errorMessage(error));
@@ -405,7 +405,7 @@ export function ProfileScreen() {
           <LogixLogo size={48} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.profileName, { color: palette.text }]}>Logix</Text>
-            <Text style={[styles.sub, { color: palette.caption }]}>com.logix.kyy · Cloudflare Workers, D1, R2, Workers AI</Text>
+            <Text style={[styles.sub, { color: palette.caption }]}>Kasir dan stok servis HP</Text>
           </View>
         </View>
       </Card>
@@ -466,7 +466,7 @@ export function ShopSettingsScreen() {
       setAddressDraft(null);
       setFooterDraft(null);
       setLowStockDraft(null);
-      Alert.alert("Pengaturan tersimpan", "Identitas toko diperbarui di Cloudflare.");
+      Alert.alert("Pengaturan tersimpan", "Pengaturan toko sudah disimpan.");
     } catch (error) {
       Alert.alert("Gagal menyimpan pengaturan", errorMessage(error));
     } finally {
@@ -533,7 +533,7 @@ export function ShopSettingsScreen() {
           <Button label="Jasa servis" variant="secondary" compact onPress={() => router.push(route("services"))} />
           <Button label="Pelanggan" variant="secondary" compact onPress={() => router.push(route("customers"))} />
           <Button label="Riwayat pindai" variant="secondary" compact onPress={() => router.push(route("scan-history"))} />
-          <Button label="Ringkasan belajar" variant="secondary" compact onPress={() => router.push(route("learning-summary"))} />
+          <Button label="Catatan koreksi" variant="secondary" compact onPress={() => router.push(route("learning-summary"))} />
         </View>
       </Card>
 
@@ -624,10 +624,10 @@ export function ShopSettingsScreen() {
       <Card>
         <SectionTitle title="Sinkronisasi & salinan lokal" />
         <Callout
-          title={offline.isOnline ? "Terhubung ke Cloudflare" : "Sedang offline"}
+          title={offline.isOnline ? "Terhubung ke server" : "Sedang offline"}
           message={
             offline.lastSyncedAt
-              ? `Terakhir diperbarui: ${formatDateTime(offline.lastSyncedAt)}. Data utama tersimpan di Cloudflare.`
+              ? `Terakhir diperbarui: ${formatDateTime(offline.lastSyncedAt)}.`
               : "Salinan lokal akan terisi otomatis saat layar data dibuka."
           }
           tone={offline.isOnline ? "success" : "warning"}

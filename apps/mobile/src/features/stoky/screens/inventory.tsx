@@ -534,7 +534,7 @@ export function DashboardScreen() {
       }}
     >
       {summaryQuery.isLoading ? (
-        <StateView kind="loading" title="Memuat ringkasan toko" message="Mengambil data penjualan dan stok terbaru dari Cloudflare." />
+        <StateView kind="loading" title="Memuat ringkasan toko" message="Mengambil data penjualan dan stok terbaru." />
       ) : summaryQuery.isError ? (
         <StateView
           kind="error"
@@ -876,7 +876,7 @@ export function SparepartsScreen({
       onRefresh={() => void listQuery.refetch()}
     >
       {listQuery.isLoading ? (
-        <StateView kind="loading" title="Memuat daftar sparepart" message="Mengambil stok terbaru dari Cloudflare D1." />
+        <StateView kind="loading" title="Memuat daftar sparepart" message="Mengambil daftar stok terbaru." />
       ) : listQuery.isError ? (
         <StateView
           kind="error"
@@ -947,7 +947,7 @@ export function SparepartsScreen({
                 contentContainerStyle={styles.utilityChipsRow}
               >
                 <Button label="Impor CSV/Excel" icon={FileSpreadsheet} variant="ghost" compact onPress={() => router.push(route("spareparts-import"))} />
-                <Button label="Ekstrak kompatibel" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
+                <Button label="Cocokkan tipe HP" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
                 <Button label="Folder baru" icon={Plus} variant="ghost" compact onPress={() => setFolderModal(true)} />
               </ScrollView>
             </View>
@@ -1169,7 +1169,7 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
         queryClient.invalidateQueries({ queryKey: ["sparepart", result.id] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
-      Alert.alert(editing ? "Sparepart diperbarui" : "Sparepart tersimpan", `${result.sku} tersimpan di Cloudflare.`, [
+      Alert.alert(editing ? "Sparepart diperbarui" : "Sparepart tersimpan", `${result.sku} sudah disimpan.`, [
         { text: "Buka kartu stok", onPress: () => router.replace(route("stock-card", { id: result.id })) },
       ]);
     } catch (error) {
@@ -1500,12 +1500,12 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
           <Card>
             <SectionTitle
               title={`Kompatibel dengan ${part.compatibleModels.length} tipe HP`}
-              action="Ekstrak otomatis"
+              action="Cocokkan otomatis"
               onAction={() => router.push(route("compatibility-extract"))}
             />
             {part.compatibleModels.length === 0 ? (
               <BodyText muted style={{ fontSize: 13 }}>
-                Belum ada tipe HP yang dipetakan ke sparepart ini.
+                Belum ada tipe HP yang terhubung ke sparepart ini.
               </BodyText>
             ) : (
               <View style={styles.wrapRow}>
@@ -1790,7 +1790,7 @@ export function CompatibilityExtractScreen() {
     <PageFrame
       screen="compatibility-extract"
       eyebrow="Kompatibilitas"
-      title="Ekstrak dari nama barang"
+      title="Cocokkan dari nama barang"
       description="Tinjau pasangan tipe HP yang dibaca otomatis dari nama sparepart sebelum disimpan."
       refreshing={proposalsQuery.isRefetching}
       onRefresh={() => void proposalsQuery.refetch()}
@@ -1801,11 +1801,11 @@ export function CompatibilityExtractScreen() {
         tone="info"
       />
       {proposalsQuery.isLoading ? (
-        <StateView kind="loading" title="Menganalisis nama sparepart" message="Mencocokkan kode dan nama model HP di katalog Cloudflare." />
+        <StateView kind="loading" title="Mencocokkan nama sparepart" message="Mencari tipe HP yang cocok dengan nama barang." />
       ) : proposalsQuery.isError ? (
         <StateView
           kind="error"
-          title="Gagal mengekstrak kompatibilitas"
+          title="Gagal mencocokkan sparepart"
           message={errorMessage(proposalsQuery.error)}
           actionLabel="Coba lagi"
           onAction={() => void proposalsQuery.refetch()}
@@ -1813,8 +1813,8 @@ export function CompatibilityExtractScreen() {
       ) : entries.length === 0 ? (
         <StateView
           kind="empty"
-          title="Semua kecocokan nama sudah terpetakan"
-          message="Tidak ada usulan kompatibilitas baru dari daftar sparepart saat ini."
+          title="Semua barang sudah terhubung ke tipe HP"
+          message="Belum ada kecocokan baru dari daftar sparepart saat ini."
           actionLabel="Kembali ke Master Sparepart"
           onAction={() => router.push(route("spareparts"))}
         />

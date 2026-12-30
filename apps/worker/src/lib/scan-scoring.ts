@@ -229,11 +229,6 @@ export function layoutOrientation(layout: string | null) {
   return lower;
 }
 
-/**
- * Derives rich, concrete physical distinguishing specs per model (ports, jack, side/rear fingerprint,
- * camera bump style, lens size pattern, body edge, finish, and twin groups) so the catalog actively
- * teaches the AI how to separate visually similar phones rather than only listing model names.
- */
 export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   const brand = model.brand.toLowerCase();
   const name = model.model_name.toLowerCase();
@@ -242,7 +237,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     model.has_back_fingerprint_sensor || (model.fingerprint_position && model.fingerprint_position !== "tidak_ada"),
   );
 
-  // 1. Frame edge (flat boxy modern vs curved 3D back)
   let frameEdge: FrameEdge = "curved";
   if (brand.includes("iphone")) {
     frameEdge = year >= 2020 ? "flat" : "curved";
@@ -262,7 +256,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     frameEdge = year >= 2023 && !hasRearFp ? "flat" : "curved";
   }
 
-  // 2. Charging port type (HUGE physical differentiator on frame/port photo!)
   let portType: PortType = "usb_c";
   if (brand.includes("iphone")) {
     portType = name === "15" ? "usb_c" : "lightning";
@@ -294,7 +287,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     portType = "micro_usb";
   }
 
-  // 3. 3.5mm Audio Jack position
   let audioJack: AudioJackPosition = "bawah";
   if (brand.includes("iphone")) {
     audioJack = "tidak_ada";
@@ -314,7 +306,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     audioJack = "atas";
   }
 
-  // 4. Side power-button fingerprint sensor
   let sideFingerprint = false;
   if (!hasRearFp && !brand.includes("iphone")) {
     const noFingerprintBudget =
@@ -334,7 +325,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     sideFingerprint = !noFingerprintBudget && !inDisplayFp;
   }
 
-  // 5. Camera module visual style & lens size pattern
   let cameraStyle: CameraStyle = "rectangular_island";
   const widthRatio = model.camera_module_width_ratio ?? 0.25;
   const shape = model.camera_shape ?? "persegi_panjang";
@@ -387,7 +377,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     lensSizePattern = "2_ring_besar";
   }
 
-  // 6. Back surface finish (material/texture, NEVER color!)
   let backFinish: BackFinish = "glossy";
   if (brand.includes("iphone") || (brand.includes("samsung") && /^(galaxy a54|galaxy a55)/i.test(name))) {
     backFinish = "glass";
@@ -399,7 +388,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     backFinish = "matte";
   }
 
-  // 7. Twin groups: physically near-identical models (often 4G/5G/RAM/year siblings) that REQUIRE code to be 100% certain!
+  // Group models with near-identical exteriors that need a printed model code to confirm.
   let twinGroup: string | null = null;
   if (brand.includes("oppo")) {
     if (/^(a5s|a7|a11k|f9)$/i.test(name)) twinGroup = "oppo-horiz-pill-rear-fp";
@@ -445,7 +434,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(13|14)$/i.test(name)) twinGroup = "iphone-13-14";
   }
 
-  // 8. Model-specific Indonesian distinguishing trait string
   const fpText = hasRearFp
     ? `sidik jari BELAKANG (${shapeLabel(model.fingerprint_position ?? "tengah_atas")})`
     : sideFingerprint
@@ -478,10 +466,6 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   };
 }
 
-/**
- * Generates concrete hardware differences between two models so shop-memory prompts and
- * the learning summary screen show technicians & AI EXACTLY how to distinguish confused pairs.
- */
 export function compareModelsDistinguishers(modelA: ModelRow, modelB: ModelRow): string[] {
   const hwA = deriveHardwareProfile(modelA);
   const hwB = deriveHardwareProfile(modelB);
@@ -507,7 +491,7 @@ export function compareModelsDistinguishers(modelA: ModelRow, modelB: ModelRow):
     diffs.push(`Tepi bodi: ${modelA.model_name} (${hwA.frameEdge === "flat" ? "datar" : "melengkung"}) vs ${modelB.model_name} (${hwB.frameEdge === "flat" ? "datar" : "melengkung"})`);
   }
   if (!diffs.length) {
-    diffs.push("Bodi & kamera kembar fisik — pastikan lewat kode model atau tulisan kecil di punggung bawah");
+    diffs.push("Bodi dan kamera kembar fisik, pastikan lewat kode model atau tulisan kecil di punggung bawah");
   }
   return diffs;
 }
@@ -714,14 +698,6 @@ export function hasAnyModification(mods: ModificationSignals | null | undefined)
   return Boolean(mods.hasCase || mods.hasSkinOrSticker || mods.possibleAftermarketBack);
 }
 
-/**
- * Evaluates physical consistency strictly ordered by evidence strength:
- * 1) Code/OCR handled before this function (highest).
- * 2) Camera module (style, shape, count, orientation, lens size pattern, position, flash).
- * 3) Frame & ports (portType USB-C/Micro-USB/Lightning, rear vs side fingerprint, audio jack).
- * 4) Body shape & finish (flat vs curved edge, glossy/matte/textured — NEVER color!).
- * 5) Modification guard (case / skin / aftermarket backdoor caps confidence strictly!).
- */
 export function evaluateModelPhysics(
   features: Features,
   model: ModelRow,
@@ -737,7 +713,6 @@ export function evaluateModelPhysics(
   const contradictions: string[] = [];
   const matchedCues: string[] = [];
 
-  // === EVIDENCE LEVEL 2: CAMERA MODULE ===
   if (features.cameraVisible !== false && features.cameraStyle) {
     totalWeight += 0.16;
     const compat = cameraStylesCompatible(features.cameraStyle, hw.cameraStyle);
@@ -850,8 +825,6 @@ export function evaluateModelPhysics(
     if (features.flashPosition === model.flash_position) earned += 0.02;
   }
 
-  // === EVIDENCE LEVEL 3: FRAME, PORTS & FINGERPRINT ===
-  // Port type (USB-C vs Micro-USB vs Lightning) is an ironclad hardware separator when frame/port photo is provided!
   if (features.portType) {
     totalWeight += 0.18;
     if (features.portType === hw.portType) {
@@ -877,7 +850,6 @@ export function evaluateModelPhysics(
     }
   }
 
-  // Rear fingerprint vs side fingerprint
   const expectedFp = model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada");
   const actualHasFp = hasBackFingerprint(features.fingerprintPosition);
   const expectedHasFp = hasBackFingerprint(expectedFp);
@@ -930,7 +902,6 @@ export function evaluateModelPhysics(
     }
   }
 
-  // === EVIDENCE LEVEL 4: BODY SHAPE & MATERIAL (NEVER COLOR!) ===
   if (features.frameEdge) {
     totalWeight += 0.12;
     if (features.frameEdge === hw.frameEdge) {
@@ -955,7 +926,6 @@ export function evaluateModelPhysics(
     }
   }
 
-  // === EVIDENCE LEVEL 5: MODIFICATION GUARD (CASE / SKIN / AFTERMARKET BACK) ===
   if (features.modifications) {
     if (features.modifications.possibleAftermarketBack) {
       maxAllowedScore = Math.min(maxAllowedScore, 0.52);
@@ -1100,9 +1070,7 @@ export function rankVisualCandidates(
 
   const top4 = ranked.slice(0, 4);
 
-  // Twin-group & ambiguity honesty cap:
-  // If top 2 belong to the same physical twin group (e.g. A15/A15s, A18/A38, A58/A78, C51/C53) without exact code,
-  // cap score honestly at <= 0.64 because physical twins can only be 100% confirmed via model code!
+  // Cap physical twins and tight multi-model ties so confidence never claims certainty without a code.
   if (top4.length >= 2 && top4[0].twinGroup && top4[0].twinGroup === top4[1].twinGroup && top4[0].score > 0.64) {
     const scale = 0.64 / top4[0].score;
     for (const item of top4) {
@@ -1122,9 +1090,6 @@ export function rankVisualCandidates(
   return top4;
 }
 
-/**
- * Evaluates whether the final result is truly confident or must honestly report "Belum pasti".
- */
 export function determineScanCertainty(
   codeMatch: "exact" | "partial" | "none",
   candidates: { id: string; brand: string; modelName: string; score: number }[],

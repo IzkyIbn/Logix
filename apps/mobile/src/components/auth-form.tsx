@@ -180,7 +180,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
               {offlineBootstrap ? (
                 <Callout
                   title="Server belum merespons"
-                  message="Pastikan API Cloudflare Worker sedang berjalan atau periksa koneksi Wi-Fi perangkat."
+                  message="Pastikan server aktif atau periksa koneksi Wi-Fi perangkat."
                   tone="warning"
                 />
               ) : null}
