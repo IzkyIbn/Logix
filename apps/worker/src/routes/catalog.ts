@@ -6,6 +6,7 @@ import { requireAuth, requireOwner, requireTrustedOrigin } from "../lib/auth";
 import { base64ToBytes, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
+import { deletePhoto, putPhoto } from "../lib/photo-storage";
 import type { AppEnv } from "../types";
 
 const codeItemSchema = z
@@ -454,10 +455,7 @@ catalogRoutes.post("/phone-models/:id/photos", requireTrustedOrigin, async (c) =
     source: "manual",
     isPrimary,
     uploadToR2: async () => {
-      await c.env.PHOTOS.put(key, bytes, {
-        httpMetadata: { contentType: mimeType },
-        customMetadata: { modelId, sharedCatalog: "1" },
-      });
+      await putPhoto(c.env, key, bytes, mimeType, { modelId, sharedCatalog: "1" });
     },
   });
 
@@ -517,11 +515,7 @@ catalogRoutes.delete("/phone-models/:id/photos/:photoId", requireTrustedOrigin, 
     .bind(photo.image_key)
     .first<{ ref_count: number }>();
   if (!remainingRefs?.ref_count) {
-    try {
-      await c.env.PHOTOS.delete(photo.image_key);
-    } catch {
-      // Best-effort R2 cleanup when no shared records reference this key.
-    }
+    await deletePhoto(c.env, photo.image_key);
   }
 
   const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS total FROM phone_model_photos WHERE phone_model_id=?1")

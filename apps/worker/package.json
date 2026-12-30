@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --ip 0.0.0.0 --port 8787",
+    "dev": "wrangler dev --ip 0.0.0.0 --port 8787 --var ENVIRONMENT:development",
     "deploy": "wrangler deploy",
     "build": "wrangler deploy --dry-run --outdir=dist",
     "types": "wrangler types",

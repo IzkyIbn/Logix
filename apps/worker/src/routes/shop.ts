@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth, requireOwner, requireTrustedOrigin } from "../lib/auth";
 import { base64ToBytes } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
+import { deletePhoto, putPhoto } from "../lib/photo-storage";
 import type { AppEnv } from "../types";
 
 const settingsSchema = z
@@ -167,17 +168,10 @@ shopRoutes.post("/profile/photo", requireTrustedOrigin, async (c) => {
 
   const user = c.get("user");
   const key = `profile_${user.id}_${id()}.${extensionFor(mimeType)}`;
-  await c.env.PHOTOS.put(key, bytes, {
-    httpMetadata: { contentType: mimeType },
-    customMetadata: { userId: user.id },
-  });
+  await putPhoto(c.env, key, bytes, mimeType, { userId: user.id });
   await c.env.DB.prepare("UPDATE users SET avatar_key=?1,updated_at=?2 WHERE id=?3").bind(key, now(), user.id).run();
   if (user.avatar_key && user.avatar_key !== key) {
-    try {
-      await c.env.PHOTOS.delete(user.avatar_key);
-    } catch {
-      // Best-effort cleanup of replaced profile photo.
-    }
+    await deletePhoto(c.env, user.avatar_key);
   }
   return c.json({ data: { avatarKey: key, avatarUrl: await signedFileUrl(key, c.env.JWT_SECRET) } });
 });

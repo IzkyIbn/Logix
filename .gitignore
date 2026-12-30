@@ -32,3 +32,6 @@ coverage/
 *.log
 .claude/settings.local.json
 .codex/config.local.toml
+.bikinpakeai/pending.json
+.bikinpakeai/summaries.json
+.bikinpakeai/attachments/

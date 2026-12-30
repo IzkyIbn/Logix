@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { fail, now, id, parseJson, signedFileUrl } from "./http";
 import { hashPassword, signToken, verifyPassword, verifyToken } from "./crypto";
+import { deletePhoto } from "./photo-storage";
 import type { AppEnv, SessionUser } from "../types";
 
 const safeUser = "u.id, u.name, u.username, u.email, u.role, u.phone, u.avatar_key, u.is_active";
@@ -304,11 +305,7 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     await c.env.DB.batch(statements);
 
     if (secretRow.avatar_key) {
-      try {
-        await c.env.PHOTOS.delete(secretRow.avatar_key);
-      } catch {
-        // Best-effort cleanup of deleted user's profile avatar.
-      }
+      await deletePhoto(c.env, secretRow.avatar_key);
     }
 
     c.header("Set-Cookie", sessionCookie("", c.req.url, 0));

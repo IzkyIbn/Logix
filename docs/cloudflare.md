@@ -1,17 +1,52 @@
-# Logix API on Cloudflare
+# Logix API di Cloudflare
 
-Logix keeps its source of truth in a Cloudflare Worker (`logix-api`), D1 (`logix`), and R2 (`logix-photos`). Local development uses Wrangler's local D1 and R2 state under `apps/worker/.wrangler/`, which stays in this project on drive D. The app does not need PostgreSQL or Docker.
+Backend Logix berjalan di Cloudflare Workers (`logix-api`), Cloudflare D1 (`logix`), dan Cloudflare Workers AI. Pengembangan lokal menggunakan state D1 lokal Wrangler di `apps/worker/.wrangler/` tanpa memerlukan PostgreSQL atau Docker.
 
-## Local development
+## Pengembangan lokal
 
-1. Copy `apps/worker/.dev.vars.example` to `apps/worker/.dev.vars` and replace `JWT_SECRET` with a private random value of at least 32 characters. The copied file is ignored by Git.
-2. From the project root, run `pnpm --filter @logix/worker db:migrate:local` to create the local schema and curated 200+ Indonesian phone model + sparepart catalog.
-3. Run `pnpm dev` to start Wrangler and Expo together.
+1. Salin `apps/worker/.dev.vars.example` ke `apps/worker/.dev.vars` lalu ganti `JWT_SECRET` dengan string acak minimal 32 karakter. File `.dev.vars` diabaikan Git.
+2. Jalankan migrasi lokal dari folder root:
+   ```sh
+   pnpm --filter @logix/worker db:migrate:local
+   ```
+3. Jalankan Worker dan Expo:
+   ```sh
+   pnpm dev
+   ```
 
-## Cloudflare setup
+## Konfigurasi produksi
 
-Create a D1 database (`logix`) and private R2 bucket (`logix-photos`) in the owner's Cloudflare account, then replace the local placeholder D1 ID and bucket name in `apps/worker/wrangler.jsonc`. Add the Worker secret with `pnpm --filter @logix/worker exec wrangler secret put JWT_SECRET`, and apply the schema with `pnpm --filter @logix/worker db:migrate:remote`.
+Konfigurasi aktif di `apps/worker/wrangler.jsonc` terhubung ke:
+- Worker: `logix-api` (`https://logix-api.ibnusholeh152.workers.dev`)
+- D1 Database: `logix` (`75c469e5-5ebb-47e8-92e8-1c37fa4382d4`, region APAC)
+- Workers AI: binding `AI`
+- Penyimpanan foto: otomatis memakai tabel D1 (`media_objects` dan `media_chunks` dari migrasi `0009_media_blobs.sql`) ketika bucket R2 belum diaktifkan.
 
-Use `pnpm deploy:worker` only after the Cloudflare resource IDs and secret are configured. Deployment is not part of the local implementation task.
+Untuk menerapkan migrasi terbaru ke D1 remote dan deploy Worker:
 
-The first registered account becomes the owner. The owner can add technician accounts from the API; later public sign-ups are disabled.
+```sh
+pnpm --filter @logix/worker db:migrate:remote
+pnpm deploy:worker
+```
+
+Untuk mengatur atau merotasi `JWT_SECRET` produksi:
+
+```sh
+pnpm --filter @logix/worker exec wrangler secret put JWT_SECRET
+```
+
+## Opsional: Mengaktifkan Cloudflare R2
+
+Jika Anda ingin memindahkan penyimpanan foto dari tabel D1 ke bucket R2:
+1. Aktifkan R2 di Cloudflare Dashboard.
+2. Buat bucket:
+   ```sh
+   pnpm --filter @logix/worker exec wrangler r2 bucket create logix-photos
+   ```
+3. Hapus tanda komentar pada baris `r2_buckets` di `apps/worker/wrangler.jsonc`, jalankan `pnpm --filter @logix/worker types`, lalu `pnpm deploy:worker`. Foto lama yang sudah tersimpan di D1 tetap bisa dibaca otomatis.
+
+## Database bersama AI kamera
+
+Semua akun (pemilik maupun teknisi) mengakses satu database katalog HP dan foto referensi punggung bersama di D1:
+- Batas maksimal foto referensi adalah 10 foto per model HP (`MAX_PHOTOS_PER_MODEL = 10`) dengan deduplikasi otomatis berbasis hash SHA-256.
+- Menghapus akun pengguna hanya mencabut sesi dan menghapus data akun tersebut; katalog model HP, foto punggung referensi, dan riwayat koreksi AI tetap tersimpan untuk akun lain.

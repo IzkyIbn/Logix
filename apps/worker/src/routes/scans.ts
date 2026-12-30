@@ -15,6 +15,7 @@ import { requireAuth, requireTrustedOrigin } from "../lib/auth";
 import { base64ToBytes, bytesToBase64, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
+import { putPhoto } from "../lib/photo-storage";
 import {
   audioJackLabel,
   compareModelsDistinguishers,
@@ -733,10 +734,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       correct_model_id: string;
       camera_features: string | null;
     }>(),
-    c.env.PHOTOS.put(imageKey, bytes, {
-      httpMetadata: { contentType: mimeType },
-      customMetadata: { userId: user.id, scanId, ...(brandHint ? { brandHint } : {}) },
-    }),
+    putPhoto(c.env, imageKey, bytes, mimeType, { userId: user.id, scanId, ...(brandHint ? { brandHint } : {}) }),
   ]);
 
   const allModels = modelsRes.results;

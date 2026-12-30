@@ -1,4 +1,5 @@
-export type Bindings = Omit<Cloudflare.Env, "APP_ORIGIN" | "ENVIRONMENT" | "TOKEN_TTL_SECONDS" | "JWT_SECRET"> & {
+export type Bindings = Omit<Cloudflare.Env, "APP_ORIGIN" | "ENVIRONMENT" | "TOKEN_TTL_SECONDS" | "JWT_SECRET" | "PHOTOS"> & {
+  PHOTOS?: R2Bucket;
   JWT_SECRET?: string;
   APP_ORIGIN: string;
   TRUSTED_ORIGINS?: string;

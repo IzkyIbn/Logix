@@ -2,22 +2,25 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "logix-api",
   "main": "src/index.ts",
-  "compatibility_date": "2026-12-29",
+  "compatibility_date": "2026-12-30",
   "compatibility_flags": ["nodejs_compat"],
+  "placement": { "mode": "smart" },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "logix",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "75c469e5-5ebb-47e8-92e8-1c37fa4382d4",
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "logix-photos" }],
+  // Optional: enable R2 in Cloudflare Dashboard, create bucket `logix-photos`, then uncomment below.
+  // Without R2, photos are automatically stored in D1 (`media_objects` / `media_chunks`).
+  // "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "logix-photos" }],
   "ai": { "binding": "AI", "remote": true },
   "vars": {
     "APP_ORIGIN": "logix://",
     "TOKEN_TTL_SECONDS": "604800",
-    "ENVIRONMENT": "development"
+    "ENVIRONMENT": "production"
   },
   "observability": {
     "enabled": true,

@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { ApiError, fail, jsonError, logStructuredError, now } from "./lib/http";
 import { verifyFileAccess } from "./lib/crypto";
 import { isTrustedOrigin, mountAuthRoutes, resolveAuthenticatedSession } from "./lib/auth";
+import { getPhoto } from "./lib/photo-storage";
 import { catalogRoutes } from "./routes/catalog";
 import { inventoryRoutes } from "./routes/inventory";
 import { reportRoutes } from "./routes/reports";
@@ -50,13 +51,13 @@ app.get("/api/files/:key", async (c) => {
     const session = await resolveAuthenticatedSession(c);
     if (!session) fail(401, "UNAUTHORIZED", "Tautan foto tidak valid atau kedaluwarsa.");
   }
-  const object = await c.env.PHOTOS.get(key);
+  const object = await getPhoto(c.env, key);
   if (!object) fail(404, "NOT_FOUND", "Foto tidak ditemukan.");
   return new Response(object.body, {
     headers: {
-      "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
+      "Content-Type": object.contentType,
       "Cache-Control": "private, max-age=300",
-      ETag: object.httpEtag,
+      ETag: object.etag,
     },
   });
 });
