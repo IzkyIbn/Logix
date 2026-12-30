@@ -40,8 +40,8 @@ export const PRIMARY_ENSEMBLE_MODELS: VisionModelConfig[] = [
     id: "@cf/google/gemma-4-26b-a4b-it",
     tag: "gemma-4-26b",
     jsonMode: false,
-    maxTokens: 1600,
-    enableThinking: true,
+    maxTokens: 900,
+    enableThinking: false,
   },
   {
     id: "@cf/meta/llama-4-scout-17b-16e-instruct",
@@ -52,9 +52,27 @@ export const PRIMARY_ENSEMBLE_MODELS: VisionModelConfig[] = [
 ];
 
 export const FALLBACK_VISION_MODELS: VisionModelConfig[] = [
-  { id: "@cf/google/gemma-3-12b-it", tag: "gemma-3-12b", jsonMode: false, maxTokens: 700 },
   { id: "@cf/meta/llama-3.2-11b-vision-instruct", tag: "llama-3.2-vision", jsonMode: false, maxTokens: 600 },
 ];
+
+export function isQuotaExhaustedError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return (
+    msg.includes("4006") ||
+    msg.includes("daily free allocation") ||
+    (msg.includes("neuron") && (msg.includes("used up") || msg.includes("exceeded") || msg.includes("limit")))
+  );
+}
+
+export function shouldConsultSecondary(primary: Features): boolean {
+  if (primary.detectedCode) return true;
+  if (primary.cameraVisible === false) return true;
+  if (primary.cameraCount === null || !primary.cameraShape) return true;
+  if (!primary.detectedBrand) return true;
+  if (primary.modifications?.hasCase || primary.modifications?.hasSkinOrSticker) return true;
+  const topGuessConf = primary.freeModelGuesses?.[0]?.confidence ?? 0;
+  return topGuessConf < 0.7;
+}
 
 export function extractAiTextResponse(raw: unknown): string {
   if (typeof raw === "string") return raw;
@@ -204,11 +222,19 @@ export function parseStage1Output(value: unknown): Features {
   const directCode = normalizeCode(parsed.detectedCode ?? parsed.detected_code ?? parsed.modelCode);
   const parsedCount = Number.isFinite(count) && count >= 0 && count <= 10 ? Math.round(count) : null;
 
+  const rawShapeStr = String(parsed.cameraShape ?? parsed.camera_shape ?? "").toLowerCase();
+  const normalizedLayout =
+    normalizeLayout(parsed.cameraLayout ?? parsed.camera_layout) ??
+    (rawShapeStr.includes("diag") ? "2-diagonal" : null);
+  const normalizedShape =
+    normalizeShape(parsed.cameraShape ?? parsed.camera_shape) ??
+    (rawShapeStr.includes("diag") ? "kotak" : null);
+
   return {
     cameraVisible,
     cameraCount: parsedCount ?? textClues.impliedLensCount,
-    cameraLayout: normalizeLayout(parsed.cameraLayout ?? parsed.camera_layout),
-    cameraShape: normalizeShape(parsed.cameraShape ?? parsed.camera_shape),
+    cameraLayout: normalizedLayout,
+    cameraShape: normalizedShape,
     cameraStyle: normalizeCameraStyle(parsed.cameraStyle ?? parsed.camera_style),
     lensSizePattern: normalizeLensSizePattern(parsed.lensSizePattern ?? parsed.lens_size_pattern),
     cameraPosition: normalizePosition(parsed.cameraPosition ?? parsed.camera_position),
@@ -258,9 +284,32 @@ export function mergeEnsembleObservations(
     .join(" | ")
     .slice(0, 240) || null;
   const combinedCameraText = primary.cameraText ?? secondary.cameraText ?? null;
+  const primaryCode = primary.detectedCode ?? extractCodesFromText(primary.ocrText)[0] ?? null;
+  const secondaryCode = secondary.detectedCode ?? extractCodesFromText(secondary.ocrText)[0] ?? null;
   const combinedCodes = extractCodesFromText(
-    `${primary.detectedCode ?? ""} ${secondary.detectedCode ?? ""} ${combinedOcr ?? ""}`,
+    `${primaryCode ?? ""} ${secondaryCode ?? ""} ${combinedOcr ?? ""}`,
   );
+  let codeConsensus: Features["codeConsensus"] = undefined;
+  let mergedDetectedCode: string | null = null;
+  if (primaryCode && secondaryCode) {
+    if (primaryCode === secondaryCode) {
+      codeConsensus = "confirmed";
+      mergedDetectedCode = primaryCode;
+    } else {
+      codeConsensus = "conflict";
+      mergedDetectedCode = primaryCode;
+      disagreements.push(`kode model terbaca berbeda (${primaryCode} vs ${secondaryCode})`);
+    }
+  } else if (primaryCode) {
+    codeConsensus = "primary_only";
+    mergedDetectedCode = primaryCode;
+  } else if (secondaryCode) {
+    codeConsensus = "secondary_only";
+    mergedDetectedCode = secondaryCode;
+  } else if (combinedCodes[0]) {
+    codeConsensus = "primary_only";
+    mergedDetectedCode = combinedCodes[0];
+  }
 
   const fpA = hasBackFingerprint(primary.fingerprintPosition);
   const fpB = hasBackFingerprint(secondary.fingerprintPosition);
@@ -288,12 +337,16 @@ export function mergeEnsembleObservations(
   let frameEdge = primary.frameEdge ?? secondary.frameEdge ?? null;
   if (primary.frameEdge && secondary.frameEdge && primary.frameEdge !== secondary.frameEdge) {
     disagreements.push("tepi bodi belum sepakat");
-    frameEdge = null;
+    frameEdge = primary.frameEdge;
   }
 
   const cameraStyle = primary.cameraStyle ?? secondary.cameraStyle ?? null;
   if (primary.cameraStyle && secondary.cameraStyle && primary.cameraStyle !== secondary.cameraStyle) {
-    disagreements.push("gaya modul kamera perlu verifikasi");
+    disagreements.push(`gaya modul kamera (${primary.cameraStyle} vs ${secondary.cameraStyle})`);
+  }
+
+  if (primary.cameraLayout && secondary.cameraLayout && primary.cameraLayout !== secondary.cameraLayout) {
+    disagreements.push(`susunan lensa (${primary.cameraLayout} vs ${secondary.cameraLayout})`);
   }
 
   const guessMap = new Map<string, FreeModelGuess & { votes: number }>();
@@ -347,7 +400,9 @@ export function mergeEnsembleObservations(
     backDesign: primary.backDesign ?? secondary.backDesign ?? null,
     modifications: mergeModifications(primary.modifications, secondary.modifications),
     detectedBrand: primary.detectedBrand ?? secondary.detectedBrand,
-    detectedCode: primary.detectedCode ?? secondary.detectedCode ?? combinedCodes[0] ?? null,
+    detectedCode: mergedDetectedCode,
+    codeConsensus,
+    secondaryDetectedCode: secondaryCode,
     detectedModelName: primary.detectedModelName ?? secondary.detectedModelName,
     ocrText: combinedOcr,
     visualReasoning: primary.visualReasoning ?? secondary.visualReasoning,
@@ -420,42 +475,86 @@ export async function runDualBrainStage1(
   userPrompt: string,
   timeoutMs = 24_000,
 ): Promise<{ features: Features; modelTag: string; disagreements: string[]; modelsUsed: string[] }> {
-  const results = await Promise.allSettled(
-    PRIMARY_ENSEMBLE_MODELS.map((model) => runSingleVisionModel(ai, model, images, systemPrompt, userPrompt, timeoutMs)),
-  );
+  const [primaryModel, secondaryModel] = PRIMARY_ENSEMBLE_MODELS;
+  let primaryFeatures: Features | null = null;
+  let primaryTag = primaryModel.tag;
+  let lastError: unknown = null;
 
-  const succeeded: { features: Features; tag: string }[] = [];
-  for (let i = 0; i < results.length; i++) {
-    const res = results[i];
-    if (res.status === "fulfilled") {
-      succeeded.push({ features: parseStage1Output(res.value.text), tag: res.value.modelTag });
-    } else {
+  try {
+    const primaryRes = await runSingleVisionModel(ai, primaryModel, images, systemPrompt, userPrompt, timeoutMs);
+    primaryFeatures = parseStage1Output(primaryRes.text);
+    primaryTag = primaryRes.modelTag;
+  } catch (err) {
+    lastError = err;
+    console.warn(
+      `[Logix AI Skill] ${primaryModel.tag} failed:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    if (isQuotaExhaustedError(err)) throw err;
+  }
+
+  // Adaptive dual-brain: skip secondary model when primary already gave a clear, unobstructed, confident read.
+  if (primaryFeatures && !shouldConsultSecondary(primaryFeatures)) {
+    return {
+      features: {
+        ...primaryFeatures,
+        codeConsensus: primaryFeatures.detectedCode ? "primary_only" : undefined,
+      },
+      modelTag: primaryTag,
+      disagreements: [],
+      modelsUsed: [primaryTag],
+    };
+  }
+
+  let secondaryFeatures: Features | null = null;
+  let secondaryTag = secondaryModel?.tag ?? "";
+  if (secondaryModel) {
+    try {
+      const secondaryRes = await runSingleVisionModel(ai, secondaryModel, images, systemPrompt, userPrompt, timeoutMs);
+      secondaryFeatures = parseStage1Output(secondaryRes.text);
+      secondaryTag = secondaryRes.modelTag;
+    } catch (err) {
+      lastError = err;
       console.warn(
-        `[Logix AI Skill] ${PRIMARY_ENSEMBLE_MODELS[i].tag} failed:`,
-        res.reason instanceof Error ? res.reason.message : String(res.reason),
+        `[Logix AI Skill] ${secondaryModel.tag} failed:`,
+        err instanceof Error ? err.message : String(err),
       );
+      if (isQuotaExhaustedError(err) && !primaryFeatures) throw err;
     }
   }
 
-  if (succeeded.length >= 2) {
-    const { merged, disagreements } = mergeEnsembleObservations(succeeded[0].features, succeeded[1].features);
+  if (primaryFeatures && secondaryFeatures) {
+    const { merged, disagreements } = mergeEnsembleObservations(primaryFeatures, secondaryFeatures);
     return {
       features: merged,
-      modelTag: `${succeeded[0].tag}+${succeeded[1].tag}`,
+      modelTag: `${primaryTag}+${secondaryTag}`,
       disagreements,
-      modelsUsed: [succeeded[0].tag, succeeded[1].tag],
+      modelsUsed: [primaryTag, secondaryTag],
     };
   }
-  if (succeeded.length === 1) {
+  if (primaryFeatures) {
     return {
-      features: succeeded[0].features,
-      modelTag: succeeded[0].tag,
+      features: {
+        ...primaryFeatures,
+        codeConsensus: primaryFeatures.detectedCode ? "primary_only" : undefined,
+      },
+      modelTag: primaryTag,
       disagreements: [],
-      modelsUsed: [succeeded[0].tag],
+      modelsUsed: [primaryTag],
+    };
+  }
+  if (secondaryFeatures) {
+    return {
+      features: {
+        ...secondaryFeatures,
+        codeConsensus: secondaryFeatures.detectedCode ? "secondary_only" : undefined,
+      },
+      modelTag: secondaryTag,
+      disagreements: [],
+      modelsUsed: [secondaryTag],
     };
   }
 
-  let lastError: unknown = null;
   for (const fallback of FALLBACK_VISION_MODELS) {
     try {
       const res = await runSingleVisionModel(ai, fallback, images, systemPrompt, userPrompt, timeoutMs);
@@ -468,6 +567,7 @@ export async function runDualBrainStage1(
     } catch (err) {
       lastError = err;
       console.warn(`[Logix AI Skill] fallback ${fallback.tag} failed:`, err instanceof Error ? err.message : String(err));
+      if (isQuotaExhaustedError(err)) throw err;
     }
   }
   throw lastError ?? new Error("ALL_VISION_MODELS_FAILED");
@@ -488,6 +588,7 @@ export async function runStage2Verifier(
     } catch (err) {
       lastError = err;
       console.warn(`[Logix AI Verifier] ${entry.tag} failed:`, err instanceof Error ? err.message : String(err));
+      if (isQuotaExhaustedError(err)) throw err;
     }
   }
   throw lastError ?? new Error("ALL_VERIFIER_MODELS_FAILED");

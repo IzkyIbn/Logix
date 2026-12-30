@@ -4,6 +4,7 @@ import { getBrandFieldGuide } from "../lib/ai-skills/brand-field-guide";
 import { extractCodesFromText } from "../lib/ai-skills/ocr-camera-text-skill";
 import { buildShopMemoryBriefing } from "../lib/ai-skills/shop-memory-skill";
 import {
+  isQuotaExhaustedError,
   normalizeVerdict,
   parseJsonObject,
   runDualBrainStage1,
@@ -19,7 +20,14 @@ import {
   deriveHardwareProfile,
   determineScanCertainty,
   evaluateModelPhysics,
+  hasBackFingerprint,
+  normalizeBackFinish,
+  normalizeCameraStyle,
   normalizeCode,
+  normalizeFingerprint,
+  normalizeFrameEdge,
+  normalizeLayout,
+  normalizeShape,
   portLabel,
   rankVisualCandidates,
   type AiCandidateGuess,
@@ -67,18 +75,91 @@ function brandMatches(modelBrand: string, hint: string): boolean {
   return false;
 }
 
-function modelNameScore(model: ModelRow, hint: string): number {
-  const q = hint.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const GENERIC_SERIES_TOKENS = new Set([
+  "galaxy",
+  "redmi",
+  "note",
+  "spark",
+  "hot",
+  "smart",
+  "camon",
+  "pova",
+  "reno",
+  "find",
+  "iphone",
+  "phone",
+  "mobile",
+  "telepon",
+  "seluler",
+  "android",
+  "ultra",
+  "premium",
+  "camera",
+  "triple",
+  "quad",
+  "dual",
+  "pro",
+  "plus",
+  "max",
+  "lite",
+  "mini",
+  "neo",
+  "play",
+  "core",
+  "prime",
+  "edition",
+  "4g",
+  "5g",
+]);
+
+function modelNameScore(model: ModelRow, hint: string, strictOcr = false): number {
+  const q = hint.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
   if (!q) return 0;
-  const full = `${model.brand} ${model.model_name}`.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const nameOnly = model.model_name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  if (full === q || nameOnly === q) return 0.96;
-  if (full.includes(q) || nameOnly.includes(q)) return 0.92;
-  const tokens = q.split(/\s+/).filter((t) => t.length >= 2 && !brandMatches(model.brand, t));
-  if (!tokens.length) return 0;
-  const hitCount = tokens.filter((t) => full.includes(t)).length;
-  if (hitCount === tokens.length) return 0.89;
-  if (hitCount > 0) return Number((0.68 + (hitCount / tokens.length) * 0.16).toFixed(3));
+  const full = `${model.brand} ${model.model_name}`.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
+  const nameOnly = model.model_name.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
+
+  const qTokens = q.split(/\s+/).filter(Boolean);
+  const nonBrandTokens = qTokens.filter((t) => !brandMatches(model.brand, t));
+  // Never match brand-only logo text (e.g. "SAMSUNG", "POCO", "vivo", "oppo", "Redmi", "Infinix").
+  if (nonBrandTokens.length === 0) return 0;
+
+  const specificTokens = nonBrandTokens.filter((t) => !GENERIC_SERIES_TOKENS.has(t));
+  // Require at least one concrete model identifier (e.g. "a13", "11", "y21s", "x3") rather than a generic series name like "TECNO SPARK".
+  if (specificTokens.length === 0) return 0;
+
+  const cleanQ = nonBrandTokens.join(" ");
+  const nameTokens = nameOnly.split(/\s+/).filter((t) => t.length >= 1 && !brandMatches(model.brand, t));
+  if (!nameTokens.length) return 0;
+
+  if (full === q || nameOnly === q || nameOnly === cleanQ) return 0.96;
+
+  // Check exact whole-token sequence match of the full model name inside a longer sticker line (e.g. "iPhone 11 128G").
+  const escapedName = nameOnly.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedFull = full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wholeFullMatch = new RegExp(`(?:^|\\s)${escapedFull}(?:\\s|$)`).test(q);
+  const wholeNameMatch =
+    nameOnly.length >= 2 &&
+    new RegExp(`(?:^|\\s)${escapedName}(?:\\s|$)`).test(q) &&
+    (!strictOcr || qTokens.some((t) => brandMatches(model.brand, t)) || nameOnly.length >= 4);
+
+  if (wholeFullMatch) return 0.95;
+  if (wholeNameMatch) {
+    // Avoid matching base model "11" at 0.94 if sticker actually specifies "11 Pro" or "11 Pro Max".
+    const afterMatch = q.split(new RegExp(`(?:^|\\s)${escapedName}(?:\\s|$)`))[1]?.trim() ?? "";
+    const qualifierNext = /^(pro|max|plus|ultra|lite|mini|fe|neo|s|c|x|i|se|5g)\b/i.test(afterMatch);
+    return qualifierNext ? 0.72 : 0.94;
+  }
+
+  if (strictOcr) return 0;
+
+  const hitCount = nameTokens.filter((t) => nonBrandTokens.includes(t)).length;
+  const extraCount = nonBrandTokens.filter((t) => !nameTokens.includes(t) && !/^(4g|5g|64g|128g|256g|512g|202\d)$/i.test(t)).length;
+  if (hitCount === nameTokens.length && extraCount === 0) return 0.91;
+  if (hitCount === nameTokens.length) return 0.84;
+  if (hitCount > 0 && specificTokens.some((t) => nameTokens.includes(t))) {
+    const coverage = hitCount / Math.max(nameTokens.length, nonBrandTokens.length);
+    if (coverage >= 0.6) return Number((0.68 + coverage * 0.16).toFixed(3));
+  }
   return 0;
 }
 
@@ -137,6 +218,7 @@ function parseVerificationOutput(
   rejectedAll: boolean;
   mismatchExplanation: string | null;
   verifierReasoning: string | null;
+  correctedFeatures: Partial<Features>;
 } {
   const parsed = parseJsonObject(value);
   const guesses: AiCandidateGuess[] = [];
@@ -163,7 +245,7 @@ function parseVerificationOutput(
   const rejectedRaw = Array.isArray(parsed.rejectedIds ?? parsed.rejected_ids)
     ? ((parsed.rejectedIds ?? parsed.rejected_ids) as unknown[])
     : [];
-  for (const item of rejectedRaw.slice(0, 10)) {
+  for (const item of rejectedRaw.slice(0, 12)) {
     const idVal =
       typeof item === "string"
         ? item.trim()
@@ -179,6 +261,25 @@ function parseVerificationOutput(
     guesses.push({ id: idVal, confidence: 0.18, verdict: "mismatch", reason });
   }
 
+  const cfRaw = (parsed.correctedFeatures ?? parsed.corrected_features) as Record<string, unknown> | undefined;
+  const correctedFeatures: Partial<Features> = {};
+  if (cfRaw && typeof cfRaw === "object") {
+    const count = Number(cfRaw.cameraCount ?? cfRaw.camera_count);
+    if (Number.isFinite(count) && count >= 1 && count <= 10) correctedFeatures.cameraCount = Math.round(count);
+    const style = normalizeCameraStyle(cfRaw.cameraStyle ?? cfRaw.camera_style);
+    if (style) correctedFeatures.cameraStyle = style;
+    const shape = normalizeShape(cfRaw.cameraShape ?? cfRaw.camera_shape);
+    if (shape) correctedFeatures.cameraShape = shape;
+    const layout = normalizeLayout(cfRaw.cameraLayout ?? cfRaw.camera_layout);
+    if (layout) correctedFeatures.cameraLayout = layout;
+    const fp = normalizeFingerprint(cfRaw.fingerprintPosition ?? cfRaw.fingerprint_position);
+    if (fp) correctedFeatures.fingerprintPosition = fp;
+    const edge = normalizeFrameEdge(cfRaw.frameEdge ?? cfRaw.frame_edge);
+    if (edge) correctedFeatures.frameEdge = edge;
+    const finish = normalizeBackFinish(cfRaw.backFinish ?? cfRaw.back_finish);
+    if (finish) correctedFeatures.backFinish = finish;
+  }
+
   const mismatchRaw = String(parsed.mismatchExplanation ?? parsed.mismatch_explanation ?? "").trim();
   const reasoningRaw = String(parsed.visualSummary ?? parsed.visual_summary ?? parsed.reasoning ?? "").trim();
   const hasAnyPositive = guesses.some((g) => g.verdict !== "mismatch");
@@ -189,6 +290,7 @@ function parseVerificationOutput(
     rejectedAll,
     mismatchExplanation: mismatchRaw ? mismatchRaw.slice(0, 220) : null,
     verifierReasoning: reasoningRaw ? reasoningRaw.slice(0, 240) : null,
+    correctedFeatures,
   };
 }
 
@@ -383,7 +485,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
   const user = c.get("user");
   const rawPhotoHash = await sha256(bytes);
-  const hintBytes = new TextEncoder().encode(`|v6|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
+  const hintBytes = new TextEncoder().encode(`|v9|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
   const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
   combined.set(bytes, 0);
   combined.set(hintBytes, bytes.byteLength);
@@ -587,6 +689,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     mismatchExplanation: null,
   };
   let aiAvailable = true;
+  let aiQuotaExhausted = false;
   let aiModelTag = "offline-d1";
   let ensembleDisagreements: string[] = [];
   const activeSkills: string[] = ["hierarki-bukti", "panduan-fisik-merek", "ocr-stiker-kamera"];
@@ -602,13 +705,13 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     const stage1System = [
       "You are a master Indonesian smartphone repair technician performing forensic hardware identification from 1 to 3 photos.",
       "FOLLOW THIS STRICT EVIDENCE HIERARCHY (strongest first; NEVER be fooled by phone color or protective cases!):",
-      "1) [STRONGEST] TEXT & MODEL CODE: Read EVERY legible character on back Postel/KOMINFO stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22/23/24xxxxxx', 'Mxxxx', 'Xxxx'), tiny regulatory text at the bottom back, and text near camera lenses ('50MP', '48MP', 'AI TRIPLE CAMERA', 'QUAD CAMERA'). Put all regulatory/sticker text in ocrText, camera text in cameraText, exact code in detectedCode (null if unreadable), exact model name in detectedModelName (null if unreadable). Remember: a brand LOGO only proves brand, NEVER model!",
-      "2) [SECOND] CAMERA MODULE: Set cameraVisible (true/false). Count ONLY real dark optical camera lenses (NOT LED flash or dummy rings) -> cameraCount. Identify cameraStyle ('two_big_rings', 'slim_pill_horizontal', 'slim_pill_vertical', 'frameless_rings', 'square_island', 'rectangular_island', 'center_circle', 'wide_visor'), cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), cameraLayout ('1-tunggal', '2-vertikal', '2-horizontal', '2-diagonal', '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
-      "3) [THIRD] FRAME, PORTS & FINGERPRINT: Especially if a frame/port photo is included, identify portType ('usb_c', 'micro_usb', 'lightning', or null if not visible), audioJack ('bawah', 'atas', 'tidak_ada', or null if not visible), sideFingerprint (true if power button on frame is flat/recessed scanner, false if clearly not e.g. in-display fingerprint or no FP, or null if frame not visible), and fingerprintPosition on back ('tengah_atas', 'dalam_modul_kamera', 'samping_modul', 'tidak_ada', or null if obscured/cropped). Remember: a clean back with no rear sensor can still have a side power-button sensor OR an in-display (under-screen) fingerprint sensor on AMOLED phones!",
-      "4) [FOURTH] BODY SHAPE & MATERIAL (IGNORE COLOR!): Set frameEdge ('flat' boxy edges vs 'curved' rounded back edges, or null) and backFinish ('glossy', 'matte', 'glass', 'textured', or null). DO NOT identify a phone model based on color because colors vary and shift under lighting!",
-      "5) [MODIFICATION CHECK]: Inspect whether the phone has a protective case (hasCase), skin/garskin/body sticker covering the back (hasSkinOrSticker), or signs of a non-original/aftermarket replacement back cover (possibleAftermarketBack, such as missing regulatory text, off-spec logo, or mismatched texture). Report in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
-      "6) FREE RECALL & HONESTY: List up to 4 likely Indonesian models in freeModelGuesses: [{ name, confidence (0.1-0.90), reason }]. If twin models exist (e.g. 4G/5G or A15/A15s) without legible code, keep confidence honest <= 0.65.",
-      "7) Write 1-2 concise Indonesian sentences in visualReasoning referencing ONLY strong physical evidence (text/code, camera lenses/sizes, ports/buttons, body edge/material, or case/modification warning, never color).",
+      "1) [STRONGEST] TEXT & MODEL CODE: Read EVERY legible character on back Postel/KOMINFO stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22/23/24xxxxxx', 'Mxxxx', 'Xxxx'), tiny regulatory text at the bottom back, and text near camera lenses ('50MP', '48MP', 'ULTRA', 'PREMIUM', '1:1.8-2.4 ASPH', 'AI TRIPLE CAMERA', 'QUAD CAMERA'). CRITICAL OCR RULE: ONLY set detectedCode when EVERY SINGLE CHARACTER/DIGIT is sharply legible in the photo! If a sticker or code is blurry, washed out, or partially unreadable, you MUST set detectedCode: null; NEVER guess or autocomplete a model code from memory! Put all clearly legible text in ocrText, camera text in cameraText, exact legible model name in detectedModelName (null if not printed). A brand LOGO only proves brand, NEVER model!",
+      "2) [SECOND] CAMERA MODULE (judge orientation relative to the PHONE'S OWN TOP-TO-BOTTOM axis even if the photo is rotated 90 degrees!): Set cameraVisible (true/false). Count real lenses (for 3-ring boba designs like Tecno Spark/Infinix Hot 40/Realme C51-C63 where 2 lenses + 1 identical-size ring flash form a triangle, set cameraCount: 3 and cameraLayout: '3-segitiga'). Choose cameraStyle CAREFULLY: 'slim_pill_horizontal' = thin horizontal pill with 2 side-by-side lenses across the top (OPPO F9/A5s/A12/A3s, Realme C1/C2); 'slim_pill_vertical' = thin vertical pill; 'two_big_rings' = ONLY modern 2022-2025 giant protruding dual circles (OPPO A18/A38/A57/A58/A78, Vivo Y16/Y27/Y28, Realme C55/C67); NEVER use two_big_rings for small slim pills!; 'frameless_rings' = separate lenses protruding directly from the back with NO island bump (Samsung A04-A55/A13/A32, Redmi 12/13); 'square_island' = square camera bump (iPhone 11-15, Tecno Spark, Infinix Note 40/50, Samsung A12); 'rectangular_island' = tall vertical rectangle bump (Vivo Y21s/Y20/Y15s, Redmi Note 10/11, Realme C35, OPPO A53/A54); 'center_circle' = large circular camera module at TOP CENTER (POCO X3 NFC/Pro, Redmi A3/14C, Redmi 9 halo); 'wide_visor' = full-width black horizontal bar across top (POCO M3/M4/M5/X5/X6). Check cameraLayout carefully: '2-horizontal' (side by side left-to-right), '2-vertikal' (stacked top-to-bottom), '2-diagonal' (slanted corner-to-corner like iPhone 13/14/15), '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'. Also set cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
+      "3) [THIRD] FRAME, PORTS & FINGERPRINT: Identify portType ('usb_c', 'micro_usb', 'lightning', or null if not visible), audioJack ('bawah', 'atas', 'tidak_ada', or null if not visible), sideFingerprint (true ONLY if a side edge photo clearly shows a flat/indented side fingerprint power button, otherwise null; NEVER set false from a back-only photo!), and fingerprintPosition on back ('tengah_atas' for oval/round sensor in upper center back, 'dalam_modul_kamera' for round sensor embedded INSIDE/BOTTOM of the camera island like Redmi 9/10C/12C/Infinix Smart 7, 'samping_modul', 'tidak_ada', or null if obscured/cropped). Look carefully inside dark camera strips (like Redmi 9) for an embedded round fingerprint pad!",
+      "4) [FOURTH] BODY SHAPE & MATERIAL (IGNORE COLOR!): Set frameEdge ('flat' boxy edges vs 'curved' rounded edges, or null) and backFinish ('glossy', 'matte', 'glass', 'textured', or null). Distinguish matte/frosted glass (e.g. iPhone 15) from glossy glass (e.g. iPhone 13/14) and distinctive camera accents (e.g. silver bottom flash bar on Vivo Y21s, silver top lens bezel on Redmi Note 10/11, chamfered octagonal metallic island on Infinix Note 50)!",
+      "5) [MODIFICATION CHECK]: Report protective case (hasCase), skin/garskin/plastic wrap/store sticker (hasSkinOrSticker), or possible non-original replacement back (possibleAftermarketBack) in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
+      "6) FREE RECALL & HONESTY: List up to 4 likely Indonesian models in freeModelGuesses: [{ name, confidence (0.1-0.90), reason }]. Keep confidence <= 0.65 for physical twins without a sharply legible model code.",
+      "7) Write 1-2 concise Indonesian sentences in visualReasoning referencing ONLY strong physical evidence (legible code/text, camera module shape/lenses/accents, fingerprint, ports, body edge/finish; never color).",
       "Return ONLY valid JSON with keys: detectedBrand, detectedCode, detectedModelName, ocrText, cameraText, cameraVisible, cameraCount, cameraStyle, cameraShape, cameraLayout, lensSizePattern, cameraPosition, cameraModuleWidthRatio, flashPosition, portType, audioJack, sideFingerprint, fingerprintPosition, frameEdge, backFinish, backDesign, modifications, freeModelGuesses, visualReasoning.",
     ].join(" ");
 
@@ -632,8 +735,9 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     if (ensemble.modelsUsed.length >= 2) {
       activeSkills.push("konsensus-2-ai");
     }
-  } catch {
+  } catch (err) {
     aiAvailable = false;
+    aiQuotaExhausted = isQuotaExhaustedError(err);
   }
 
   const effectiveBrand = brandHint ?? features.detectedBrand ?? null;
@@ -647,20 +751,48 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   let matchedPhotoId: string | null = null;
   let matched: { id: string; brand: string; model_name: string; code: string; score: number; reason?: string }[] = [];
 
-  const candidateCodes = [
-    ...(features.detectedCode ? [features.detectedCode] : []),
-    ...extractCodesFromText(`${features.ocrText ?? ""} ${modelHint ?? ""}`),
+  const manualCodeList = [
+    ...extractCodesFromText(modelHint ?? ""),
     ...(normalizeCode(modelHint) ? [normalizeCode(modelHint)!] : []),
   ].filter((code, idx, arr) => code.length >= 2 && arr.indexOf(code) === idx);
 
+  const aiCandidateCodes = [
+    ...(features.detectedCode ? [features.detectedCode] : []),
+    ...extractCodesFromText(features.ocrText ?? ""),
+  ].filter((code, idx, arr) => code.length >= 2 && arr.indexOf(code) === idx);
+
+  const codeHintModelIds: string[] = [];
+  const allowAiCodeShortCircuit =
+    features.codeConsensus === "confirmed" ||
+    features.codeConsensus === "primary_only" ||
+    !features.codeConsensus;
+
+  const candidateCodes = [...new Set([...manualCodeList, ...aiCandidateCodes])];
+
   for (const candidateCode of candidateCodes) {
     if (matched.length) break;
+    const isManualCode = manualCodeList.includes(candidateCode);
     const exact = await c.env.DB.prepare(
       "SELECT m.id,m.brand,m.model_name,c.code FROM phone_model_codes c JOIN phone_models m ON m.id=c.phone_model_id WHERE UPPER(c.code)=?1 LIMIT 1",
     )
       .bind(candidateCode)
       .first<{ id: string; brand: string; model_name: string; code: string }>();
     if (exact) {
+      const exactModel = modelById.get(exact.id);
+      const exactFpConflict = Boolean(
+        !isManualCode &&
+          exactModel &&
+          hasBackFingerprint(features.fingerprintPosition) !== null &&
+          hasBackFingerprint(features.fingerprintPosition) !==
+            hasBackFingerprint(
+              exactModel.fingerprint_position ?? (exactModel.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada"),
+            ),
+      );
+      if (!isManualCode && (!allowAiCodeShortCircuit || exactFpConflict)) {
+        // Unconfirmed single-secondary OCR or physically conflicting code: verify visually in Stage 2 instead of trusting blindly.
+        if (!codeHintModelIds.includes(exact.id)) codeHintModelIds.push(exact.id);
+        continue;
+      }
       codeMatch = "exact";
       method = "code";
       matched = [{ ...exact, score: 0.99, reason: `Kode model ${exact.code} cocok persis di database` }];
@@ -677,6 +809,12 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       : partial.results;
     const usePartial = scopedPartial.length ? scopedPartial : partial.results;
     if (usePartial.length) {
+      if (!isManualCode && !allowAiCodeShortCircuit) {
+        for (const item of usePartial.slice(0, 2)) {
+          if (!codeHintModelIds.includes(item.id)) codeHintModelIds.push(item.id);
+        }
+        continue;
+      }
       codeMatch = "partial";
       method = "code";
       matched = usePartial.slice(0, 4).map((item) => {
@@ -694,15 +832,24 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     }
   }
 
-  const nameHints = [features.detectedModelName, modelHint, features.ocrText].filter(
-    (item): item is string => Boolean(item && item.trim().length >= 2),
+  // Only short-circuit by printed model name from manual modelHint or actual printed sticker OCR text (never unprinted AI guesses).
+  const ocrLower = (features.ocrText ?? "").toLowerCase();
+  const detectedNamePrinted = Boolean(
+    features.detectedModelName &&
+      features.detectedModelName.trim().length >= 3 &&
+      ocrLower.includes(features.detectedModelName.trim().toLowerCase()),
   );
-  if (!matched.length && nameHints.length > 0) {
+  const strictNameHints: { text: string; strictOcr: boolean }[] = [
+    ...(modelHint && modelHint.trim().length >= 2 ? [{ text: modelHint.trim(), strictOcr: false }] : []),
+    ...(detectedNamePrinted && features.detectedModelName ? [{ text: features.detectedModelName.trim(), strictOcr: true }] : []),
+    ...(features.ocrText && features.ocrText.trim().length >= 4 ? [{ text: features.ocrText.trim(), strictOcr: true }] : []),
+  ];
+  if (!matched.length && strictNameHints.length > 0) {
     const scoredByName = new Map<string, { id: string; brand: string; model_name: string; code: string; score: number; reason?: string }>();
-    for (const hint of nameHints) {
+    for (const hint of strictNameHints) {
       for (const model of poolModels) {
-        const s = modelNameScore(model, hint);
-        if (s < 0.72) continue;
+        const s = modelNameScore(model, hint.text, hint.strictOcr);
+        if (s < 0.88) continue;
         const prev = scoredByName.get(model.id);
         if (!prev || s > prev.score) {
           scoredByName.set(model.id, {
@@ -711,7 +858,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
             model_name: model.model_name,
             code: codeByModel.get(model.id) ?? "",
             score: s,
-            reason: `Cocok dengan tulisan "${hint.slice(0, 36)}"`,
+            reason: `Cocok dengan tulisan tercetak "${hint.text.slice(0, 36)}"`,
           });
         }
       }
@@ -727,11 +874,17 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   let topContradictions: string[] = [];
   if (!matched.length && aiAvailable) {
     const freeMatchedMap = new Map<string, AiCandidateGuess>();
-    for (const freeGuess of features.freeModelGuesses ?? []) {
+    const combinedFreeGuesses = [
+      ...(features.detectedModelName
+        ? [{ name: features.detectedModelName, confidence: 0.72, reason: "Deteksi awal AI" }]
+        : []),
+      ...(features.freeModelGuesses ?? []),
+    ];
+    for (const freeGuess of combinedFreeGuesses) {
       let bestModel: ModelRow | null = null;
       let bestNameScore = 0;
       for (const model of poolModels) {
-        const s = modelNameScore(model, freeGuess.name);
+        const s = modelNameScore(model, freeGuess.name, false);
         if (s > bestNameScore) {
           bestNameScore = s;
           bestModel = model;
@@ -763,84 +916,90 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
     const shortlist: ModelRow[] = [];
     const shortlistIds = new Set<string>();
+    const addShortlist = (m: ModelRow | undefined, limit: number) => {
+      if (!m || shortlistIds.has(m.id) || shortlist.length >= limit) return;
+      shortlist.push(m);
+      shortlistIds.add(m.id);
+    };
+
+    for (const idKey of codeHintModelIds) {
+      addShortlist(modelById.get(idKey), 14);
+    }
+    const seedTwinGroups = new Set<string>();
     for (const idKey of freeMatchedMap.keys()) {
       const m = modelById.get(idKey);
-      if (m && !shortlistIds.has(m.id) && shortlist.length < 5) {
-        shortlist.push(m);
-        shortlistIds.add(m.id);
+      if (m) {
+        addShortlist(m, 6);
+        const tg = deriveHardwareProfile(m).twinGroup;
+        if (tg) seedTwinGroups.add(tg);
+      }
+    }
+    // Pull physical twin siblings into the shortlist so twin families are compared fairly in Stage 2.
+    if (seedTwinGroups.size > 0) {
+      for (const m of poolModels) {
+        if (shortlist.length >= 9) break;
+        const tg = deriveHardwareProfile(m).twinGroup;
+        if (tg && seedTwinGroups.has(tg)) addShortlist(m, 9);
       }
     }
     for (const item of physicsSorted) {
-      if (shortlist.length >= 10) break;
-      if (!shortlistIds.has(item.model.id)) {
-        shortlist.push(item.model);
-        shortlistIds.add(item.model.id);
+      if (shortlist.length >= 12) break;
+      addShortlist(item.model, 12);
+    }
+    // Safety net: include models matching lens count + rear fingerprint even if Stage-1 cameraStyle/shape was noisy.
+    const observedRearFp = hasBackFingerprint(features.fingerprintPosition);
+    if (features.cameraCount !== null && shortlist.length < 14) {
+      for (const item of physicsSorted) {
+        if (shortlist.length >= 14) break;
+        const m = item.model;
+        if (shortlistIds.has(m.id)) continue;
+        const modelRearFp = hasBackFingerprint(
+          m.fingerprint_position ?? (m.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada"),
+        );
+        const countMatches = Math.abs(m.camera_count - features.cameraCount) <= 0;
+        const fpOk = observedRearFp === null || modelRearFp === null || observedRearFp === modelRearFp;
+        if (countMatches && fpOk) addShortlist(m, 14);
       }
+    }
+    for (const item of physicsSorted) {
+      if (shortlist.length >= 14) break;
+      addShortlist(item.model, 14);
     }
 
     if (shortlist.length > 0) {
       try {
         const shortlistText = buildRichShortlistBlock(shortlist, codeByModel);
-        const topShortlistIds = shortlist.slice(0, 4).map((m) => m.id);
+        // Keep Stage-2 VLM focused exclusively on the customer's photo(s) so other models' reference stickers/bumps never bleed into visual verification.
         const stage2Images: VisionImageInput[] = [...visionImages];
-        const attachedRefLabels: string[] = [];
-        if (topShortlistIds.length > 0) {
-          const refRows = await c.env.DB.prepare(
-            `SELECT phone_model_id, image_key, source FROM phone_model_photos WHERE phone_model_id IN (${topShortlistIds.map((_, i) => `?${i + 1}`).join(",")}) ORDER BY CASE source WHEN 'correction' THEN 0 ELSE 1 END, is_primary DESC, created_at DESC`,
-          )
-            .bind(...topShortlistIds)
-            .all<{ phone_model_id: string; image_key: string; source: string }>();
-          const pickedRefModels = new Set<string>();
-          for (const ref of refRows.results) {
-            if (pickedRefModels.has(ref.phone_model_id) || attachedRefLabels.length >= 2) continue;
-            try {
-              const obj = await c.env.PHOTOS.get(ref.image_key);
-              if (!obj || obj.size === 0 || obj.size > 1_800_000) continue;
-              const refBytes = new Uint8Array(await obj.arrayBuffer());
-              const refMime = obj.httpMetadata?.contentType || "image/jpeg";
-              const refModel = modelById.get(ref.phone_model_id);
-              if (!refModel) continue;
-              const label = `${refModel.brand} ${refModel.model_name} (id:${refModel.id})`;
-              stage2Images.push({
-                role: "reference_photo",
-                label,
-                dataUri: `data:${refMime};base64,${bytesToBase64(refBytes)}`,
-              });
-              attachedRefLabels.push(label);
-              pickedRefModels.add(ref.phone_model_id);
-            } catch {
-              // Skip unreadable R2 reference photo without blocking verification.
-            }
-          }
-        }
-        if (attachedRefLabels.length > 0) {
-          activeSkills.push("perbandingan-foto-referensi");
-        }
 
         const stage2System = [
           "You are a STRICT visual QA auditor verifying smartphone models using concrete per-model catalog distinguishers.",
-          "Compare ALL provided customer photos against EVERY distinguishing trait listed for each candidate: (1) camera module shape, lens count, lens size pattern, layout orientation, flash & MP text; (2) port type (USB-C vs Micro-USB vs Lightning), 3.5mm audio jack, rear vs side vs in-display (dalam_layar) fingerprint; (3) body edge (flat vs curved) & back finish. NEVER rely on color!",
-          attachedRefLabels.length > 0
-            ? "Reference photos labeled [FOTO REFERENSI DATABASE] are real back photos from the catalog/shop corrections. Compare the customer's camera module and back directly side-by-side against those reference photos."
-            : "",
+          "LOOK DIRECTLY AT THE CUSTOMER PHOTO(S) FIRST: Stage-1 draft notes may contain mistakes (such as confusing horizontal vs vertical vs diagonal lenses, center circle vs corner island, matte vs glossy back, or missing a fingerprint sensor inside a dark camera strip). Trust your OWN eyes on the actual image!",
+          "Compare ALL provided customer photos against EVERY distinguishing trait listed for each candidate: (1) camera module shape, lens count, orientation relative to the phone's own top-bottom axis, lens size pattern, signature accents (silver top ring, silver bottom flash bar, chamfered octagonal island, boba 3-ring triangle), flash & MP text; (2) port type (USB-C vs Micro-USB vs Lightning), 3.5mm audio jack, rear vs side vs in-display (dalam_layar) fingerprint; (3) body edge (flat vs curved) & back finish (matte vs glossy vs glass vs textured). NEVER rely on color!",
           "Rules:",
-          "- Set verdict = 'strong_match' ONLY if camera module + lens sizes + ports/fingerprint (if visible) + body edge ALL clearly match AND it is NOT obscured by a case/skin/aftermarket backdoor (confidence 0.72-0.88).",
-          "- If candidates are physical twins (tagged KEMBAR:...) and no exact code was read, you MUST be honest: use verdict = 'possible' (confidence <= 0.65) and state that model code is needed to be 100% sure.",
-          "- Put any candidate whose camera bump, lens size/layout, port type, fingerprint location, or body edge DOES NOT visually match into rejectedIds with a concise Indonesian reason!",
+          "- Set verdict = 'strong_match' ONLY if camera module + lens orientation/sizes + fingerprint (if visible) + body edge ALL clearly match AND it is NOT obscured by a case/skin/aftermarket backdoor (confidence 0.72-0.88).",
+          "- If candidates are physical twins (tagged KEMBAR:...) and no exact code was read, you MUST be honest: use verdict = 'possible' (confidence <= 0.65) and state that model code is needed to be 100% sure. Note: if a clear visual difference separates twins (e.g. iPhone 15 matte frosted glass vs iPhone 13/14 glossy glass, OPPO A12 diamond-polygon back vs OPPO A5s/F9 glossy plain back), rank the matching one higher!",
+          "- Put any candidate whose camera bump, lens orientation/layout, port type, fingerprint location, or body edge DOES NOT visually match into rejectedIds with a concise Indonesian reason!",
+          "- ALWAYS return correctedFeatures with YOUR OWN verified visual observation from the photo: { cameraCount, cameraStyle, cameraShape, cameraLayout, fingerprintPosition ('tengah_atas' | 'dalam_modul_kamera' | 'samping_tombol_power' | 'dalam_layar' | 'tidak_ada' | null), frameEdge, backFinish }.",
           "- If NONE match the real camera & body in the photos, set noneMatch: true, verifiedMatches: [], and explain honestly in mismatchExplanation.",
-          "Return ONLY valid JSON with keys: verifiedMatches ([{ id, verdict, confidence, reason }]), rejectedIds ([{ id, reason }]), noneMatch (boolean), mismatchExplanation (string or null), visualSummary (1 Indonesian sentence).",
+          "Return ONLY valid JSON with keys: verifiedMatches ([{ id, verdict, confidence, reason }]), rejectedIds ([{ id, reason }]), correctedFeatures, noneMatch (boolean), mismatchExplanation (string or null), visualSummary (1 Indonesian sentence).",
         ]
           .filter(Boolean)
           .join(" ");
 
         const stage2BrandGuide = getBrandFieldGuide(effectiveBrand);
         const stage2Memory = buildShopMemoryBriefing(confusionsRes.results, modelById, effectiveBrand);
+        const ocrUncertain = features.codeConsensus === "conflict" || features.codeConsensus === "secondary_only";
         const stage2User = [
-          `Ringkasan inspeksi awal: ${features.visualReasoning ?? "-"}`,
-          `Ciri terdeteksi: ${features.cameraCount ?? "?"} lensa, gaya ${features.cameraStyle ?? "-"}, pola ukuran lensa ${features.lensSizePattern ?? "-"}, bentuk ${features.cameraShape ?? "-"}, susunan ${features.cameraLayout ?? "-"}, port ${features.portType ?? "tidak terlihat"}, jack ${features.audioJack ?? "tidak terlihat"}, sidik jari belakang ${features.fingerprintPosition ?? "tidak terlihat"}, sidik jari samping ${features.sideFingerprint === null || features.sideFingerprint === undefined ? "tidak terlihat" : features.sideFingerprint ? "ya" : "tidak"}, tepi bodi ${features.frameEdge ?? "-"}, bahan ${features.backFinish ?? "-"}.`,
+          `Catatan draf awal (WAJIB cek ulang langsung dari foto, jangan ditelan mentah jika foto berbeda!): ${features.visualReasoning ?? "-"}`,
+          ocrUncertain
+            ? "PERINGATAN OCR: Kode model pada stiker belum terbaca pasti / berbeda antar-AI. JANGAN percaya kode teks mentah; baca sendiri langsung dari foto atau andalkan bentuk modul kamera dan bodi!"
+            : features.ocrText
+              ? `Teks terbaca pada foto: "${features.ocrText}"`
+              : "",
+          features.cameraText ? `Teks dekat kamera: "${features.cameraText}"` : "",
           features.modifications ? `PERINGATAN MODIFIKASI: ${JSON.stringify(features.modifications)}` : "",
-          ensembleDisagreements.length ? `Perbedaan observasi antar-AI yang wajib dipastikan dari foto: ${ensembleDisagreements.join(", ")}.` : "",
-          attachedRefLabels.length ? `Foto referensi terlampir untuk dibandingkan langsung: ${attachedRefLabels.join(", ")}.` : "",
+          ensembleDisagreements.length ? `Perbedaan observasi antar-AI yang wajib dipastikan langsung dari foto: ${ensembleDisagreements.join(", ")}.` : "",
           stage2BrandGuide,
           stage2Memory,
           "Kandidat katalog lengkap dengan ciri pembeda fisik:",
@@ -855,18 +1014,54 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         features.verifierRan = true;
         features.verifierRejectedAll = parsedVer.rejectedAll;
         features.mismatchExplanation = parsedVer.mismatchExplanation;
+        if (parsedVer.correctedFeatures.cameraCount !== undefined) {
+          features.cameraCount = parsedVer.correctedFeatures.cameraCount;
+        }
+        if (parsedVer.correctedFeatures.cameraStyle) {
+          features.cameraStyle = parsedVer.correctedFeatures.cameraStyle;
+        }
+        if (parsedVer.correctedFeatures.cameraShape) {
+          features.cameraShape = parsedVer.correctedFeatures.cameraShape;
+        }
+        if (parsedVer.correctedFeatures.cameraLayout) {
+          features.cameraLayout = parsedVer.correctedFeatures.cameraLayout;
+        }
+        if (parsedVer.correctedFeatures.fingerprintPosition) {
+          features.fingerprintPosition = parsedVer.correctedFeatures.fingerprintPosition;
+        }
+        if (parsedVer.correctedFeatures.frameEdge) {
+          features.frameEdge = parsedVer.correctedFeatures.frameEdge;
+        }
+        if (parsedVer.correctedFeatures.backFinish) {
+          features.backFinish = parsedVer.correctedFeatures.backFinish;
+        }
         activeSkills.push("verifikasi-visual-2-tahap");
-        if (parsedVer.verifierReasoning && !features.visualReasoning) {
+        if (parsedVer.verifierReasoning) {
           features.visualReasoning = parsedVer.verifierReasoning;
         }
         if (parsedVer.guesses.length > 0) {
-          features.rankedCandidates = parsedVer.guesses;
+          const mergedRanked = [...parsedVer.guesses];
+          const verdictIds = new Set(parsedVer.guesses.map((g) => g.id));
+          if (!parsedVer.rejectedAll) {
+            for (const [modelId, freeGuess] of freeMatchedMap.entries()) {
+              if (!verdictIds.has(modelId)) {
+                mergedRanked.push({
+                  id: modelId,
+                  confidence: Number(Math.min(0.62, freeGuess.confidence * 0.85).toFixed(3)),
+                  verdict: "possible",
+                  reason: freeGuess.reason,
+                });
+              }
+            }
+          }
+          features.rankedCandidates = mergedRanked;
         } else if (freeMatchedMap.size > 0) {
           features.rankedCandidates = [...freeMatchedMap.values()];
         }
         aiModelTag = `${aiModelTag}+verified`;
-      } catch {
-        // Fall back to stage-1 guesses and physics scoring if verification times out.
+      } catch (err) {
+        if (isQuotaExhaustedError(err)) aiQuotaExhausted = true;
+        // Fall back to stage-1 guesses and physics scoring if verification times out or hits daily quota.
         if (freeMatchedMap.size > 0) {
           features.rankedCandidates = [...freeMatchedMap.values()];
         }
@@ -1011,18 +1206,20 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const baseReason =
     features.visualReasoning ||
     (codeMatch === "exact"
-      ? `Cocok persis dari ${features.detectedCode ? `kode model ${features.detectedCode}` : `nama model ${nameHints[0] ?? ""}`}.`
+      ? `Cocok persis dari ${features.detectedCode ? `kode model ${features.detectedCode}` : `tulisan ${strictNameHints[0]?.text ?? ""}`}.`
       : codeMatch === "partial"
-        ? `Cocok sebagian dari ${features.detectedCode ? `kode ${features.detectedCode}` : `petunjuk ${nameHints[0] ?? ""}`}.`
-        : !aiAvailable && effectiveBrand && best
-          ? `Kandidat ${effectiveBrand} dari daftar tipe HP. Jawab pertanyaan ciri fisik di bawah atau pilih tipe yang sesuai.`
-          : !aiAvailable
-            ? "Deteksi foto sedang tidak aktif. Pilih tipe HP dari daftar atau ketik kode model."
-            : best
-              ? effectiveBrand
-                ? `Dikenali dalam lini ${effectiveBrand} dari ciri fisik kamera, port/bingkai, dan sidik jari.`
-                : "Dikenali dari kemiripan ciri fisik punggung (kamera, port/bingkai, sidik jari)."
-              : "Belum dapat menentukan tipe HP, pilih dari daftar atau ketik kode model.");
+        ? `Cocok sebagian dari ${features.detectedCode ? `kode ${features.detectedCode}` : `petunjuk ${strictNameHints[0]?.text ?? ""}`}.`
+        : !aiAvailable && aiQuotaExhausted
+          ? "Kuota gratis harian Cloudflare Workers AI (10.000 neuron) sudah habis hari ini dan reset otomatis besok pukul 00:00 UTC (08:00 WITA). Gunakan pencarian kode model atau pilih tipe HP manual."
+          : !aiAvailable && effectiveBrand && best
+            ? `Kandidat ${effectiveBrand} dari daftar tipe HP. Jawab pertanyaan ciri fisik di bawah atau pilih tipe yang sesuai.`
+            : !aiAvailable
+              ? "Deteksi foto sedang tidak aktif. Pilih tipe HP dari daftar atau ketik kode model."
+              : best
+                ? effectiveBrand
+                  ? `Dikenali dalam lini ${effectiveBrand} dari ciri fisik kamera, port/bingkai, dan sidik jari.`
+                  : "Dikenali dari kemiripan ciri fisik punggung (kamera, port/bingkai, sidik jari)."
+                : "Belum dapat menentukan tipe HP, pilih dari daftar atau ketik kode model.");
   const reason =
     certainty.status === "uncertain" && certainty.uncertainReason
       ? `${baseReason} ${certainty.uncertainReason}`
@@ -1039,6 +1236,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         brandHint: effectiveBrand,
         aiModel: aiModelTag,
         aiUsed: aiAvailable,
+        aiQuotaExhausted,
         activeSkills,
         photoCount: visionImages.length,
         certainty: certainty.status,

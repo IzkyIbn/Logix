@@ -2,7 +2,7 @@ const BRAND_GUIDES: Record<string, string> = {
   oppo: [
     "PANDUAN FISIK KHUSUS OPPO (INDONESIA):",
     "- Bodi MELENGKUNG + SIDIK JARI BELAKANG:",
-    "  * A5s / A12 / A11k / A7 / F9: 2 lensa HORIZONTAL dalam modul pil kecil di kiri atas + sidik jari bulat/oval di tengah punggung (A12 punya pola potongan berlian/poligon kilap di punggung).",
+    "  * A5s / A12 / A11k / A7 / F9: 2 lensa HORIZONTAL SEJAJAR (kiri-kanan sejajar tepi atas, BUKAN vertikal!) dalam modul pil tipis kecil kiri atas + flash kanan + sidik jari bulat/oval di tengah punggung + logo 'oppo' horizontal (A12 punya pola potongan berlian/poligon kilap di punggung).",
     "  * F11 / F11 Pro: 2 lensa VERTIKAL dalam modul pil di TENGAH ATAS + flash di atas modul + sidik jari bulat tepat di bawah kamera.",
     "  * A5 2020 / A9 2020: 4 lensa VERTIKAL sempit di TENGAH ATAS + flash di samping kanan + sidik jari belakang di bawah kamera.",
     "  * A31: 3 lensa VERTIKAL dalam modul pil ramping kiri atas + flash di bawah modul + sidik jari belakang tengah.",
@@ -13,9 +13,9 @@ const BRAND_GUIDES: Record<string, string> = {
     "  * A16 / A54 / A55 / A74 / A92: pulau persegi panjang lebar kiri atas (3-4 lensa), punggung polos tanpa sidik jari belakang.",
     "  * Reno 4 / 5 / 6: modul persegi panjang rapi 4 lensa vertikal kiri atas, punggung matte/glow tanpa sidik jari belakang.",
     "- Bodi KOTAK PINGGIR RATA (flat edge, 2022-2025) + TANPA SIDIK JARI BELAKANG:",
-    "  * A57 / A77s / A60 / A3 / A3x / A3 Pro 5G / A96: bodi kotak rata (A96 agak melengkung), 2 ring lensa besar vertikal di atas pulau persegi panjang kilap kiri atas, sidik jari tombol samping.",
+    "  * A57 / A77s / A60 / A3 / A3x / A3 Pro 5G / A96: bodi kotak rata (A96 agak melengkung), 2 ring lensa besar vertikal di atas pulau PERSEGI PANJANG kilap kiri atas, sidik jari tombol samping.",
     "  * A17: bodi kotak rata, punggung bertekstur kulit/matte, 2 ring kamera besar vertikal menonjol (pil ramping), Micro-USB, sidik jari tombol samping. A17k: 1 lensa + Micro-USB + sidik jari samping.",
-    "  * A18 / A38 / A58: bodi kotak rata, 2 ring kamera besar vertikal di atas jalur kilap memanjang berbentuk pil di kiri atas, USB-C, sidik jari tombol samping.",
+    "  * A18 / A38 / A58: bodi kotak rata, 2 ring kamera besar vertikal di atas jalur/bingkai PIL OVAL memanjang kilap di kiri atas (bukan kotak persegi panjang!), USB-C, sidik jari tombol samping.",
     "  * A78 (4G AMOLED): bodi kotak rata, 2 ring kamera besar vertikal di jalur pil kilap kiri atas, USB-C, sidik jari DI LAYAR (in-display), bukan tombol samping.",
     "  * Reno 7 / 8 / 11 F / 13 F: bodi kotak rata, pulau persegi panjang lebar 3 lensa kiri atas, sidik jari DI LAYAR (in-display). Reno 12 F: modul LINGKARAN BESAR tengah atas (Halo Light) + sidik jari DI LAYAR.",
   ].join("\n"),
@@ -28,10 +28,12 @@ const BRAND_GUIDES: Record<string, string> = {
     "  * Y30: pulau persegi panjang 4 lensa bentuk L kiri atas + sidik jari belakang tengah.",
     "- Bodi MELENGKUNG + TANPA SIDIK JARI BELAKANG:",
     "  * Y91c: 1 lensa tunggal pil sempit kiri atas + flash di bawah, tanpa sidik jari belakang.",
-    "  * Y12s / Y15s / Y20 / Y20s / Y21 / Y21s / Y33s: pulau persegi panjang vertikal kiri atas (2-3 lensa), tanpa sidik jari belakang (sidik jari di tombol samping).",
+    "  * Y12s / Y15s: pulau kamera GELAP KOMPAK kiri atas dengan 2 lensa vertikal + flash di dalam pulau, TANPA strip perak bawah (Y15s sering bertekstur garis halus/ribbed), sidik jari samping.",
+    "  * Y20 / Y20s: pulau persegi panjang vertikal ramping dengan 3 lensa vertikal + flash di bawah dalam pulau, sidik jari samping.",
+    "  * Y21 / Y21s / Y33s: ciri khas sangat jelas yaitu pulau persegi panjang gelap vertikal dengan STRIP PERAK HORIZONTAL di bagian bawah pulau (tempat flash + tulisan '1:1.8-2.4 ASPH'), dan tulisan '50MP 24-26 mm' di kanan atas modul pada Y21s/Y33s, bodi melengkung kilap, sidik jari samping.",
     "- Bodi KOTAK PINGGIR RATA (flat edge) + TANPA SIDIK JARI BELAKANG:",
     "  * Y16 / Y17s / Y18 / Y19s / Y27 / Y28 / Y29: bodi datar, 2 ring kamera besar vertikal di atas panel persegi panjang kilap kiri atas, sidik jari samping.",
-    "  * Y22 / Y27s / Y35 / Y36: bodi datar, pulau kotak besar berisi 2 ring kamera besar vertikal + flash di samping dalam pulau, sidik jari samping.",
+    "  * Y22 / Y27s / Y35 / Y36: bodi datar kotak, pulau kotak besar berisi 2 RING KAMERA SANGAT BESAR vertikal sama ukuran + flash di kanan dalam pulau (TIDAK punya strip flash perak bawah seperti Y21s!), sidik jari samping.",
     "  * Y100 / V30 / V40 Lite / iQOO Z9 5G: sidik jari DI LAYAR (in-display), tanpa jack 3.5mm (V30 & V40 Lite punya ring Aura Light).",
     "  * Y03: bodi datar, 2 lensa vertikal langsung tanpa pulau lebar (pil ramping) + flash di kanan, tanpa sidik jari.",
   ].join("\n"),
@@ -39,11 +41,12 @@ const BRAND_GUIDES: Record<string, string> = {
   xiaomi: [
     "PANDUAN FISIK KHUSUS XIAOMI / REDMI (INDONESIA):",
     "- Sidik jari di DALAM modul kamera kotak hitam lebar: Redmi 10A (1 lensa), Redmi 10C / 12C (2 lensa + logo Redmi besar dalam panel kotak).",
+    "- Modul TENGAH ATAS dengan lingkaran tekstur + sidik jari di bawah lensa: Redmi 9 (pil vertikal di TENGAH ATAS berisi 3 lensa vertikal + SENSOR SIDIK JARI BULAT di bagian bawah pil + lensa ke-4 & flash di kanan pil, dikelilingi lingkaran tekstur halus!).",
     "- Modul LINGKARAN BESAR di tengah atas (tanpa sidik jari belakang): Redmi A3, Redmi A3x, Redmi 14C (bodi datar, sidik jari samping), Redmi Note 14 Pro 5G (pulau tengah membulat + sidik jari DI LAYAR).",
     "- Lensa terpisah TANPA pulau modul (frameless, bodi datar, tanpa sidik jari belakang): Redmi 12 (3 lensa segitiga, sidik jari samping), Redmi 13 (2 lensa besar + flash, sidik jari samping), Redmi Note 13 4G (3 lensa terpisah + sidik jari DI LAYAR).",
-    "- Bodi melengkung + sidik jari tengah belakang: Redmi 8 (2 lensa tengah atas), Redmi 9 (tengah atas dalam lingkaran tipis), Redmi 9C (pulau kotak 3 lensa kiri atas), Redmi A2 (pulau kotak 2 lensa kiri atas), Redmi Note 7 (2 lensa pil kiri atas), Redmi Note 8 (4 lensa pil kiri atas), Redmi Note 9 (pulau kotak 4 lensa di TENGAH ATAS).",
-    "- Pulau persegi panjang 4 lensa vertikal kiri atas (ring atas sering beraksen perak, tanpa sidik jari belakang): Redmi 9T, Redmi 10, Redmi Note 10 / 10S / 10 Pro / 11 / 11 Pro.",
-    "- Bodi datar + 3 lensa segitiga dalam pulau: Redmi 13C, Redmi Note 12 / 12 Pro (sidik jari samping), Redmi Note 13 5G (sidik jari samping), Redmi Note 13 Pro 5G / Note 14 4G (sidik jari DI LAYAR).",
+    "- Bodi melengkung + sidik jari tengah belakang: Redmi 8 (2 lensa tengah atas), Redmi 9C (pulau kotak 3 lensa kiri atas), Redmi A2 (pulau kotak 2 lensa kiri atas), Redmi Note 7 (2 lensa pil kiri atas), Redmi Note 8 (4 lensa pil kiri atas), Redmi Note 9 (pulau kotak 4 lensa di TENGAH ATAS).",
+    "- Pulau persegi panjang 4 lensa vertikal kiri atas dengan BINGKAI PERAK/SILVER KHAS pada lensa paling atas (bodi melengkung, tanpa sidik jari belakang): Redmi 9T, Redmi 10, Redmi Note 10 / 10S / 10 Pro (sering bertuliskan 'ULTRA' / 'PREMIUM' di samping lensa) / Note 11 / 11 Pro.",
+    "- Bodi datar + pulau kotak/persegi panjang TANPA bingkai perak di lensa atas: Redmi 13C, Redmi Note 12 / 12 Pro (sidik jari samping), Redmi Note 13 5G (sidik jari samping), Redmi Note 13 Pro 5G (pulau kotak 2 lensa besar + 1 kecil terbagi garis grid, sidik jari DI LAYAR), Redmi Note 14 4G.",
   ].join("\n"),
 
   poco: [
@@ -78,7 +81,8 @@ const BRAND_GUIDES: Record<string, string> = {
 
   infinix: [
     "PANDUAN FISIK KHUSUS INFINIX (INDONESIA):",
-    "- Bodi datar + 3 ring bulat besar ala boba di pulau kotak besar: Smart 8, Smart 9, Hot 40i, Hot 40 Pro, Note 30 (sidik jari samping); Note 40, Note 50 (sidik jari DI LAYAR).",
+    "- Pulau kamera SEGI DELAPAN / KOTAK BERSUDUT MIRING metalik 2025 (bukan 3 ring boba!) dengan 2 lensa kotak-membulat vertikal kiri + sensor pil di bawahnya + lensa kanan atas & flash horizontal kanan, bodi datar matte, sidik jari DI LAYAR: Note 50.",
+    "- Bodi datar + 3 ring bulat besar ala boba segitiga di pulau kotak besar: Smart 8, Smart 9, Hot 40i, Hot 40 Pro, Note 30 (sidik jari samping); Note 40 (sidik jari DI LAYAR).",
     "- Bodi datar + 2-3 lensa vertikal kiri atas: Hot 30, Hot 30i, Hot 50, Hot 50i (sidik jari samping); Hot 50 Pro / Hot 50 Pro+ (3 lensa vertikal ramping, sidik jari DI LAYAR).",
     "- Sidik jari belakang tengah (bodi melengkung): Smart 5, Smart 6, Hot 9 Play, Hot 10 Play, Hot 11 Play, Hot 12 Play, Hot 20i.",
     "- Sidik jari di DALAM modul kamera kotak lebar: Smart 7.",
@@ -87,7 +91,7 @@ const BRAND_GUIDES: Record<string, string> = {
   tecno: [
     "PANDUAN FISIK KHUSUS TECNO (INDONESIA):",
     "- Sidik jari di dalam modul kotak lebar: Spark Go 2023.",
-    "- Bodi datar + 3 ring bulat besar segitiga dalam pulau kotak: Spark Go 2024, Spark 10C, Spark 10 Pro, Spark 20, Spark 20C (sidik jari samping), Pova 6 (desain mecha LED, sidik jari DI LAYAR). Spark Go 1: pulau kotak 2 lensa vertikal + sidik jari samping.",
+    "- Bodi datar + 3 ring bulat besar segitiga ala boba (2 lensa kiri + 1 ring flash besar kanan) dalam pulau kotak: Spark Go 2024, Spark 10C, Spark 10 Pro (sering bertuliskan '50MP AI CAMERA' & 'TECNO SPARK'), Spark 20, Spark 20C (sidik jari samping), Pova 6 (desain mecha LED, sidik jari DI LAYAR). Spark Go 1: pulau kotak 2 lensa vertikal + sidik jari samping.",
     "- Modul LINGKARAN BESAR tengah atas: Spark 30C (2 lensa, sidik jari samping), Camon 30 (3 lensa, sidik jari DI LAYAR).",
     "- Pulau persegi panjang futuristik: Pova 5 (2 lensa, sidik jari samping), Camon 20 (3 lensa segitiga, sidik jari DI LAYAR).",
   ].join("\n"),
@@ -104,9 +108,10 @@ const BRAND_GUIDES: Record<string, string> = {
     "- Logo Apple di tengah punggung, TIDAK PERNAH punya sidik jari belakang.",
     "- 2 lensa HORIZONTAL pil: iPhone 7 Plus, 8 Plus (bodi melengkung).",
     "- 2 lensa VERTIKAL pil: iPhone X, XS Max (bodi melengkung). 1 lensa bulat: iPhone XR.",
-    "- Pulau KOTAK + 2 lensa VERTIKAL: iPhone 11 (bodi melengkung, Lightning), iPhone 12 (bodi kotak rata, Lightning).",
-    "- Pulau KOTAK + 2 lensa DIAGONAL (miring): iPhone 13, 14 (Lightning), iPhone 15 (USB-C). Modul PIL VERTIKAL 2 lensa + flash kanan: iPhone 16 (USB-C).",
-    "- Pulau KOTAK + 3 lensa SEGITIGA: iPhone 11 Pro / Pro Max (melengkung, Lightning), 12 Pro / Pro Max, 13 Pro / Pro Max, 14 Pro / Pro Max (kotak rata, Lightning), 15 Pro / Pro Max, 16 Pro / Pro Max (kotak rata, USB-C).",
+    "- Pulau KOTAK + 2 lensa VERTIKAL (atas-bawah sejajar!): iPhone 11 (tepi melengkung, kaca kilap, Lightning), iPhone 12 (tepi datar, kaca kilap, Lightning).",
+    "- Pulau KOTAK + 2 lensa DIAGONAL (miring kiri-atas ke kanan-bawah!): iPhone 13 & 14 (tepi datar, kaca MENGILAP/glossy, Lightning), iPhone 15 (tepi datar, kaca MATTE/DOFF buram, USB-C).",
+    "- Modul PIL OVAL VERTIKAL 2 lensa + flash di luar kanan: iPhone 16 (tepi datar, kaca matte, USB-C).",
+    "- Pulau KOTAK + 3 lensa SEGITIGA: iPhone 11 Pro / Pro Max (melengkung, Lightning), 12 Pro / Pro Max, 13 Pro / Pro Max, 14 Pro / Pro Max (tepi datar, Lightning), 15 Pro / Pro Max, 16 Pro / Pro Max (tepi datar, USB-C).",
   ].join("\n"),
 };
 
@@ -115,7 +120,8 @@ export function getBrandFieldGuide(brandHint: string | null): string {
     return [
       "PANDUAN RINGKAS DESAIN HP POPULER INDONESIA:",
       "- Bodi melengkung + sidik jari bulat di tengah punggung: umumnya keluaran 2018-2021 (OPPO A5s/A12/A15/A31/A53/F9/F11, Vivo Y12/Y15/Y17/Y91, Samsung A10s/A20/A21s, Redmi Note 7/8/9, Realme C12/C15/C21Y, Infinix Smart 5/6/Hot 10-12).",
-      "- Bodi kotak pinggir rata (flat edge) + punggung polos tanpa sidik jari belakang: umumnya keluaran 2022-2025 (OPPO A17/A18/A38/A57/A58/A78/A60/A3x, Vivo Y16/Y17s/Y18/Y27/Y28, Samsung A04-A55 frameless, Redmi 12/13/13C/14C/Note 12/13, Realme C51/C53/C55/Note 50, Infinix Smart 8/9/Hot 40, Tecno Spark 10/20, iPhone 12-15).",
+      "- Modul TENGAH ATAS (center): Redmi 9 (pil vertikal tengah atas + sidik jari bulat di bawah pil dalam lingkaran tekstur), POCO X3 NFC/Pro (lingkaran besar tengah atas 4 lensa + logo POCO besar), Redmi A3/14C (lingkaran besar tengah atas tanpa sidik jari belakang), OPPO F11/A5 2020 (pil vertikal tengah atas + sidik jari belakang).",
+      "- Bodi kotak pinggir rata (flat edge) + punggung polos tanpa sidik jari belakang: umumnya keluaran 2022-2025 (OPPO A17/A18/A38/A57/A58/A78/A60/A3x, Vivo Y16/Y17s/Y18/Y27/Y28, Samsung A04-A55 frameless, Redmi 12/13/13C/14C/Note 12/13, Realme C51/C53/C55/C35/Note 50, Infinix Smart 8/9/Hot 40/Note 40/Note 50 pulau segi delapan, Tecno Spark 10/20, iPhone 12-16).",
       "- Sidik jari di dalam panel modul kamera kotak lebar: Redmi 10A/10C/12C, Realme Narzo 50A, Infinix Smart 7, Tecno Spark Go 2023, itel A60s/P40, POCO C40.",
     ].join("\n");
   }

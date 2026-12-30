@@ -3,7 +3,14 @@ import test from "node:test";
 import { getBrandFieldGuide } from "../src/lib/ai-skills/brand-field-guide";
 import { extractCameraTextClues, extractCodesFromText } from "../src/lib/ai-skills/ocr-camera-text-skill";
 import { buildShopMemoryBriefing } from "../src/lib/ai-skills/shop-memory-skill";
-import { mergeEnsembleObservations } from "../src/lib/ai-skills/vision-ensemble-skill";
+import {
+  FALLBACK_VISION_MODELS,
+  isQuotaExhaustedError,
+  mergeEnsembleObservations,
+  runDualBrainStage1,
+  shouldConsultSecondary,
+} from "../src/lib/ai-skills/vision-ensemble-skill";
+import type { AppEnv } from "../src/types";
 import type { Features, ModelRow } from "../src/lib/scan-scoring";
 
 test("Brand field guide returns specific hardware signatures for Indonesian brands", () => {
@@ -131,4 +138,90 @@ test("Dual-brain ensemble merges OCR across both models, boosts consensus guesse
   assert.ok(merged.freeModelGuesses?.[0].name === "OPPO A31");
   assert.ok((merged.freeModelGuesses?.[0].confidence ?? 0) >= 0.8);
   assert.ok(merged.freeModelGuesses?.[0].reason?.includes("Sepakat 2 AI"));
+});
+
+test("Quota error detector, non-deprecated fallback list, and adaptive dual-brain work as designed", async () => {
+  assert.equal(
+    isQuotaExhaustedError(new Error("4006: you have used up your daily free allocation of 10,000 neurons")),
+    true,
+  );
+  assert.equal(isQuotaExhaustedError(new Error("AI_TIMEOUT_gemma-4-26b")), false);
+  assert.equal(
+    FALLBACK_VISION_MODELS.some((m) => String(m.id).includes("gemma-3-12b")),
+    false,
+  );
+
+  const clearPrimary: Features = {
+    cameraVisible: true,
+    cameraCount: 3,
+    cameraLayout: "3-vertikal",
+    cameraShape: "persegi_panjang",
+    cameraStyle: "rectangular_island",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.24,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "samping_tombol_power",
+    detectedBrand: "Vivo",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: "vivo",
+    visualReasoning: "3 lensa vertikal dengan strip flash perak.",
+    freeModelGuesses: [{ name: "Vivo Y21s", confidence: 0.82, reason: "50MP + strip perak" }],
+    rankedCandidates: [],
+  };
+  assert.equal(shouldConsultSecondary(clearPrimary), false);
+  assert.equal(shouldConsultSecondary({ ...clearPrimary, detectedCode: "V2110" }), true);
+  assert.equal(shouldConsultSecondary({ ...clearPrimary, detectedBrand: null }), true);
+  assert.equal(
+    shouldConsultSecondary({ ...clearPrimary, freeModelGuesses: [{ name: "Vivo Y21s", confidence: 0.55 }] }),
+    true,
+  );
+
+  const calledModels: string[] = [];
+  const fakeAiConfident = {
+    run: async (modelId: string) => {
+      calledModels.push(modelId);
+      return {
+        response: JSON.stringify({
+          detectedBrand: "Vivo",
+          cameraVisible: true,
+          cameraCount: 3,
+          cameraShape: "persegi_panjang",
+          cameraLayout: "3-vertikal",
+          freeModelGuesses: [{ name: "Vivo Y21s", confidence: 0.84, reason: "50MP strip perak" }],
+        }),
+      };
+    },
+  } as unknown as AppEnv["Bindings"]["AI"];
+
+  const singleRes = await runDualBrainStage1(
+    fakeAiConfident,
+    [{ role: "full_back", dataUri: "data:image/jpeg;base64,AAAA" }],
+    "sys",
+    "usr",
+    2000,
+  );
+  assert.equal(calledModels.length, 1);
+  assert.equal(singleRes.modelsUsed.length, 1);
+
+  const quotaCalls: string[] = [];
+  const fakeAiQuota = {
+    run: async (modelId: string) => {
+      quotaCalls.push(modelId);
+      throw new Error("4006: you have used up your daily free allocation of 10,000 neurons");
+    },
+  } as unknown as AppEnv["Bindings"]["AI"];
+
+  await assert.rejects(
+    () =>
+      runDualBrainStage1(
+        fakeAiQuota,
+        [{ role: "full_back", dataUri: "data:image/jpeg;base64,AAAA" }],
+        "sys",
+        "usr",
+        2000,
+      ),
+    /4006/,
+  );
+  assert.equal(quotaCalls.length, 1);
 });
