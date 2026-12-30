@@ -1,5 +1,18 @@
 export type FrameEdge = "flat" | "curved";
 
+export type PortType = "usb_c" | "micro_usb" | "lightning";
+
+export type AudioJackPosition = "bawah" | "atas" | "tidak_ada";
+
+export type BackFinish = "glossy" | "matte" | "glass" | "textured";
+
+export type LensSizePattern =
+  | "tunggal"
+  | "semua_sama"
+  | "1_besar_lainnya_kecil"
+  | "2_ring_besar"
+  | "3_ring_besar_segitiga";
+
 export type CameraStyle =
   | "two_big_rings"
   | "slim_pill_horizontal"
@@ -11,6 +24,13 @@ export type CameraStyle =
   | "wide_visor";
 
 export type VerifierVerdict = "strong_match" | "possible" | "mismatch";
+
+export type ModificationSignals = {
+  hasCase: boolean;
+  hasSkinOrSticker: boolean;
+  possibleAftermarketBack: boolean;
+  note?: string | null;
+};
 
 export type ModelRow = {
   id: string;
@@ -47,12 +67,19 @@ export type Features = {
   cameraLayout: string | null;
   cameraShape: string | null;
   cameraStyle?: CameraStyle | null;
+  lensSizePattern?: LensSizePattern | null;
   cameraPosition: string | null;
   cameraModuleWidthRatio: number | null;
   flashPosition: string | null;
+  cameraText?: string | null;
   fingerprintPosition: string | null;
+  sideFingerprint?: boolean | null;
+  portType?: PortType | null;
+  audioJack?: AudioJackPosition | null;
   frameEdge?: FrameEdge | null;
+  backFinish?: BackFinish | null;
   backDesign?: string | null;
+  modifications?: ModificationSignals | null;
   detectedBrand: string | null;
   detectedCode: string | null;
   detectedModelName: string | null;
@@ -81,6 +108,13 @@ export type CorrectionRow = {
 export type HardwareProfile = {
   frameEdge: FrameEdge;
   cameraStyle: CameraStyle;
+  lensSizePattern: LensSizePattern;
+  portType: PortType;
+  audioJack: AudioJackPosition;
+  sideFingerprint: boolean;
+  backFinish: BackFinish;
+  twinGroup: string | null;
+  distinguisher: string;
   summaryId: string;
 };
 
@@ -100,7 +134,14 @@ export type RankedCandidate = {
   score: number;
   hardContradictions: number;
   contradictions: string[];
+  twinGroup: string | null;
   reason?: string;
+};
+
+export type ScanCertainty = {
+  status: "exact_code" | "confident" | "uncertain";
+  uncertainReason: string | null;
+  twinModels: string[];
 };
 
 const REAR_FP_POSITIONS = new Set([
@@ -118,7 +159,7 @@ export function hasBackFingerprint(position: string | null | undefined): boolean
   if (!clean || clean === "unknown" || clean === "tidak_terlihat" || clean === "cropped" || clean === "obscured") {
     return null;
   }
-  if (clean === "tidak_ada") return false;
+  if (clean === "tidak_ada" || clean === "samping_tombol_power" || clean === "side") return false;
   if (REAR_FP_POSITIONS.has(clean)) return true;
   return null;
 }
@@ -128,7 +169,19 @@ function shapeLabel(shape: string | null) {
   return shape.replaceAll("_", " ");
 }
 
-function styleLabel(style: CameraStyle) {
+export function portLabel(port: PortType) {
+  if (port === "usb_c") return "USB-C";
+  if (port === "micro_usb") return "Micro-USB";
+  return "Lightning";
+}
+
+export function audioJackLabel(jack: AudioJackPosition) {
+  if (jack === "bawah") return "jack 3.5mm di bawah";
+  if (jack === "atas") return "jack 3.5mm di atas";
+  return "tanpa jack 3.5mm";
+}
+
+export function styleLabel(style: CameraStyle) {
   switch (style) {
     case "two_big_rings":
       return "2 ring lensa besar vertikal";
@@ -149,6 +202,21 @@ function styleLabel(style: CameraStyle) {
   }
 }
 
+export function lensPatternLabel(pattern: LensSizePattern) {
+  switch (pattern) {
+    case "tunggal":
+      return "1 lensa tunggal";
+    case "semua_sama":
+      return "ukuran lensa seragam";
+    case "1_besar_lainnya_kecil":
+      return "1 lensa utama besar + lensa pendamping kecil";
+    case "2_ring_besar":
+      return "2 ring lingkaran besar";
+    case "3_ring_besar_segitiga":
+      return "3 ring bulat besar segitiga";
+  }
+}
+
 export function layoutOrientation(layout: string | null) {
   if (!layout) return null;
   const lower = layout.toLowerCase();
@@ -162,16 +230,19 @@ export function layoutOrientation(layout: string | null) {
 }
 
 /**
- * Derives realistic physical body-edge and camera-module design cues from model metadata.
- * Used both for hard physics scoring and rich Stage-2 visual cross-verification descriptions.
+ * Derives rich, concrete physical distinguishing specs per model (ports, jack, side/rear fingerprint,
+ * camera bump style, lens size pattern, body edge, finish, and twin groups) so the catalog actively
+ * teaches the AI how to separate visually similar phones rather than only listing model names.
  */
 export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   const brand = model.brand.toLowerCase();
   const name = model.model_name.toLowerCase();
   const year = model.release_year ?? 2021;
-  const hasRearFp = Boolean(model.has_back_fingerprint_sensor || (model.fingerprint_position && model.fingerprint_position !== "tidak_ada"));
+  const hasRearFp = Boolean(
+    model.has_back_fingerprint_sensor || (model.fingerprint_position && model.fingerprint_position !== "tidak_ada"),
+  );
 
-  // Frame edge: curved 3D backs dominated 2016-2021 & rear-fingerprint devices; flat boxy frames dominate 2022+.
+  // 1. Frame edge (flat boxy modern vs curved 3D back)
   let frameEdge: FrameEdge = "curved";
   if (brand.includes("iphone")) {
     frameEdge = year >= 2020 ? "flat" : "curved";
@@ -191,7 +262,79 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     frameEdge = year >= 2023 && !hasRearFp ? "flat" : "curved";
   }
 
-  // Camera module visual style: distinguish visually unmistakable designs!
+  // 2. Charging port type (HUGE physical differentiator on frame/port photo!)
+  let portType: PortType = "usb_c";
+  if (brand.includes("iphone")) {
+    portType = name === "15" ? "usb_c" : "lightning";
+  } else if (brand.includes("oppo")) {
+    if (/^(a1k|a3s|a5s|a7|a11k|a12|a15|a15s|a16k|a17|a17k|a31|f7|f9|f11|f11 pro)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (brand.includes("vivo")) {
+    if (/^(y01|y02|y02t|y12|y12s|y15|y15s|y17|y19|y20|y20s|y91|y91c)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (brand.includes("xiaomi") || brand.includes("redmi")) {
+    if (/^(redmi 6a|redmi 7a|redmi 9a|redmi 9c|redmi 10a|redmi 10c|redmi 12c|redmi a1|redmi a2)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (brand.includes("samsung")) {
+    if (/^(galaxy a01|galaxy a02|galaxy a03|galaxy a03 core|galaxy a10|galaxy a10s|galaxy j2 prime)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (brand.includes("realme")) {
+    if (/^(2|c1|c2|c11|c11 2021|c12|c15|c20|c21|c21y|c25y|c30|c31|c33)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (brand.includes("infinix")) {
+    if (/^(smart 5|smart 6|hot 9 play|hot 10 play|hot 11 play|hot 20i)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (year <= 2019 && !brand.includes("poco")) {
+    portType = "micro_usb";
+  }
+
+  // 3. 3.5mm Audio Jack position
+  let audioJack: AudioJackPosition = "bawah";
+  if (brand.includes("iphone")) {
+    audioJack = "tidak_ada";
+  } else if (
+    (brand.includes("samsung") && /^(galaxy a33|galaxy a34|galaxy a35|galaxy a54|galaxy a55)/i.test(name)) ||
+    (brand.includes("oppo") && /^(reno 8$|reno 10|reno 11 f)/i.test(name)) ||
+    (brand.includes("vivo") && /^v25$/i.test(name)) ||
+    (brand.includes("poco") && /^x6 pro/i.test(name)) ||
+    (brand.includes("honor") && /^(x8|x9b)$/i.test(name)) ||
+    (brand.includes("huawei") && /^nova 5t$/i.test(name)) ||
+    (brand.includes("infinix") && /^note 40$/i.test(name))
+  ) {
+    audioJack = "tidak_ada";
+  } else if (brand.includes("xiaomi") || brand.includes("redmi") || brand.includes("poco")) {
+    audioJack = name.includes("note 8") || name.includes("note 9") || name.includes("x3") ? "bawah" : "atas";
+  } else if (brand.includes("samsung") && /^(galaxy a01|galaxy a02|galaxy a11|galaxy j2)/i.test(name)) {
+    audioJack = "atas";
+  }
+
+  // 4. Side power-button fingerprint sensor
+  let sideFingerprint = false;
+  if (!hasRearFp && !brand.includes("iphone")) {
+    const noFingerprintBudget =
+      (brand.includes("oppo") && /^(a1k|a3s|a16k|a17k)$/i.test(name)) ||
+      (brand.includes("vivo") && /^(y01|y02|y02t|y03|y91c)$/i.test(name)) ||
+      (brand.includes("samsung") && /^(galaxy a01|galaxy a02|galaxy a02s|galaxy a03|galaxy a03 core|galaxy a04|galaxy a04e|galaxy a05|galaxy a10|galaxy j2 prime)$/i.test(name)) ||
+      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 6a|redmi 7a|redmi 8a|redmi 9a|redmi a1)$/i.test(name)) ||
+      (brand.includes("realme") && /^(c1|c2|c11|c11 2021|c20|c30)$/i.test(name));
+    const inDisplayFp =
+      (brand.includes("samsung") && /^(galaxy a33|galaxy a34|galaxy a35|galaxy a50|galaxy a51|galaxy a52|galaxy a54|galaxy a55)/i.test(name)) ||
+      (brand.includes("oppo") && /^(a74|reno 4|reno 4f|reno 5|reno 6|reno 7|reno 8$|reno 8 t|reno 10|reno 11 f)/i.test(name)) ||
+      (brand.includes("vivo") && /^v25$/i.test(name)) ||
+      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 13|redmi note 13 pro)/i.test(name)) ||
+      (brand.includes("poco") && /^x6 pro/i.test(name)) ||
+      (brand.includes("infinix") && /^note 40$/i.test(name)) ||
+      (brand.includes("honor") && /^x9b$/i.test(name));
+    sideFingerprint = !noFingerprintBudget && !inDisplayFp;
+  }
+
+  // 5. Camera module visual style & lens size pattern
   let cameraStyle: CameraStyle = "rectangular_island";
   const widthRatio = model.camera_module_width_ratio ?? 0.25;
   const shape = model.camera_shape ?? "persegi_panjang";
@@ -201,27 +344,13 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     cameraStyle = "wide_visor";
   } else if (shape === "bulat" && (model.camera_position === "tengah_atas" || widthRatio >= 0.34)) {
     cameraStyle = "center_circle";
-  } else if (
-    brand.includes("samsung") &&
-    year >= 2022 &&
-    shape === "pil" &&
-    model.flash_position === "samping_kanan"
-  ) {
+  } else if (brand.includes("samsung") && year >= 2022 && shape === "pil" && model.flash_position === "samping_kanan") {
     cameraStyle = "frameless_rings";
-  } else if (
-    (brand.includes("xiaomi") || brand.includes("redmi")) &&
-    /^(redmi 12$|redmi 13$)/i.test(name)
-  ) {
+  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 12$|redmi 13$)/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (
-    brand.includes("realme") &&
-    /^c33$/i.test(name)
-  ) {
+  } else if (brand.includes("realme") && /^c33$/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (
-    brand.includes("oppo") &&
-    /^(a17|a18|a38|a57|a58|a60|a77s|a78|a3$|a3x|reno 8 t)/i.test(name)
-  ) {
+  } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a77s|a78|a3$|a3x|reno 8 t)/i.test(name)) {
     cameraStyle = "two_big_rings";
   } else if (brand.includes("realme") && /^(c55|c67)$/i.test(name)) {
     cameraStyle = "two_big_rings";
@@ -239,14 +368,148 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     cameraStyle = "rectangular_island";
   }
 
-  const fpDesc = hasRearFp
-    ? `ADA sidik jari belakang (${shapeLabel(model.fingerprint_position ?? "tengah_atas")})`
-    : "TIDAK ADA sidik jari belakang";
-  const edgeDesc = frameEdge === "flat" ? "bodi kotak pinggir rata (flat edge)" : "bodi belakang melengkung (curved)";
+  let lensSizePattern: LensSizePattern = "semua_sama";
+  if (model.camera_count <= 1) {
+    lensSizePattern = "tunggal";
+  } else if (cameraStyle === "two_big_rings") {
+    lensSizePattern = "2_ring_besar";
+  } else if (
+    ori === "segitiga" &&
+    (brand.includes("realme") || brand.includes("infinix") || brand.includes("tecno") || brand.includes("itel") || brand.includes("iphone"))
+  ) {
+    lensSizePattern = "3_ring_besar_segitiga";
+  } else if (
+    (brand.includes("xiaomi") || brand.includes("redmi")) &&
+    /^(redmi 9t|redmi 10$|redmi note 10|redmi note 11|redmi note 12|redmi note 13)/i.test(name)
+  ) {
+    lensSizePattern = "1_besar_lainnya_kecil";
+  } else if (brand.includes("oppo") && /^(reno 7|reno 8$|reno 10|reno 11 f)/i.test(name)) {
+    lensSizePattern = "2_ring_besar";
+  }
 
-  const summaryId = `${model.id} | ${model.brand} ${model.model_name}${year ? ` (${year})` : ""} | ${edgeDesc} | ${model.camera_count} lensa ${model.camera_layout ?? ""}, ${styleLabel(cameraStyle)} di ${shapeLabel(model.camera_position)} | flash ${shapeLabel(model.flash_position)} | ${fpDesc}`;
+  // 6. Back surface finish (material/texture, NEVER color!)
+  let backFinish: BackFinish = "glossy";
+  if (brand.includes("iphone") || (brand.includes("samsung") && /^(galaxy a54|galaxy a55)/i.test(name))) {
+    backFinish = "glass";
+  } else if (brand.includes("oppo") && /^(a17|a17k|a12|reno 8 t)$/i.test(name)) {
+    backFinish = "textured";
+  } else if (brand.includes("xiaomi") && /^(redmi 12$|redmi 13$|redmi a3|redmi 14c)/i.test(name)) {
+    backFinish = "glass";
+  } else if (year >= 2022 && frameEdge === "flat") {
+    backFinish = "matte";
+  }
 
-  return { frameEdge, cameraStyle, summaryId };
+  // 7. Twin groups: physically near-identical models (often 4G/5G/RAM/year siblings) that REQUIRE code to be 100% certain!
+  let twinGroup: string | null = null;
+  if (brand.includes("oppo")) {
+    if (/^(a5s|a7|a11k|f9)$/i.test(name)) twinGroup = "oppo-horiz-pill-rear-fp";
+    else if (/^(a15|a15s)$/i.test(name)) twinGroup = "oppo-a15-series";
+    else if (/^(a5 2020|a9 2020)$/i.test(name)) twinGroup = "oppo-a5-a9-2020";
+    else if (/^(f11|f11 pro)$/i.test(name)) twinGroup = "oppo-f11-series";
+    else if (/^(a33|a53)$/i.test(name)) twinGroup = "oppo-a33-a53";
+    else if (/^(a18|a38)$/i.test(name)) twinGroup = "oppo-a18-a38";
+    else if (/^(a58|a78)$/i.test(name)) twinGroup = "oppo-a58-a78";
+    else if (/^(a57|a77s)$/i.test(name)) twinGroup = "oppo-a57-a77s";
+    else if (/^(a3$|a3x)$/i.test(name)) twinGroup = "oppo-a3-a3x";
+  } else if (brand.includes("vivo")) {
+    if (/^(y12|y15|y17|y19)$/i.test(name)) twinGroup = "vivo-y12-y15-y17";
+    else if (/^(y20|y20s)$/i.test(name)) twinGroup = "vivo-y20-series";
+    else if (/^(y12s|y15s)$/i.test(name)) twinGroup = "vivo-y12s-y15s";
+    else if (/^(y01|y02|y02t)$/i.test(name)) twinGroup = "vivo-y01-y02";
+    else if (/^(y18|y19s|y17s)$/i.test(name)) twinGroup = "vivo-y17s-y18-y19s";
+  } else if (brand.includes("samsung")) {
+    if (/^(galaxy a04|galaxy a04e)$/i.test(name)) twinGroup = "samsung-a04-a04e";
+    else if (/^(galaxy a05|galaxy a06)$/i.test(name)) twinGroup = "samsung-a05-a06";
+    else if (/^(galaxy a14|galaxy a15|galaxy a16)$/i.test(name)) twinGroup = "samsung-a14-a15-a16";
+    else if (/^(galaxy a24|galaxy a25 5g)$/i.test(name)) twinGroup = "samsung-a24-a25";
+    else if (/^(galaxy a34 5g|galaxy a35 5g)$/i.test(name)) twinGroup = "samsung-a34-a35";
+    else if (/^(galaxy a54 5g|galaxy a55 5g)$/i.test(name)) twinGroup = "samsung-a54-a55";
+    else if (/^(galaxy a12|galaxy m12|galaxy a22|galaxy m22)$/i.test(name)) twinGroup = "samsung-a12-a22-m12";
+  } else if (brand.includes("xiaomi") || brand.includes("redmi")) {
+    if (/^(redmi 10c|redmi 12c)$/i.test(name)) twinGroup = "redmi-10c-12c";
+    else if (/^(redmi note 10$|redmi note 10s)$/i.test(name)) twinGroup = "redmi-note-10-10s";
+    else if (/^(redmi a3|redmi 14c)$/i.test(name)) twinGroup = "redmi-a3-14c";
+  } else if (brand.includes("poco")) {
+    if (/^(x3 nfc|x3 pro)$/i.test(name)) twinGroup = "poco-x3-series";
+  } else if (brand.includes("realme")) {
+    if (/^(c1|c2)$/i.test(name)) twinGroup = "realme-c1-c2";
+    else if (/^(c21|c21y|c25y)$/i.test(name)) twinGroup = "realme-c21-c25y";
+    else if (/^(c51|c53|c61|c63|note 50)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
+  } else if (brand.includes("infinix")) {
+    if (/^(smart 8|smart 9|hot 40i)$/i.test(name)) twinGroup = "infinix-smart8-9-hot40i";
+    else if (/^(hot 10 play|hot 11 play)$/i.test(name)) twinGroup = "infinix-hot10-11-play";
+  } else if (brand.includes("tecno")) {
+    if (/^(spark 10c|spark 10 pro|spark 20|spark 20c|spark go 2024)$/i.test(name)) twinGroup = "tecno-spark-boba";
+  } else if (brand.includes("iphone")) {
+    if (/^(7 plus|8 plus)$/i.test(name)) twinGroup = "iphone-7p-8p";
+    else if (/^(13|14)$/i.test(name)) twinGroup = "iphone-13-14";
+  }
+
+  // 8. Model-specific Indonesian distinguishing trait string
+  const fpText = hasRearFp
+    ? `sidik jari BELAKANG (${shapeLabel(model.fingerprint_position ?? "tengah_atas")})`
+    : sideFingerprint
+      ? "sidik jari SAMPING (tombol power)"
+      : "tanpa sidik jari belakang (in-display/tanpa FP)";
+  const finishText =
+    backFinish === "textured"
+      ? "punggung bertekstur/pola khusus"
+      : backFinish === "glass"
+        ? "punggung kaca"
+        : backFinish === "matte"
+          ? "punggung doff/matte"
+          : "punggung mengilap";
+  const distinguisher = `${model.camera_count} lensa (${model.camera_layout ?? "-"}, ${styleLabel(cameraStyle)}, ${lensPatternLabel(lensSizePattern)}) · ${portLabel(portType)} · ${audioJackLabel(audioJack)} · ${fpText} · tepi ${frameEdge === "flat" ? "datar" : "melengkung"} (${finishText})`;
+
+  const twinTag = twinGroup ? ` | KEMBAR:${twinGroup}` : "";
+  const summaryId = `${model.id} | ${model.brand} ${model.model_name}${year ? ` (${year})` : ""} | ${distinguisher}${twinTag}`;
+
+  return {
+    frameEdge,
+    cameraStyle,
+    lensSizePattern,
+    portType,
+    audioJack,
+    sideFingerprint,
+    backFinish,
+    twinGroup,
+    distinguisher,
+    summaryId,
+  };
+}
+
+/**
+ * Generates concrete hardware differences between two models so shop-memory prompts and
+ * the learning summary screen show technicians & AI EXACTLY how to distinguish confused pairs.
+ */
+export function compareModelsDistinguishers(modelA: ModelRow, modelB: ModelRow): string[] {
+  const hwA = deriveHardwareProfile(modelA);
+  const hwB = deriveHardwareProfile(modelB);
+  const diffs: string[] = [];
+
+  const fpA = modelA.has_back_fingerprint_sensor ? "belakang" : hwA.sideFingerprint ? "samping" : "tidak ada/layar";
+  const fpB = modelB.has_back_fingerprint_sensor ? "belakang" : hwB.sideFingerprint ? "samping" : "tidak ada/layar";
+  if (fpA !== fpB) {
+    diffs.push(`Sidik jari: ${modelA.model_name} (${fpA}) vs ${modelB.model_name} (${fpB})`);
+  }
+  if (hwA.portType !== hwB.portType) {
+    diffs.push(`Port: ${modelA.model_name} (${portLabel(hwA.portType)}) vs ${modelB.model_name} (${portLabel(hwB.portType)})`);
+  }
+  if (hwA.audioJack !== hwB.audioJack) {
+    diffs.push(`Jack audio: ${modelA.model_name} (${audioJackLabel(hwA.audioJack)}) vs ${modelB.model_name} (${audioJackLabel(hwB.audioJack)})`);
+  }
+  if (hwA.cameraStyle !== hwB.cameraStyle || modelA.camera_count !== modelB.camera_count || modelA.camera_layout !== modelB.camera_layout) {
+    diffs.push(
+      `Kamera: ${modelA.model_name} (${modelA.camera_count} lensa ${modelA.camera_layout ?? ""}, ${styleLabel(hwA.cameraStyle)}) vs ${modelB.model_name} (${modelB.camera_count} lensa ${modelB.camera_layout ?? ""}, ${styleLabel(hwB.cameraStyle)})`,
+    );
+  }
+  if (hwA.frameEdge !== hwB.frameEdge) {
+    diffs.push(`Tepi bodi: ${modelA.model_name} (${hwA.frameEdge === "flat" ? "datar" : "melengkung"}) vs ${modelB.model_name} (${hwB.frameEdge === "flat" ? "datar" : "melengkung"})`);
+  }
+  if (!diffs.length) {
+    diffs.push("Bodi & kamera kembar fisik — pastikan lewat kode model atau tulisan kecil di punggung bawah");
+  }
+  return diffs;
 }
 
 export function normalizeCode(value: unknown) {
@@ -264,6 +527,47 @@ export function normalizeText(value: unknown) {
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
   return text || null;
+}
+
+export function normalizePortType(value: unknown): PortType | null {
+  const text = normalizeText(value);
+  if (!text || text === "null" || text === "unknown" || text === "tidak_terlihat") return null;
+  if (text.includes("type_c") || text.includes("usb_c") || text === "usbc" || text === "c") return "usb_c";
+  if (text.includes("micro")) return "micro_usb";
+  if (text.includes("light")) return "lightning";
+  return null;
+}
+
+export function normalizeAudioJack(value: unknown): AudioJackPosition | null {
+  const text = normalizeText(value);
+  if (!text || text === "null" || text === "unknown" || text === "tidak_terlihat") return null;
+  if (text.includes("none") || text.includes("tidak") || text === "no") return "tidak_ada";
+  if (text.includes("top") || text.includes("atas")) return "atas";
+  if (text.includes("bottom") || text.includes("bawah")) return "bawah";
+  return null;
+}
+
+export function normalizeBackFinish(value: unknown): BackFinish | null {
+  const text = normalizeText(value);
+  if (!text || text === "null" || text === "unknown" || text === "tidak_terlihat") return null;
+  if (text.includes("leather") || text.includes("kulit") || text.includes("textur") || text.includes("pola") || text.includes("diamond")) {
+    return "textured";
+  }
+  if (text.includes("glass") || text.includes("kaca")) return "glass";
+  if (text.includes("matte") || text.includes("doff") || text.includes("buram")) return "matte";
+  if (text.includes("gloss") || text.includes("kilap") || text.includes("shiny")) return "glossy";
+  return null;
+}
+
+export function normalizeLensSizePattern(value: unknown): LensSizePattern | null {
+  const text = normalizeText(value);
+  if (!text || text === "null" || text === "unknown" || text === "tidak_terlihat") return null;
+  if (text.includes("tunggal") || text.includes("single")) return "tunggal";
+  if (text.includes("3_ring") || text.includes("tiga_ring") || text.includes("boba")) return "3_ring_besar_segitiga";
+  if (text.includes("2_ring") || text.includes("dua_ring") || text.includes("two_big")) return "2_ring_besar";
+  if (text.includes("1_besar") || text.includes("one_large") || text.includes("main_large")) return "1_besar_lainnya_kecil";
+  if (text.includes("sama") || text.includes("equal") || text.includes("uniform")) return "semua_sama";
+  return null;
 }
 
 export function normalizeFrameEdge(value: unknown): FrameEdge | null {
@@ -405,6 +709,19 @@ function featuresSimilar(a: Features, bRaw: string | null) {
   }
 }
 
+export function hasAnyModification(mods: ModificationSignals | null | undefined): boolean {
+  if (!mods) return false;
+  return Boolean(mods.hasCase || mods.hasSkinOrSticker || mods.possibleAftermarketBack);
+}
+
+/**
+ * Evaluates physical consistency strictly ordered by evidence strength:
+ * 1) Code/OCR handled before this function (highest).
+ * 2) Camera module (style, shape, count, orientation, lens size pattern, position, flash).
+ * 3) Frame & ports (portType USB-C/Micro-USB/Lightning, rear vs side fingerprint, audio jack).
+ * 4) Body shape & finish (flat vs curved edge, glossy/matte/textured — NEVER color!).
+ * 5) Modification guard (case / skin / aftermarket backdoor caps confidence strictly!).
+ */
 export function evaluateModelPhysics(
   features: Features,
   model: ModelRow,
@@ -420,67 +737,12 @@ export function evaluateModelPhysics(
   const contradictions: string[] = [];
   const matchedCues: string[] = [];
 
-  // 1. Back fingerprint sensor presence and position (hardest physical discriminator).
-  const expectedFp = model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada");
-  const actualHasFp = hasBackFingerprint(features.fingerprintPosition);
-  const expectedHasFp = hasBackFingerprint(expectedFp);
-  if (actualHasFp !== null && expectedHasFp !== null) {
-    totalWeight += 0.25;
-    if (actualHasFp && !expectedHasFp) {
-      hardContradictions += 1;
-      penalty += 0.42;
-      maxAllowedScore = Math.min(maxAllowedScore, 0.34);
-      contradictions.push("katalog tanpa sidik jari belakang");
-    } else if (!actualHasFp && expectedHasFp) {
-      hardContradictions += 1;
-      penalty += 0.34;
-      maxAllowedScore = Math.min(maxAllowedScore, 0.40);
-      contradictions.push("katalog punya sidik jari belakang");
-    } else if (!actualHasFp && !expectedHasFp) {
-      earned += 0.25;
-      matchedCues.push("tanpa sidik jari belakang");
-    } else {
-      const actualFp = features.fingerprintPosition!;
-      if (actualFp === expectedFp) {
-        earned += 0.25;
-        matchedCues.push("sidik jari belakang cocok");
-      } else if (REAR_CENTER_FP.has(actualFp) && REAR_CENTER_FP.has(expectedFp)) {
-        earned += 0.24;
-        matchedCues.push("sidik jari tengah belakang");
-      } else {
-        earned += 0.11;
-        penalty += 0.09;
-        maxAllowedScore = Math.min(maxAllowedScore, 0.66);
-        contradictions.push(`posisi sidik jari katalog ${shapeLabel(expectedFp)}`);
-      }
-    }
-  } else {
-    // Fingerprint not verified in photo -> cap confidence so we don't pretend to be 85% sure!
-    maxAllowedScore = Math.min(maxAllowedScore, 0.72);
-  }
-
-  // 2. Body frame edge (flat boxy modern vs curved rounded body).
-  if (features.frameEdge) {
-    totalWeight += 0.14;
-    if (features.frameEdge === hw.frameEdge) {
-      earned += 0.14;
-      matchedCues.push(hw.frameEdge === "flat" ? "bodi rata" : "bodi melengkung");
-    } else {
-      hardContradictions += 1;
-      penalty += 0.24;
-      maxAllowedScore = Math.min(maxAllowedScore, 0.46);
-      contradictions.push(
-        hw.frameEdge === "flat" ? "bodi katalog kotak rata, bukan melengkung" : "bodi katalog melengkung, bukan kotak rata",
-      );
-    }
-  }
-
-  // 3. Detailed camera visual style (two_big_rings vs slim_pill_horizontal vs frameless_rings vs square_island vs center_circle).
+  // === EVIDENCE LEVEL 2: CAMERA MODULE ===
   if (features.cameraVisible !== false && features.cameraStyle) {
-    totalWeight += 0.17;
+    totalWeight += 0.16;
     const compat = cameraStylesCompatible(features.cameraStyle, hw.cameraStyle);
     if (compat === "exact") {
-      earned += 0.17;
+      earned += 0.16;
       matchedCues.push(styleLabel(hw.cameraStyle));
     } else if (compat === "close") {
       earned += 0.08;
@@ -494,17 +756,16 @@ export function evaluateModelPhysics(
     }
   }
 
-  // 4. Camera module shape.
   if (features.cameraVisible !== false && features.cameraShape && model.camera_shape) {
-    totalWeight += 0.13;
+    totalWeight += 0.11;
     if (features.cameraShape === model.camera_shape) {
-      earned += 0.13;
+      earned += 0.11;
       matchedCues.push(`modul ${shapeLabel(model.camera_shape)}`);
     } else if (
       (features.cameraShape === "kotak" && model.camera_shape === "persegi_panjang") ||
       (features.cameraShape === "persegi_panjang" && model.camera_shape === "kotak")
     ) {
-      earned += 0.07;
+      earned += 0.06;
       penalty += 0.05;
       maxAllowedScore = Math.min(maxAllowedScore, 0.74);
     } else {
@@ -514,7 +775,6 @@ export function evaluateModelPhysics(
     }
   }
 
-  // 5. Camera lens count.
   if (features.cameraVisible !== false && features.cameraCount !== null && model.camera_count > 0) {
     totalWeight += 0.12;
     const diff = Math.abs(features.cameraCount - model.camera_count);
@@ -534,7 +794,6 @@ export function evaluateModelPhysics(
     }
   }
 
-  // 6. Camera orientation & layout (horizontal vs vertical is a hard visual mismatch!).
   if (features.cameraVisible !== false && features.cameraLayout && model.camera_layout) {
     totalWeight += 0.09;
     const actualOri = layoutOrientation(features.cameraLayout);
@@ -558,16 +817,27 @@ export function evaluateModelPhysics(
     }
   }
 
-  // 7. Camera position.
-  if (features.cameraVisible !== false && features.cameraPosition && model.camera_position) {
+  if (features.cameraVisible !== false && features.lensSizePattern) {
     totalWeight += 0.06;
-    if (features.cameraPosition === model.camera_position) {
+    if (features.lensSizePattern === hw.lensSizePattern) {
       earned += 0.06;
+      matchedCues.push(lensPatternLabel(hw.lensSizePattern));
+    } else {
+      penalty += 0.08;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.70);
+      contradictions.push(`ukuran lensa katalog ${lensPatternLabel(hw.lensSizePattern)}`);
+    }
+  }
+
+  if (features.cameraVisible !== false && features.cameraPosition && model.camera_position) {
+    totalWeight += 0.05;
+    if (features.cameraPosition === model.camera_position) {
+      earned += 0.05;
     } else if (
       (features.cameraPosition === "tengah_atas" && model.camera_position === "tengah") ||
       (features.cameraPosition === "tengah" && model.camera_position === "tengah_atas")
     ) {
-      earned += 0.05;
+      earned += 0.04;
     } else {
       penalty += 0.14;
       maxAllowedScore = Math.min(maxAllowedScore, 0.58);
@@ -575,15 +845,124 @@ export function evaluateModelPhysics(
     }
   }
 
-  // 8. Flash position & width ratio.
   if (features.cameraVisible !== false && features.flashPosition && model.flash_position) {
     totalWeight += 0.02;
     if (features.flashPosition === model.flash_position) earned += 0.02;
   }
-  if (features.cameraVisible !== false && features.cameraModuleWidthRatio !== null && model.camera_module_width_ratio !== null) {
-    totalWeight += 0.02;
-    const similarity = Math.max(0, 1 - Math.abs(features.cameraModuleWidthRatio - model.camera_module_width_ratio) / 0.35);
-    earned += 0.02 * similarity;
+
+  // === EVIDENCE LEVEL 3: FRAME, PORTS & FINGERPRINT ===
+  // Port type (USB-C vs Micro-USB vs Lightning) is an ironclad hardware separator when frame/port photo is provided!
+  if (features.portType) {
+    totalWeight += 0.18;
+    if (features.portType === hw.portType) {
+      earned += 0.18;
+      matchedCues.push(`port ${portLabel(hw.portType)}`);
+    } else {
+      hardContradictions += 1;
+      penalty += 0.40;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.34);
+      contradictions.push(`port katalog ${portLabel(hw.portType)}, bukan ${portLabel(features.portType)}`);
+    }
+  }
+
+  if (features.audioJack) {
+    totalWeight += 0.08;
+    if (features.audioJack === hw.audioJack) {
+      earned += 0.08;
+      matchedCues.push(audioJackLabel(hw.audioJack));
+    } else {
+      penalty += 0.18;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.52);
+      contradictions.push(`katalog ${audioJackLabel(hw.audioJack)}`);
+    }
+  }
+
+  // Rear fingerprint vs side fingerprint
+  const expectedFp = model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada");
+  const actualHasFp = hasBackFingerprint(features.fingerprintPosition);
+  const expectedHasFp = hasBackFingerprint(expectedFp);
+  if (actualHasFp !== null && expectedHasFp !== null) {
+    totalWeight += 0.22;
+    if (actualHasFp && !expectedHasFp) {
+      hardContradictions += 1;
+      penalty += 0.42;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.34);
+      contradictions.push("katalog tanpa sidik jari belakang");
+    } else if (!actualHasFp && expectedHasFp) {
+      hardContradictions += 1;
+      penalty += 0.34;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.40);
+      contradictions.push("katalog punya sidik jari belakang");
+    } else if (!actualHasFp && !expectedHasFp) {
+      earned += 0.22;
+      matchedCues.push("tanpa sidik jari belakang");
+    } else {
+      const actualFp = features.fingerprintPosition!;
+      if (actualFp === expectedFp) {
+        earned += 0.22;
+        matchedCues.push("sidik jari belakang cocok");
+      } else if (REAR_CENTER_FP.has(actualFp) && REAR_CENTER_FP.has(expectedFp)) {
+        earned += 0.21;
+        matchedCues.push("sidik jari tengah belakang");
+      } else {
+        earned += 0.10;
+        penalty += 0.09;
+        maxAllowedScore = Math.min(maxAllowedScore, 0.66);
+        contradictions.push(`posisi sidik jari katalog ${shapeLabel(expectedFp)}`);
+      }
+    }
+  } else {
+    maxAllowedScore = Math.min(maxAllowedScore, 0.72);
+  }
+
+  if (typeof features.sideFingerprint === "boolean") {
+    totalWeight += 0.10;
+    if (features.sideFingerprint === hw.sideFingerprint) {
+      earned += 0.10;
+      if (hw.sideFingerprint) matchedCues.push("sidik jari samping");
+    } else {
+      hardContradictions += 1;
+      penalty += 0.28;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.42);
+      contradictions.push(
+        hw.sideFingerprint ? "katalog memakai sidik jari tombol samping" : "katalog tidak memakai sidik jari samping",
+      );
+    }
+  }
+
+  // === EVIDENCE LEVEL 4: BODY SHAPE & MATERIAL (NEVER COLOR!) ===
+  if (features.frameEdge) {
+    totalWeight += 0.12;
+    if (features.frameEdge === hw.frameEdge) {
+      earned += 0.12;
+      matchedCues.push(hw.frameEdge === "flat" ? "tepi datar" : "tepi melengkung");
+    } else {
+      hardContradictions += 1;
+      penalty += 0.24;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.46);
+      contradictions.push(
+        hw.frameEdge === "flat" ? "tepi bodi katalog datar, bukan melengkung" : "tepi bodi katalog melengkung, bukan datar",
+      );
+    }
+  }
+
+  if (features.backFinish) {
+    totalWeight += 0.04;
+    if (features.backFinish === hw.backFinish) {
+      earned += 0.04;
+    } else {
+      penalty += 0.05;
+    }
+  }
+
+  // === EVIDENCE LEVEL 5: MODIFICATION GUARD (CASE / SKIN / AFTERMARKET BACK) ===
+  if (features.modifications) {
+    if (features.modifications.possibleAftermarketBack) {
+      maxAllowedScore = Math.min(maxAllowedScore, 0.52);
+    }
+    if (features.modifications.hasCase || features.modifications.hasSkinOrSticker) {
+      maxAllowedScore = Math.min(maxAllowedScore, 0.56);
+    }
   }
 
   if (features.cameraVisible === false) {
@@ -650,6 +1029,7 @@ export function rankVisualCandidates(
   }
 
   const ranked: RankedCandidate[] = candidateModels.map((model) => {
+    const hw = deriveHardwareProfile(model);
     const physics = evaluateModelPhysics(features, model, confusions, corrections);
     const aiGuess = aiGuessMap.get(model.id);
 
@@ -669,7 +1049,6 @@ export function rankVisualCandidates(
         contradictions.unshift(aiGuess.reason ?? "kamera & bodi tidak cocok di verifikasi visual");
         fusedScore = Math.min(effectiveCap, physics.score * 0.45);
       } else if (physics.hardContradictions > 0) {
-        // Hard physics veto: LLM guess cannot override a physical contradiction.
         const cappedAi = Math.min(aiGuess.confidence, effectiveCap);
         fusedScore = Math.min(effectiveCap, physics.score * 0.8 + cappedAi * 0.2);
       } else if (physics.contradictions.length > 0) {
@@ -683,7 +1062,6 @@ export function rankVisualCandidates(
         fusedScore = Math.min(Math.min(0.84, effectiveCap), aiGuess.confidence * 0.50 + physics.score * 0.50);
       }
     } else {
-      // Without Stage-2 visual verification endorsement, coarse tag match alone cannot claim > 68% certainty!
       const unverifiedCap = features.verifierRan ? Math.min(effectiveCap, 0.52) : Math.min(effectiveCap, 0.68);
       fusedScore = Math.min(unverifiedCap, physics.score * 0.82);
     }
@@ -707,6 +1085,7 @@ export function rankVisualCandidates(
       score: rounded,
       hardContradictions: hardCount,
       contradictions,
+      twinGroup: hw.twinGroup,
       reason,
     };
   });
@@ -719,9 +1098,17 @@ export function rankVisualCandidates(
     return a.contradictions.length - b.contradictions.length;
   });
 
-  // Ambiguity calibration: if 3+ models are nearly tied without a strong Stage-2 distinction, stay honestly <= 0.64.
   const top4 = ranked.slice(0, 4);
-  if (top4.length >= 3) {
+
+  // Twin-group & ambiguity honesty cap:
+  // If top 2 belong to the same physical twin group (e.g. A15/A15s, A18/A38, A58/A78, C51/C53) without exact code,
+  // cap score honestly at <= 0.64 because physical twins can only be 100% confirmed via model code!
+  if (top4.length >= 2 && top4[0].twinGroup && top4[0].twinGroup === top4[1].twinGroup && top4[0].score > 0.64) {
+    const scale = 0.64 / top4[0].score;
+    for (const item of top4) {
+      item.score = Number(Math.max(0.05, item.score * scale).toFixed(3));
+    }
+  } else if (top4.length >= 3) {
     const topAi = aiGuessMap.get(top4[0].id);
     const hasStrongDistinction = topAi?.verdict === "strong_match" && top4[0].score - top4[1].score >= 0.08;
     if (!hasStrongDistinction && top4[0].score - top4[2].score < 0.05 && top4[0].score > 0.64) {
@@ -733,4 +1120,78 @@ export function rankVisualCandidates(
   }
 
   return top4;
+}
+
+/**
+ * Evaluates whether the final result is truly confident or must honestly report "Belum pasti".
+ */
+export function determineScanCertainty(
+  codeMatch: "exact" | "partial" | "none",
+  candidates: { id: string; brand: string; modelName: string; score: number }[],
+  features: Features,
+  modelById: Map<string, ModelRow>,
+): ScanCertainty {
+  if (codeMatch === "exact" && candidates.length > 0) {
+    return { status: "exact_code", uncertainReason: null, twinModels: [] };
+  }
+  if (!candidates.length) {
+    return {
+      status: "uncertain",
+      uncertainReason: "Belum ada kandidat yang cocok di katalog. Ketik kode model atau pilih manual.",
+      twinModels: [],
+    };
+  }
+
+  const top = candidates[0];
+  const topModel = modelById.get(top.id);
+  const topTwinGroup = topModel ? deriveHardwareProfile(topModel).twinGroup : null;
+  const twinModels = topTwinGroup
+    ? candidates
+        .filter((c) => {
+          const m = modelById.get(c.id);
+          return m && deriveHardwareProfile(m).twinGroup === topTwinGroup && top.score - c.score <= 0.12;
+        })
+        .map((c) => `${c.brand} ${c.modelName}`)
+    : [];
+
+  if (hasAnyModification(features.modifications)) {
+    const reasons: string[] = [];
+    if (features.modifications?.hasCase) reasons.push("casing masih terpasang");
+    if (features.modifications?.hasSkinOrSticker) reasons.push("ada skin/stiker menutupi bodi");
+    if (features.modifications?.possibleAftermarketBack) reasons.push("kemungkinan tutup belakang pengganti/non-ori");
+    return {
+      status: "uncertain",
+      uncertainReason: `Belum pasti karena ${reasons.join(", ")}. Lepaskan casing atau cek kode model tercetak.`,
+      twinModels,
+    };
+  }
+
+  if (features.verifierRejectedAll) {
+    return {
+      status: "uncertain",
+      uncertainReason:
+        features.mismatchExplanation ??
+        "Belum pasti karena bentuk modul kamera atau bodi tidak cocok penuh dengan kandidat katalog.",
+      twinModels,
+    };
+  }
+
+  if (twinModels.length >= 2) {
+    return {
+      status: "uncertain",
+      uncertainReason: `Belum pasti: ${twinModels.join(" / ")} adalah tipe kembar fisik (bodi & kamera sama). Pastikan lewat kode model di punggung bawah atau menu Tentang Ponsel.`,
+      twinModels,
+    };
+  }
+
+  if (top.score < 0.72 || (candidates.length >= 2 && top.score - candidates[1].score < 0.08)) {
+    return {
+      status: "uncertain",
+      uncertainReason:
+        "Belum pasti karena beberapa tipe memiliki ciri punggung mirip. Tambahkan foto dekat kamera/port bawah atau cek kode model.",
+      twinModels,
+    };
+  }
+
+  return { status: "confident", uncertainReason: null, twinModels: [] };
 }

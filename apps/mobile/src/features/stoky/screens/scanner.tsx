@@ -87,6 +87,8 @@ export function ScanCameraScreen() {
   const [capturing, setCapturing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [photo, setPhoto] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
+  const [cameraCloseup, setCameraCloseup] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
+  const [framePortsPhoto, setFramePortsPhoto] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
   const [modelHintInput, setModelHintInput] = useState("");
 
@@ -118,10 +120,49 @@ export function ScanCameraScreen() {
         mimeType: result.assets[0].mimeType ?? "image/jpeg",
         base64: result.assets[0].base64,
       });
+      setCameraCloseup(null);
+      setFramePortsPhoto(null);
       setSelectedBrand(null);
       setModelHintInput("");
       setCameraOpen(false);
     }
+  }
+
+  async function takeExtraPhoto(role: "camera_closeup" | "frame_ports", source: "camera" | "gallery") {
+    if (capturing || uploading) return;
+    if (source === "camera") {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk mengambil foto tambahan.");
+        return;
+      }
+    }
+    const result =
+      source === "camera"
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.88, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.88, base64: true });
+    if (!result.canceled && result.assets[0]) {
+      const picked = {
+        uri: result.assets[0].uri,
+        mimeType: result.assets[0].mimeType ?? "image/jpeg",
+        base64: result.assets[0].base64,
+      };
+      if (role === "camera_closeup") setCameraCloseup(picked);
+      else setFramePortsPhoto(picked);
+    }
+  }
+
+  function promptExtraPhoto(role: "camera_closeup" | "frame_ports") {
+    const title = role === "camera_closeup" ? "Foto dekat modul kamera" : "Foto bingkai & port bawah";
+    const msg =
+      role === "camera_closeup"
+        ? "Arahkan dekat ke modul kamera agar ukuran lensa, flash, dan tulisan MP terlihat tajam."
+        : "Foto bagian bawah/samping HP untuk melihat lubang cas (USB-C / Micro-USB), jack 3.5mm, dan tombol power.";
+    Alert.alert(title, msg, [
+      { text: "Batal", style: "cancel" },
+      { text: "Dari galeri", onPress: () => void takeExtraPhoto(role, "gallery") },
+      { text: "Ambil foto", onPress: () => void takeExtraPhoto(role, "camera") },
+    ]);
   }
 
   async function openCamera() {
@@ -145,6 +186,8 @@ export function ScanCameraScreen() {
       const result = await cameraRef.current.takePictureAsync({ quality: 0.88, base64: true });
       if (result?.uri) {
         setPhoto({ uri: result.uri, mimeType: "image/jpeg", base64: result.base64 });
+        setCameraCloseup(null);
+        setFramePortsPhoto(null);
         setSelectedBrand(null);
         setModelHintInput("");
         setCameraOpen(false);
@@ -168,6 +211,8 @@ export function ScanCameraScreen() {
         mimeType: result.assets[0].mimeType ?? "image/jpeg",
         base64: result.assets[0].base64,
       });
+      setCameraCloseup(null);
+      setFramePortsPhoto(null);
       setSelectedBrand(null);
       setModelHintInput("");
       setCameraOpen(false);
@@ -182,9 +227,25 @@ export function ScanCameraScreen() {
     setUploading(true);
     try {
       const brandHint = brandChoice && brandChoice !== "Tidak tahu" ? brandChoice : null;
+      const extraImages: { role: "camera_closeup" | "frame_ports"; imageBase64: string; mimeType?: string }[] = [];
+      if (cameraCloseup?.base64) {
+        extraImages.push({
+          role: "camera_closeup",
+          imageBase64: cameraCloseup.base64,
+          mimeType: cameraCloseup.mimeType ?? "image/jpeg",
+        });
+      }
+      if (framePortsPhoto?.base64) {
+        extraImages.push({
+          role: "frame_ports",
+          imageBase64: framePortsPhoto.base64,
+          mimeType: framePortsPhoto.mimeType ?? "image/jpeg",
+        });
+      }
       const scanResult = await logixApi.scanPhoto(file, {
         brandHint,
         modelHint: modelHintInput.trim() || null,
+        ...(extraImages.length ? { extraImages } : {}),
       });
       setLastScanResult({ ...scanResult, localPhotoUri: file.uri });
       await queryClient.invalidateQueries({ queryKey: ["scan-history"] });
@@ -290,7 +351,7 @@ export function ScanCameraScreen() {
               </Text>
             </View>
             <Text style={[styles.cameraTip, { color: palette.darkCaption }]}>
-              Masukkan modul kamera, flash, sensor sidik jari, dan tulisan kode model ke bingkai.
+              Tips foto tajam: lepas casing, hindari pantulan, dan masukkan punggung penuh dari modul kamera sampai tulisan kecil di bawah.
             </Text>
           </TouchableOpacity>
         )}
@@ -328,6 +389,81 @@ export function ScanCameraScreen() {
                 onPress={() => setSelectedBrand("Tidak tahu")}
               />
             </View>
+            <View style={[styles.extraBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
+              <Text style={[styles.extraTitle, { color: palette.text }]}>
+                Foto tambahan (opsional, sangat membantu tipe mirip)
+              </Text>
+              <View style={styles.actionPair}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  disabled={uploading}
+                  onPress={() => promptExtraPhoto("camera_closeup")}
+                  style={[
+                    styles.extraSlot,
+                    {
+                      borderColor: cameraCloseup ? palette.yellow : palette.borderStrong,
+                      backgroundColor: palette.surface,
+                    },
+                  ]}
+                >
+                  {cameraCloseup ? (
+                    <Image source={{ uri: cameraCloseup.uri }} style={styles.extraThumb} resizeMode="cover" />
+                  ) : (
+                    <Camera size={18} color={palette.textSecondary} />
+                  )}
+                  <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
+                    {cameraCloseup ? "Dekat kamera ✓" : "+ Dekat kamera"}
+                  </Text>
+                  {cameraCloseup ? (
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel="Hapus foto dekat kamera"
+                      onPress={() => setCameraCloseup(null)}
+                      style={styles.extraClear}
+                    >
+                      <X size={14} color={palette.caption} />
+                    </TouchableOpacity>
+                  ) : null}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  disabled={uploading}
+                  onPress={() => promptExtraPhoto("frame_ports")}
+                  style={[
+                    styles.extraSlot,
+                    {
+                      borderColor: framePortsPhoto ? palette.yellow : palette.borderStrong,
+                      backgroundColor: palette.surface,
+                    },
+                  ]}
+                >
+                  {framePortsPhoto ? (
+                    <Image source={{ uri: framePortsPhoto.uri }} style={styles.extraThumb} resizeMode="cover" />
+                  ) : (
+                    <Camera size={18} color={palette.textSecondary} />
+                  )}
+                  <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
+                    {framePortsPhoto ? "Bingkai & port ✓" : "+ Bingkai & port"}
+                  </Text>
+                  {framePortsPhoto ? (
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel="Hapus foto bingkai dan port"
+                      onPress={() => setFramePortsPhoto(null)}
+                      style={styles.extraClear}
+                    >
+                      <X size={14} color={palette.caption} />
+                    </TouchableOpacity>
+                  ) : null}
+                </TouchableOpacity>
+              </View>
+            </View>
+
             <Field
               label="Seri atau kode di stiker belakang (opsional)"
               value={modelHintInput}
@@ -337,8 +473,8 @@ export function ScanCameraScreen() {
             <Button
               label={
                 selectedBrand && selectedBrand !== "Tidak tahu"
-                  ? `Deteksi HP ${selectedBrand} Sekarang`
-                  : "Deteksi Tipe HP Sekarang"
+                  ? `Deteksi HP ${selectedBrand} (${1 + (cameraCloseup ? 1 : 0) + (framePortsPhoto ? 1 : 0)} foto)`
+                  : `Deteksi Tipe HP (${1 + (cameraCloseup ? 1 : 0) + (framePortsPhoto ? 1 : 0)} foto)`
               }
               icon={ScanLine}
               fullWidth
@@ -611,7 +747,17 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }
 
   const photoUri = resolveMediaUrl(result?.imageUrl) ?? result?.localPhotoUri ?? null;
-  const lowConfidence = Boolean(topCandidate && topCandidate.score < 0.7);
+  const isUncertain = Boolean(
+    result?.certainty === "uncertain" ||
+      result?.manualRequired ||
+      (topCandidate && topCandidate.score < 0.72),
+  );
+  const hasModificationWarning = Boolean(
+    result?.modifications &&
+      (result.modifications.hasCase ||
+        result.modifications.hasSkinOrSticker ||
+        result.modifications.possibleAftermarketBack),
+  );
 
   return (
     <AppShell screen="scan-result" eyebrow="Hasil pindai" title={topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Pilih tipe HP"} description="Periksa hasil pengenalan lalu masukkan sparepart cocok ke kasir.">
@@ -643,16 +789,17 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                 <Text style={[styles.sub, { color: palette.caption }]}>
                   {result.detectedCode ? `Kode terbaca: ${result.detectedCode}` : topCandidate?.code ? `Kode katalog: ${topCandidate.code}` : "Tanpa kode terbaca"}
                   {topCandidate ? ` · Yakin ${Math.round(topCandidate.score * 100)}%` : ""}
+                  {result.photoCount && result.photoCount > 1 ? ` · ${result.photoCount} foto` : ""}
                 </Text>
               </View>
             </View>
             <View style={styles.wrapRow}>
               <Chip
                 label={result.matchMethod === "code" ? "KODE / STIKER" : result.matchMethod === "camera" ? "VISION AI" : "MANUAL"}
-                tone={result.manualRequired || lowConfidence ? "warning" : "success"}
+                tone={isUncertain ? "warning" : "success"}
                 small
               />
-              {lowConfidence ? <Chip label="Perlu konfirmasi" tone="warning" small /> : null}
+              {isUncertain ? <Chip label="Belum pasti" tone="warning" small /> : null}
               {result.brandHint ? <Chip label={`Merek: ${result.brandHint}`} selected small /> : null}
               {result.aiUsed ? (
                 <Chip
@@ -674,21 +821,41 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
               ) : null}
             </View>
 
+            {hasModificationWarning ? (
+              <Callout
+                title="Terdeteksi casing / skin / tutup belakang non-ori"
+                message={
+                  result.modifications?.note ||
+                  "Keyakinan AI diturunkan otomatis karena bodi tertutup casing, skin, atau tutup belakang pengganti. Lepaskan casing atau cek kode model tercetak."
+                }
+                tone="warning"
+              />
+            ) : null}
+
+            {result.twinModels && result.twinModels.length >= 2 ? (
+              <Callout
+                title="Tipe kembar fisik terdeteksi"
+                message={`${result.twinModels.join(" / ")} memiliki bentuk kamera & bodi hampir sama. Pastikan lewat kode model di punggung bawah atau menu Tentang Ponsel.`}
+                tone="warning"
+              />
+            ) : null}
+
             {result.reason ? (
               <Callout
-                title={confirmedLabel ?? (lowConfidence ? "Hasil belum 100% pasti" : "Analisis AI Vision")}
+                title={confirmedLabel ?? (isUncertain ? "Belum pasti (perlu konfirmasi)" : "Analisis AI Vision")}
                 message={
                   result.ocrText
                     ? `${result.reason}\nTeks terbaca di punggung: "${result.ocrText}"`
                     : result.reason
                 }
-                tone={result.manualRequired || lowConfidence ? "warning" : "success"}
+                tone={isUncertain ? "warning" : "success"}
               />
             ) : null}
 
             {result.features &&
             (result.features.cameraCount !== null ||
               result.features.cameraShape ||
+              result.features.portType ||
               result.features.frameEdge ||
               result.features.fingerprintPosition) ? (
               <View style={styles.wrapRow}>
@@ -701,11 +868,20 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                 {result.features.cameraLayout ? (
                   <Chip label={prettyFeature(result.features.cameraLayout)} small />
                 ) : null}
-                {result.features.frameEdge ? (
-                  <Chip label={result.features.frameEdge === "flat" ? "Bodi kotak rata" : "Bodi melengkung"} small />
+                {result.features.portType ? (
+                  <Chip label={`Port ${result.features.portType === "usb_c" ? "USB-C" : result.features.portType === "micro_usb" ? "Micro-USB" : "Lightning"}`} small />
+                ) : null}
+                {result.features.audioJack ? (
+                  <Chip label={`Jack: ${prettyFeature(result.features.audioJack)}`} small />
                 ) : null}
                 {result.features.fingerprintPosition ? (
                   <Chip label={`Sidik jari: ${prettyFeature(result.features.fingerprintPosition)}`} small />
+                ) : null}
+                {result.features.sideFingerprint === true ? (
+                  <Chip label="Sidik jari samping" small />
+                ) : null}
+                {result.features.frameEdge ? (
+                  <Chip label={result.features.frameEdge === "flat" ? "Tepi datar" : "Tepi melengkung"} small />
                 ) : null}
               </View>
             ) : null}
@@ -948,8 +1124,13 @@ export function LearningSummaryScreen() {
       ) : data ? (
         <>
           <View style={styles.metrics}>
-            <StatCard label="Total koreksi" value={String(data.correctionCount)} note="Tersimpan di D1" tone="success" />
-            <StatCard label="Ciri terkonfirmasi" value={String(data.confirmedAttributesCount)} note="Dari pertanyaan penentu" />
+            <StatCard
+              label="Akurasi terkonfirmasi"
+              value={data.accuracyRate !== null && data.accuracyRate !== undefined ? `${data.accuracyRate}%` : "-"}
+              note={`${data.confirmedCount ?? 0} dari ${data.totalScans ?? 0} pindai`}
+              tone="success"
+            />
+            <StatCard label="Total koreksi" value={String(data.correctionCount)} note={`${data.confirmedAttributesCount} ciri terkonfirmasi`} />
           </View>
 
           <Card>
@@ -991,6 +1172,11 @@ export function LearningSummaryScreen() {
                     <Text style={[styles.sub, { color: palette.caption }]}>
                       Tertukar {pair.wrong_count} kali · {formatDateTime(pair.updated_at)}
                     </Text>
+                    {pair.distinguishers && pair.distinguishers.length > 0 ? (
+                      <Text style={[styles.sub, { color: palette.textSecondary, marginTop: 3 }]}>
+                        Pembeda katalog: {pair.distinguishers.slice(0, 2).join(" · ")}
+                      </Text>
+                    ) : null}
                   </View>
                   <Chip label={`${pair.wrong_count}x`} tone="warning" small />
                 </View>
@@ -1106,6 +1292,27 @@ const styles = StyleSheet.create({
   brandStepBox: { gap: 10 },
   actionStack: { gap: 10 },
   actionPair: { flexDirection: "row", gap: 10 },
+  extraBox: {
+    borderWidth: 1,
+    borderRadius: radius.row,
+    padding: 12,
+    gap: 8,
+  },
+  extraTitle: { fontSize: 12, fontWeight: "700" },
+  extraSlot: {
+    flex: 1,
+    minHeight: 46,
+    borderWidth: 1,
+    borderRadius: radius.tile,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  extraThumb: { width: 28, height: 28, borderRadius: 6 },
+  extraSlotLabel: { flex: 1, fontSize: 12, fontWeight: "700" },
+  extraClear: { width: 26, height: 26, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   manualResult: { minHeight: 52, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 9, borderBottomWidth: StyleSheet.hairlineWidth },
   manualName: { fontSize: 13, fontWeight: "700" },

@@ -1,11 +1,12 @@
 /**
  * Skill 3: Active Repair-Shop Learning Memory Skill.
  * Formats past technician corrections and frequent confusion pairs from Cloudflare D1
- * into concise warnings injected directly into the Vision AI prompts so the AI stops
- * repeating the same mistakes in this repair shop.
+ * WITH concrete per-pair hardware differences (ports, audio jack, fingerprint, camera style,
+ * frame edge) directly into the Vision AI prompts so the AI learns exactly how to tell
+ * previously confused pairs apart.
  */
 
-import type { ConfusionRow, ModelRow } from "../scan-scoring";
+import { compareModelsDistinguishers, type ConfusionRow, type ModelRow } from "../scan-scoring";
 
 export function buildShopMemoryBriefing(
   confusions: ConfusionRow[],
@@ -35,10 +36,11 @@ export function buildShopMemoryBriefing(
       const wrong = modelById.get(row.wrong_model_id);
       const correct = modelById.get(row.correct_model_id);
       if (!wrong || !correct) return null;
-      return `- HATI-HATI (${row.wrong_count}x koreksi toko): Jangan tertukar ${wrong.brand} ${wrong.model_name} dengan ${correct.brand} ${correct.model_name}. Periksa detail modul kamera, bodi, dan sidik jari dengan teliti.`;
+      const diffs = compareModelsDistinguishers(wrong, correct).slice(0, 3).join("; ");
+      return `- HATI-HATI (${row.wrong_count}x koreksi toko): Jangan tertukar ${wrong.brand} ${wrong.model_name} dengan ${correct.brand} ${correct.model_name}. Pembeda utama: ${diffs}.`;
     })
     .filter((line): line is string => Boolean(line));
 
   if (!lines.length) return "";
-  return ["MEMORI KOREKSI TOKO INI:", ...lines].join("\n");
+  return ["MEMORI KOREKSI & PEMBEDA PASANGAN TERTUKAR TOKO INI:", ...lines].join("\n");
 }

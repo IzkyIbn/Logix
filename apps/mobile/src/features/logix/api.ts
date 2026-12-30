@@ -231,7 +231,15 @@ export const logixApi = {
   // Scans & Learning
   scanPhoto(
     file: { uri: string; mimeType?: string | null; base64?: string | null },
-    options?: { brandHint?: string | null; modelHint?: string | null },
+    options?: {
+      brandHint?: string | null;
+      modelHint?: string | null;
+      extraImages?: {
+        role: "camera_closeup" | "frame_ports";
+        imageBase64: string;
+        mimeType?: string;
+      }[];
+    },
   ) {
     if (file.base64) {
       return apiFetch<{ data: ScanResultDto }>("/api/scans", {
@@ -241,6 +249,7 @@ export const logixApi = {
           mimeType: file.mimeType ?? "image/jpeg",
           ...(options?.brandHint ? { brandHint: options.brandHint } : {}),
           ...(options?.modelHint ? { modelHint: options.modelHint } : {}),
+          ...(options?.extraImages?.length ? { extraImages: options.extraImages } : {}),
         },
       }).then((r) => r.data);
     }

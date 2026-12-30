@@ -1,27 +1,41 @@
 /**
- * Skill 4: Dual-Brain Vision Consensus & Verification Skill.
- * Runs Google Gemma 4 26B-A4B (primary deep visual reasoning model) and Meta Llama 4 Scout 17B
- * in parallel on Cloudflare Workers AI, merges their independent visual observations & OCR,
- * flags disagreements honestly, and performs Stage-2 pixel-vs-catalog verification.
+ * Skill 4: Dual-Brain Multi-Photo Vision Consensus & Verification Skill.
+ * Supports 1 to 3 photos in the same multimodal request:
+ *   - Photo 1: Full rear body (primary)
+ *   - Photo 2 (optional): Camera module close-up (lens sizes, MP text, bump profile)
+ *   - Photo 3 (optional): Frame & bottom/side ports (USB-C vs Micro-USB, 3.5mm jack, side fingerprint, buttons)
+ * Runs Google Gemma 4 26B-A4B and Meta Llama 4 Scout 17B in parallel, merges observations
+ * strictly following the user's evidence hierarchy (Code/Text > Camera > Frame/Ports > Body Shape/Finish > Modification Check; NEVER color!),
+ * and runs Stage-2 deep catalog verification on Gemma 4 26B.
  */
 
 import type { AppEnv } from "../../types";
 import {
   hasBackFingerprint,
+  normalizeAudioJack,
+  normalizeBackFinish,
   normalizeCameraStyle,
   normalizeCode,
   normalizeFingerprint,
   normalizeFlash,
   normalizeFrameEdge,
   normalizeLayout,
+  normalizeLensSizePattern,
+  normalizePortType,
   normalizePosition,
   normalizeShape,
   type AiCandidateGuess,
   type Features,
   type FreeModelGuess,
+  type ModificationSignals,
   type VerifierVerdict,
 } from "../scan-scoring";
 import { extractCameraTextClues, extractCodesFromText } from "./ocr-camera-text-skill";
+
+export type VisionImageInput = {
+  role: "full_back" | "camera_closeup" | "frame_ports";
+  dataUri: string;
+};
 
 export type VisionModelConfig = {
   id: keyof AiModels;
@@ -43,12 +57,12 @@ export const PRIMARY_ENSEMBLE_MODELS: VisionModelConfig[] = [
     id: "@cf/meta/llama-4-scout-17b-16e-instruct",
     tag: "llama-4-scout",
     jsonMode: true,
-    maxTokens: 650,
+    maxTokens: 700,
   },
 ];
 
 export const FALLBACK_VISION_MODELS: VisionModelConfig[] = [
-  { id: "@cf/google/gemma-3-12b-it", tag: "gemma-3-12b", jsonMode: false, maxTokens: 650 },
+  { id: "@cf/google/gemma-3-12b-it", tag: "gemma-3-12b", jsonMode: false, maxTokens: 700 },
   { id: "@cf/meta/llama-3.2-11b-vision-instruct", tag: "llama-3.2-vision", jsonMode: false, maxTokens: 600 },
 ];
 
@@ -80,7 +94,6 @@ export function extractAiTextResponse(raw: unknown): string {
 
 export function parseJsonObject(value: unknown): Record<string, unknown> {
   const raw = typeof value === "string" ? value : JSON.stringify(value ?? "");
-  // Strip optional markdown code fences around JSON output.
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : raw;
   try {
@@ -120,15 +133,40 @@ export function normalizeBrandHintValue(value: unknown): string | null {
   return cleaned.slice(0, 60);
 }
 
+function parseModifications(parsed: Record<string, unknown>): ModificationSignals | null {
+  const raw = (parsed.modifications ?? parsed.modificationSignals) as Record<string, unknown> | undefined;
+  const hasCase = Boolean(raw?.hasCase ?? raw?.has_case ?? parsed.hasCase ?? parsed.has_case);
+  const hasSkinOrSticker = Boolean(
+    raw?.hasSkinOrSticker ?? raw?.has_skin_or_sticker ?? parsed.hasSkinOrSticker ?? parsed.has_skin_or_sticker,
+  );
+  const possibleAftermarketBack = Boolean(
+    raw?.possibleAftermarketBack ??
+      raw?.possible_aftermarket_back ??
+      parsed.possibleAftermarketBack ??
+      parsed.possible_aftermarket_back,
+  );
+  const noteRaw = String(raw?.note ?? parsed.modificationNote ?? "").trim();
+  if (!hasCase && !hasSkinOrSticker && !possibleAftermarketBack && !noteRaw) return null;
+  return {
+    hasCase,
+    hasSkinOrSticker,
+    possibleAftermarketBack,
+    note: noteRaw ? noteRaw.slice(0, 140) : null,
+  };
+}
+
 export function parseStage1Output(value: unknown): Features {
   const parsed = parseJsonObject(value);
   const count = Number(parsed.cameraCount ?? parsed.camera_count);
   const ratio = Number(parsed.cameraModuleWidthRatio ?? parsed.camera_module_width_ratio ?? parsed.moduleWidthRatio);
   const cameraVisibleRaw = parsed.cameraVisible ?? parsed.camera_visible;
   const cameraVisible = typeof cameraVisibleRaw === "boolean" ? cameraVisibleRaw : null;
+  const sideFpRaw = parsed.sideFingerprint ?? parsed.side_fingerprint;
+  const sideFingerprint = typeof sideFpRaw === "boolean" ? sideFpRaw : null;
   const detectedBrandRaw = normalizeBrandHintValue(parsed.detectedBrand ?? parsed.detected_brand ?? parsed.brand);
   const detectedModelNameRaw = String(parsed.detectedModelName ?? parsed.detected_model_name ?? parsed.modelName ?? "").trim();
   const ocrTextRaw = String(parsed.ocrText ?? parsed.ocr_text ?? parsed.stickerText ?? "").trim();
+  const cameraTextRaw = String(parsed.cameraText ?? parsed.camera_text ?? "").trim();
   const reasoningRaw = String(parsed.visualReasoning ?? parsed.visual_reasoning ?? parsed.reasoning ?? "").trim();
   const backDesignRaw = String(parsed.backDesign ?? parsed.back_design ?? "").trim();
 
@@ -171,7 +209,8 @@ export function parseStage1Output(value: unknown): Features {
     });
   }
 
-  const textClues = extractCameraTextClues(`${ocrTextRaw} ${detectedModelNameRaw}`);
+  const allText = `${ocrTextRaw} ${cameraTextRaw} ${detectedModelNameRaw}`;
+  const textClues = extractCameraTextClues(allText);
   const directCode = normalizeCode(parsed.detectedCode ?? parsed.detected_code ?? parsed.modelCode);
   const parsedCount = Number.isFinite(count) && count >= 0 && count <= 10 ? Math.round(count) : null;
 
@@ -181,12 +220,19 @@ export function parseStage1Output(value: unknown): Features {
     cameraLayout: normalizeLayout(parsed.cameraLayout ?? parsed.camera_layout),
     cameraShape: normalizeShape(parsed.cameraShape ?? parsed.camera_shape),
     cameraStyle: normalizeCameraStyle(parsed.cameraStyle ?? parsed.camera_style),
+    lensSizePattern: normalizeLensSizePattern(parsed.lensSizePattern ?? parsed.lens_size_pattern),
     cameraPosition: normalizePosition(parsed.cameraPosition ?? parsed.camera_position),
     cameraModuleWidthRatio: Number.isFinite(ratio) && ratio > 0 && ratio <= 1 ? Number(ratio.toFixed(2)) : null,
     flashPosition: normalizeFlash(parsed.flashPosition ?? parsed.flash_position),
+    cameraText: cameraTextRaw ? cameraTextRaw.slice(0, 120) : null,
     fingerprintPosition: normalizeFingerprint(parsed.fingerprintPosition ?? parsed.fingerprint_position),
+    sideFingerprint,
+    portType: normalizePortType(parsed.portType ?? parsed.port_type),
+    audioJack: normalizeAudioJack(parsed.audioJack ?? parsed.audio_jack),
     frameEdge: normalizeFrameEdge(parsed.frameEdge ?? parsed.frame_edge),
+    backFinish: normalizeBackFinish(parsed.backFinish ?? parsed.back_finish),
     backDesign: backDesignRaw ? backDesignRaw.slice(0, 140) : null,
+    modifications: parseModifications(parsed),
     detectedBrand: detectedBrandRaw,
     detectedCode: directCode ?? textClues.codes[0] ?? null,
     detectedModelName: detectedModelNameRaw ? detectedModelNameRaw.slice(0, 80) : null,
@@ -197,37 +243,44 @@ export function parseStage1Output(value: unknown): Features {
   };
 }
 
-/**
- * Merges independent observations from two distinct vision architectures (e.g., Gemma 4 26B + Llama 4 Scout).
- * Boosts consensus guesses, combines OCR text, and preserves primary Gemma 4 observations while
- * tracking any disagreements honestly.
- */
+function mergeModifications(
+  a: ModificationSignals | null | undefined,
+  b: ModificationSignals | null | undefined,
+): ModificationSignals | null {
+  if (!a && !b) return null;
+  const hasCase = Boolean(a?.hasCase || b?.hasCase);
+  const hasSkinOrSticker = Boolean(a?.hasSkinOrSticker || b?.hasSkinOrSticker);
+  const possibleAftermarketBack = Boolean(a?.possibleAftermarketBack || b?.possibleAftermarketBack);
+  const note = a?.note ?? b?.note ?? null;
+  if (!hasCase && !hasSkinOrSticker && !possibleAftermarketBack && !note) return null;
+  return { hasCase, hasSkinOrSticker, possibleAftermarketBack, note };
+}
+
 export function mergeEnsembleObservations(
   primary: Features,
   secondary: Features,
 ): { merged: Features; disagreements: string[] } {
   const disagreements: string[] = [];
 
-  // Combine OCR strings & codes from both brains so a sticker read by either model is never missed!
   const combinedOcr = [primary.ocrText, secondary.ocrText]
     .filter((s): s is string => Boolean(s && s.trim()))
     .filter((s, idx, arr) => arr.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === idx)
     .join(" | ")
     .slice(0, 240) || null;
-  const combinedCodes = extractCodesFromText(`${primary.detectedCode ?? ""} ${secondary.detectedCode ?? ""} ${combinedOcr ?? ""}`);
+  const combinedCameraText = primary.cameraText ?? secondary.cameraText ?? null;
+  const combinedCodes = extractCodesFromText(
+    `${primary.detectedCode ?? ""} ${secondary.detectedCode ?? ""} ${combinedOcr ?? ""}`,
+  );
 
-  // Fingerprint consensus: check if both models observed the back fingerprint area and disagree.
   const fpA = hasBackFingerprint(primary.fingerprintPosition);
   const fpB = hasBackFingerprint(secondary.fingerprintPosition);
   let fingerprintPosition = primary.fingerprintPosition ?? secondary.fingerprintPosition;
   if (fpA !== null && fpB !== null && fpA !== fpB) {
     disagreements.push("sidik jari belakang belum sepakat antar-AI");
-    // Prefer primary (Gemma 4 26B) observation, but keep disagreement noted for honest scoring.
     fingerprintPosition = primary.fingerprintPosition;
   }
 
-  // Camera count consensus (also cross-checked with OCR camera text like "TRIPLE CAMERA").
-  const textClues = extractCameraTextClues(combinedOcr);
+  const textClues = extractCameraTextClues(`${combinedOcr ?? ""} ${combinedCameraText ?? ""}`);
   let cameraCount = primary.cameraCount ?? secondary.cameraCount;
   if (primary.cameraCount !== null && secondary.cameraCount !== null && primary.cameraCount !== secondary.cameraCount) {
     disagreements.push(`jumlah lensa (${primary.cameraCount} vs ${secondary.cameraCount})`);
@@ -236,20 +289,23 @@ export function mergeEnsembleObservations(
     cameraCount = textClues.impliedLensCount;
   }
 
-  // Frame edge consensus.
+  let portType = primary.portType ?? secondary.portType ?? null;
+  if (primary.portType && secondary.portType && primary.portType !== secondary.portType) {
+    disagreements.push(`jenis port (${primary.portType} vs ${secondary.portType})`);
+    portType = primary.portType;
+  }
+
   let frameEdge = primary.frameEdge ?? secondary.frameEdge ?? null;
   if (primary.frameEdge && secondary.frameEdge && primary.frameEdge !== secondary.frameEdge) {
-    disagreements.push("bentuk pinggir bodi belum sepakat");
+    disagreements.push("tepi bodi belum sepakat");
     frameEdge = primary.frameEdge;
   }
 
-  // Camera style consensus.
   const cameraStyle = primary.cameraStyle ?? secondary.cameraStyle ?? null;
   if (primary.cameraStyle && secondary.cameraStyle && primary.cameraStyle !== secondary.cameraStyle) {
     disagreements.push("gaya modul kamera perlu verifikasi");
   }
 
-  // Combine free-recall guesses; boost models independently recognized by BOTH Gemma 4 and Llama 4!
   const guessMap = new Map<string, FreeModelGuess & { votes: number }>();
   const addGuesses = (list: FreeModelGuess[] | undefined, weight: number) => {
     for (const g of list ?? []) {
@@ -287,12 +343,19 @@ export function mergeEnsembleObservations(
     cameraLayout: primary.cameraLayout ?? secondary.cameraLayout,
     cameraShape: primary.cameraShape ?? secondary.cameraShape,
     cameraStyle,
+    lensSizePattern: primary.lensSizePattern ?? secondary.lensSizePattern ?? null,
     cameraPosition: primary.cameraPosition ?? secondary.cameraPosition,
     cameraModuleWidthRatio: primary.cameraModuleWidthRatio ?? secondary.cameraModuleWidthRatio,
     flashPosition: primary.flashPosition ?? secondary.flashPosition,
+    cameraText: combinedCameraText,
     fingerprintPosition,
+    sideFingerprint: primary.sideFingerprint ?? secondary.sideFingerprint ?? null,
+    portType,
+    audioJack: primary.audioJack ?? secondary.audioJack ?? null,
     frameEdge,
+    backFinish: primary.backFinish ?? secondary.backFinish ?? null,
     backDesign: primary.backDesign ?? secondary.backDesign ?? null,
+    modifications: mergeModifications(primary.modifications, secondary.modifications),
     detectedBrand: primary.detectedBrand ?? secondary.detectedBrand,
     detectedCode: primary.detectedCode ?? secondary.detectedCode ?? combinedCodes[0] ?? null,
     detectedModelName: primary.detectedModelName ?? secondary.detectedModelName,
@@ -305,26 +368,34 @@ export function mergeEnsembleObservations(
   return { merged, disagreements };
 }
 
+function imageRoleLabel(role: VisionImageInput["role"]): string {
+  if (role === "camera_closeup") return "Foto tambahan: CLOSE-UP MODUL KAMERA (periksa ukuran lensa, tulisan MP, bentuk pulau):";
+  if (role === "frame_ports") return "Foto tambahan: BINGKAI & PORT BAWAH/SAMPING (periksa USB-C vs Micro-USB, jack 3.5mm, sidik jari samping, tombol, speaker):";
+  return "Foto utama: PUNGGUNG PENUH HP:";
+}
+
 async function runSingleVisionModel(
   ai: AppEnv["Bindings"]["AI"],
   entry: VisionModelConfig,
-  dataUri: string,
+  images: VisionImageInput[],
   systemPrompt: string,
   userPrompt: string,
   timeoutMs: number,
 ): Promise<{ text: string; modelTag: string }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const contentParts: Record<string, unknown>[] = [{ type: "text", text: userPrompt }];
+    for (const img of images) {
+      if (images.length > 1) {
+        contentParts.push({ type: "text", text: imageRoleLabel(img.role) });
+      }
+      contentParts.push({ type: "image_url", image_url: { url: img.dataUri } });
+    }
+
     const payload: Record<string, unknown> = {
       messages: [
         { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: userPrompt },
-            { type: "image_url", image_url: { url: dataUri } },
-          ],
-        },
+        { role: "user", content: contentParts },
       ],
       max_tokens: entry.maxTokens,
       temperature: 0.1,
@@ -353,14 +424,13 @@ async function runSingleVisionModel(
 
 export async function runDualBrainStage1(
   ai: AppEnv["Bindings"]["AI"],
-  dataUri: string,
+  images: VisionImageInput[],
   systemPrompt: string,
   userPrompt: string,
-  timeoutMs = 22_000,
+  timeoutMs = 24_000,
 ): Promise<{ features: Features; modelTag: string; disagreements: string[]; modelsUsed: string[] }> {
-  // Run Gemma 4 26B and Llama 4 Scout in parallel for independent dual-architecture visual consensus!
   const results = await Promise.allSettled(
-    PRIMARY_ENSEMBLE_MODELS.map((model) => runSingleVisionModel(ai, model, dataUri, systemPrompt, userPrompt, timeoutMs)),
+    PRIMARY_ENSEMBLE_MODELS.map((model) => runSingleVisionModel(ai, model, images, systemPrompt, userPrompt, timeoutMs)),
   );
 
   const succeeded: { features: Features; tag: string }[] = [];
@@ -394,11 +464,10 @@ export async function runDualBrainStage1(
     };
   }
 
-  // Fallback chain if both primary models failed (e.g. offline test / edge error).
   let lastError: unknown = null;
   for (const fallback of FALLBACK_VISION_MODELS) {
     try {
-      const res = await runSingleVisionModel(ai, fallback, dataUri, systemPrompt, userPrompt, timeoutMs);
+      const res = await runSingleVisionModel(ai, fallback, images, systemPrompt, userPrompt, timeoutMs);
       return {
         features: parseStage1Output(res.text),
         modelTag: res.modelTag,
@@ -415,17 +484,16 @@ export async function runDualBrainStage1(
 
 export async function runStage2Verifier(
   ai: AppEnv["Bindings"]["AI"],
-  dataUri: string,
+  images: VisionImageInput[],
   systemPrompt: string,
   userPrompt: string,
-  timeoutMs = 18_000,
+  timeoutMs = 20_000,
 ): Promise<{ text: string; modelTag: string }> {
-  // Prefer Gemma 4 26B for deep visual verification, falling back seamlessly to Llama 4 Scout / Gemma 3.
   const order = [...PRIMARY_ENSEMBLE_MODELS, ...FALLBACK_VISION_MODELS];
   let lastError: unknown = null;
   for (const entry of order) {
     try {
-      return await runSingleVisionModel(ai, entry, dataUri, systemPrompt, userPrompt, timeoutMs);
+      return await runSingleVisionModel(ai, entry, images, systemPrompt, userPrompt, timeoutMs);
     } catch (err) {
       lastError = err;
       console.warn(`[Logix AI Verifier] ${entry.tag} failed:`, err instanceof Error ? err.message : String(err));

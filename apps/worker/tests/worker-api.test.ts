@@ -414,9 +414,11 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(scanRes.status, 201);
   const scanLogId = (scanRes.body as { data: { scanLogId: string } }).data.scanLogId;
 
-  // JSON base64 scan upload with brandHint & modelHint (mobile-friendly path!)
+  // JSON base64 multi-photo scan upload with brandHint, modelHint & extraImages (camera close-up + frame/port!)
   const jsonScan = await api<{
     brandHint: string | null;
+    photoCount: number;
+    certainty: string;
     candidates: { brand: string; modelName: string }[];
   }>("/api/scans", {
     method: "POST",
@@ -426,11 +428,19 @@ test("Full Logix Worker API end-to-end flows", async () => {
       mimeType: "image/png",
       brandHint: "OPPO",
       modelHint: "A57",
+      extraImages: [
+        { role: "camera_closeup", imageBase64: Buffer.from(TINY_PNG).toString("base64"), mimeType: "image/png" },
+        { role: "frame_ports", imageBase64: Buffer.from(TINY_PNG).toString("base64"), mimeType: "image/png" },
+      ],
     },
   });
   assert.equal(jsonScan.status, 201, `Expected JSON base64 scan to succeed, got ${JSON.stringify(jsonScan.body)}`);
-  const jsonScanData = (jsonScan.body as { data: { brandHint: string | null; candidates: { brand: string; modelName: string }[] } }).data;
+  const jsonScanData = (jsonScan.body as {
+    data: { brandHint: string | null; photoCount: number; certainty: string; candidates: { brand: string; modelName: string }[] };
+  }).data;
   assert.equal(jsonScanData.brandHint, "OPPO");
+  assert.equal(jsonScanData.photoCount, 3);
+  assert.ok(["exact_code", "confident", "uncertain"].includes(jsonScanData.certainty));
   assert.ok(jsonScanData.candidates.length >= 1);
   assert.equal(jsonScanData.candidates[0].brand, "OPPO");
   assert.ok(jsonScanData.candidates[0].modelName.includes("A57"));

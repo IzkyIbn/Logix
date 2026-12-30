@@ -246,6 +246,16 @@ export type ScanResultDto = {
   aiModel?: string;
   aiUsed?: boolean;
   activeSkills?: string[];
+  photoCount?: number;
+  certainty?: "exact_code" | "confident" | "uncertain";
+  uncertainReason?: string | null;
+  twinModels?: string[];
+  modifications?: {
+    hasCase: boolean;
+    hasSkinOrSticker: boolean;
+    possibleAftermarketBack: boolean;
+    note?: string | null;
+  } | null;
   detectedCode: string | null;
   ocrText?: string | null;
   visualReasoning?: string | null;
@@ -257,11 +267,17 @@ export type ScanResultDto = {
     cameraLayout: string | null;
     cameraShape: string | null;
     cameraStyle?: string | null;
+    lensSizePattern?: string | null;
     cameraPosition: string | null;
     cameraModuleWidthRatio: number | null;
     flashPosition: string | null;
+    cameraText?: string | null;
     fingerprintPosition: string | null;
+    sideFingerprint?: boolean | null;
+    portType?: string | null;
+    audioJack?: string | null;
     frameEdge?: string | null;
+    backFinish?: string | null;
     backDesign?: string | null;
     detectedBrand?: string | null;
     detectedCode: string | null;
@@ -305,6 +321,9 @@ export type ScanHistoryItemDto = {
 };
 
 export type LearningSummaryDto = {
+  totalScans?: number;
+  confirmedCount?: number;
+  accuracyRate?: number | null;
   correctionCount: number;
   confirmedAttributesCount: number;
   recentCorrections: {
@@ -327,6 +346,7 @@ export type LearningSummaryDto = {
     correct_model_id: string;
     correct_brand: string;
     correct_model: string;
+    distinguishers?: string[];
   }[];
   correctionsByModel: {
     id: string;
