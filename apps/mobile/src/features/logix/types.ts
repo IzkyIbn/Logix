@@ -251,13 +251,17 @@ export type ScanResultDto = {
   codeMatch: "exact" | "partial" | "none";
   unregisteredCode: boolean;
   features: {
+    cameraVisible?: boolean | null;
     cameraCount: number | null;
     cameraLayout: string | null;
     cameraShape: string | null;
+    cameraStyle?: string | null;
     cameraPosition: string | null;
     cameraModuleWidthRatio: number | null;
     flashPosition: string | null;
     fingerprintPosition: string | null;
+    frameEdge?: string | null;
+    backDesign?: string | null;
     detectedBrand?: string | null;
     detectedCode: string | null;
     detectedModelName?: string | null;
@@ -413,6 +417,7 @@ export type ShopSettingsDto = {
 export type TechnicianDto = {
   id: string;
   name: string;
+  username: string;
   email: string;
   role: "owner" | "technician";
   phone: string | null;

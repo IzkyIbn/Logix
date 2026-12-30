@@ -654,7 +654,19 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
               />
               {lowConfidence ? <Chip label="Perlu konfirmasi" tone="warning" small /> : null}
               {result.brandHint ? <Chip label={`Merek: ${result.brandHint}`} selected small /> : null}
-              {result.aiUsed ? <Chip label={result.aiModel === "llama-4-scout" ? "AI Llama 4 Vision" : "Workers AI"} tone="purple" small /> : null}
+              {result.aiUsed ? (
+                <Chip
+                  label={
+                    result.aiModel?.includes("+verified")
+                      ? "AI Llama 4 (Terverifikasi)"
+                      : result.aiModel === "llama-4-scout"
+                        ? "AI Llama 4 Vision"
+                        : "Workers AI"
+                  }
+                  tone="purple"
+                  small
+                />
+              ) : null}
             </View>
 
             {result.reason ? (
@@ -670,7 +682,10 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             ) : null}
 
             {result.features &&
-            (result.features.cameraCount !== null || result.features.cameraShape || result.features.fingerprintPosition) ? (
+            (result.features.cameraCount !== null ||
+              result.features.cameraShape ||
+              result.features.frameEdge ||
+              result.features.fingerprintPosition) ? (
               <View style={styles.wrapRow}>
                 {result.features.cameraCount !== null ? (
                   <Chip label={`${result.features.cameraCount} lensa`} small />
@@ -680,6 +695,9 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                 ) : null}
                 {result.features.cameraLayout ? (
                   <Chip label={prettyFeature(result.features.cameraLayout)} small />
+                ) : null}
+                {result.features.frameEdge ? (
+                  <Chip label={result.features.frameEdge === "flat" ? "Bodi kotak rata" : "Bodi melengkung"} small />
                 ) : null}
                 {result.features.fingerprintPosition ? (
                   <Chip label={`Sidik jari: ${prettyFeature(result.features.fingerprintPosition)}`} small />

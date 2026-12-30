@@ -5,43 +5,87 @@ import { fail, now, id, parseJson, signedFileUrl } from "./http";
 import { hashPassword, signToken, verifyPassword, verifyToken } from "./crypto";
 import type { AppEnv, SessionUser } from "../types";
 
-const safeUser = "u.id, u.name, u.email, u.role, u.phone, u.avatar_key, u.is_active";
+const safeUser = "u.id, u.name, u.username, u.email, u.role, u.phone, u.avatar_key, u.is_active";
+
+const usernameValueSchema = z
+  .string()
+  .trim()
+  .min(3, "Username minimal 3 karakter.")
+  .max(32, "Username maksimal 32 karakter.")
+  .regex(/^[a-zA-Z0-9._-]+$/, "Username hanya boleh huruf, angka, titik, garis bawah, atau strip.");
+
 const registerSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
-    email: z.string().trim().email().max(254),
-    password: z.string().min(8).max(128),
+    username: usernameValueSchema.optional(),
+    email: z.string().trim().email().max(254).optional(),
+    password: z.string().min(8, "Kata sandi minimal 8 karakter.").max(128),
     phone: z.string().trim().max(40).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => Boolean(v.username || v.email), "Username wajib diisi.");
+
 const loginSchema = z
   .object({
-    email: z.string().trim().email().max(254),
+    username: z.string().trim().min(1).max(254).optional(),
+    email: z.string().trim().min(1).max(254).optional(),
     password: z.string().min(1).max(128),
   })
-  .strict();
+  .strict()
+  .refine((v) => Boolean(v.username || v.email), "Username wajib diisi.");
+
 const profileSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
+    username: usernameValueSchema.optional(),
     email: z.string().trim().email().max(254).optional(),
     phone: z.string().trim().max(40).nullable().optional(),
   })
   .strict();
+
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1).max(128),
     newPassword: z.string().min(8).max(128),
   })
   .strict();
+
+const deleteAccountSchema = z
+  .object({
+    password: z.string().min(1, "Masukkan kata sandi untuk menghapus akun.").max(128),
+  })
+  .strict();
+
 const technicianSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
-    email: z.string().trim().email().max(254),
+    username: usernameValueSchema.optional(),
+    email: z.string().trim().email().max(254).optional(),
     password: z.string().min(8).max(128),
     phone: z.string().trim().max(40).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => Boolean(v.username || v.email), "Username teknisi wajib diisi.");
+
 const activeSchema = z.object({ isActive: z.boolean() }).strict();
+
+function resolveUsernameInput(input: { username?: string; email?: string }): { username: string; email: string } {
+  if (input.username) {
+    const clean = input.username.trim().toLowerCase();
+    const email = input.email ? input.email.trim().toLowerCase() : `${clean}@logix.local`;
+    return { username: clean, email };
+  }
+  const email = (input.email ?? "").trim().toLowerCase();
+  const rawPrefix = (email.split("@")[0] ?? email).replace(/[^a-z0-9._-]/g, "");
+  const username = (rawPrefix.length >= 3 ? rawPrefix : `user_${rawPrefix || "akun"}`).slice(0, 32);
+  return { username, email };
+}
+
+function displayUsername(user: Pick<SessionUser, "username" | "email">) {
+  if (user.username && user.username.trim()) return user.username.trim().toLowerCase();
+  const prefix = user.email.split("@")[0] ?? user.email;
+  return prefix.trim().toLowerCase();
+}
 
 export function cookieToken(header?: string) {
   const value = header
@@ -84,6 +128,7 @@ export async function formatUser(user: SessionUser, secret?: string) {
   return {
     id: user.id,
     name: user.name,
+    username: displayUsername(user),
     email: user.email,
     role: user.role,
     phone: user.phone,
@@ -156,22 +201,33 @@ async function createSession(c: Context<AppEnv>, user: SessionUser) {
 export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
   app.get("/api/auth/status", async (c) => {
     const row = await c.env.DB.prepare("SELECT EXISTS(SELECT 1 FROM users) AS has_owner").first<{ has_owner: number }>();
-    return c.json({ data: { hasOwner: Boolean(row?.has_owner) } });
+    return c.json({ data: { hasOwner: Boolean(row?.has_owner), registrationOpen: true } });
   });
 
   app.post("/api/auth/register", async (c) => {
     const input = await parseJson(c, registerSchema);
     authSecret(c.env);
+    const { username, email } = resolveUsernameInput(input);
+    const existing = await c.env.DB.prepare(
+      "SELECT id FROM users WHERE username=?1 COLLATE NOCASE OR email=?2 COLLATE NOCASE LIMIT 1",
+    )
+      .bind(username, email)
+      .first<{ id: string }>();
+    if (existing) {
+      fail(409, "USERNAME_IN_USE", "Username tersebut sudah dipakai. Pilih username lain.");
+    }
+
     const userId = id();
     const timestamp = now();
     const passwordHash = await hashPassword(input.password);
-    const result = await c.env.DB.prepare(
-      "INSERT INTO users (id,name,email,password_hash,role,phone,is_active,created_at,updated_at) SELECT ?1,?2,?3,?4,'owner',?5,1,?6,?6 WHERE NOT EXISTS (SELECT 1 FROM users)",
-    )
-      .bind(userId, input.name, input.email.toLowerCase(), passwordHash, input.phone ?? null, timestamp)
-      .run();
-    if (!result.meta.changes) {
-      fail(409, "OWNER_EXISTS", "Akun pemilik sudah dibuat. Minta pemilik menambahkan akun teknisi.");
+    try {
+      await c.env.DB.prepare(
+        "INSERT INTO users (id,name,username,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,'owner',?6,1,?7,?7)",
+      )
+        .bind(userId, input.name, username, email, passwordHash, input.phone ?? null, timestamp)
+        .run();
+    } catch {
+      fail(409, "USERNAME_IN_USE", "Username tersebut sudah dipakai. Pilih username lain.");
     }
     const user = await c.env.DB.prepare(`SELECT ${safeUser} FROM users u WHERE u.id=?1`).bind(userId).first<SessionUser>();
     if (!user) fail(500, "USER_CREATE_FAILED", "Akun tidak dapat dibuat.");
@@ -181,11 +237,14 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
 
   app.post("/api/auth/login", async (c) => {
     const input = await parseJson(c, loginSchema);
-    const user = await c.env.DB.prepare(`SELECT ${safeUser}, u.password_hash FROM users u WHERE u.email=?1 COLLATE NOCASE`)
-      .bind(input.email.trim().toLowerCase())
+    const identifier = (input.username ?? input.email ?? "").trim().toLowerCase();
+    const user = await c.env.DB.prepare(
+      `SELECT ${safeUser}, u.password_hash FROM users u WHERE u.username=?1 COLLATE NOCASE OR u.email=?1 COLLATE NOCASE LIMIT 1`,
+    )
+      .bind(identifier)
       .first<SessionUser & { password_hash: string }>();
     if (!user || !user.is_active || !(await verifyPassword(input.password, user.password_hash))) {
-      fail(401, "INVALID_CREDENTIALS", "Email atau kata sandi salah.");
+      fail(401, "INVALID_CREDENTIALS", "Username atau kata sandi salah.");
     }
     const session = await createSession(c, user);
     return c.json({ data: session });
@@ -201,27 +260,93 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     return c.json({ data: { signedOut: true } });
   });
 
+  app.delete("/api/auth/account", requireAuth, requireTrustedOrigin, async (c) => {
+    const input = await parseJson(c, deleteAccountSchema);
+    const currentUser = c.get("user");
+    const secretRow = await c.env.DB.prepare("SELECT password_hash, avatar_key FROM users WHERE id=?1")
+      .bind(currentUser.id)
+      .first<{ password_hash: string; avatar_key: string | null }>();
+    if (!secretRow || !(await verifyPassword(input.password, secretRow.password_hash))) {
+      fail(422, "CURRENT_PASSWORD_INVALID", "Kata sandi tidak cocok. Masukkan kata sandi akun Anda untuk menghapus.");
+    }
+
+    const fallbackUser = await c.env.DB.prepare(
+      "SELECT id FROM users WHERE id!=?1 ORDER BY is_active DESC, role ASC, created_at ASC LIMIT 1",
+    )
+      .bind(currentUser.id)
+      .first<{ id: string }>();
+
+    const statements: D1PreparedStatement[] = [
+      c.env.DB.prepare("UPDATE transactions SET technician_id=NULL WHERE technician_id=?1").bind(currentUser.id),
+      c.env.DB.prepare(
+        "DELETE FROM scan_corrections WHERE user_id=?1 OR scan_log_id IN (SELECT id FROM scan_logs WHERE user_id=?1)",
+      ).bind(currentUser.id),
+      c.env.DB.prepare("DELETE FROM scan_logs WHERE user_id=?1").bind(currentUser.id),
+    ];
+
+    if (fallbackUser) {
+      statements.push(
+        c.env.DB.prepare("UPDATE stock_movements SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),
+        c.env.DB.prepare("UPDATE sparepart_import_batches SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),
+        c.env.DB.prepare("UPDATE transaction_cancellations SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),
+      );
+    } else {
+      statements.push(
+        c.env.DB.prepare("DELETE FROM stock_movements WHERE user_id=?1").bind(currentUser.id),
+        c.env.DB.prepare("DELETE FROM sparepart_import_batches WHERE user_id=?1").bind(currentUser.id),
+        c.env.DB.prepare("DELETE FROM transaction_cancellations WHERE user_id=?1").bind(currentUser.id),
+      );
+    }
+
+    statements.push(
+      c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(currentUser.id),
+      c.env.DB.prepare("DELETE FROM users WHERE id=?1").bind(currentUser.id),
+    );
+
+    await c.env.DB.batch(statements);
+
+    if (secretRow.avatar_key) {
+      try {
+        await c.env.PHOTOS.delete(secretRow.avatar_key);
+      } catch {
+        // Best-effort cleanup of deleted user's profile avatar.
+      }
+    }
+
+    c.header("Set-Cookie", sessionCookie("", c.req.url, 0));
+    return c.json({ data: { deleted: true, id: currentUser.id } });
+  });
+
   app.patch("/api/auth/profile", requireAuth, requireTrustedOrigin, async (c) => {
     const input = await parseJson(c, profileSchema);
     const user = c.get("user");
-    const email = input.email?.toLowerCase() ?? user.email;
+    const currentUsername = displayUsername(user);
+    const nextUsername = input.username ? input.username.trim().toLowerCase() : currentUsername;
+    const nextEmail = input.email
+      ? input.email.trim().toLowerCase()
+      : nextUsername !== currentUsername && user.email.endsWith("@logix.local")
+        ? `${nextUsername}@logix.local`
+        : user.email;
     const phone = input.phone !== undefined ? input.phone : user.phone;
-    const changedEmail = email !== user.email.toLowerCase();
+    const changedLogin = nextUsername !== currentUsername || nextEmail !== user.email.toLowerCase();
     try {
-      await c.env.DB.prepare("UPDATE users SET name=?1,email=?2,phone=?3,updated_at=?4 WHERE id=?5")
-        .bind(input.name, email, phone, now(), user.id)
+      await c.env.DB.prepare("UPDATE users SET name=?1,username=?2,email=?3,phone=?4,updated_at=?5 WHERE id=?6")
+        .bind(input.name, nextUsername, nextEmail, phone, now(), user.id)
         .run();
     } catch {
-      fail(409, "EMAIL_IN_USE", "Email tersebut sudah dipakai akun lain.");
+      fail(409, "USERNAME_IN_USE", "Username tersebut sudah dipakai akun lain.");
     }
-    if (changedEmail) {
+    if (changedLogin) {
       await c.env.DB.prepare("UPDATE sessions SET revoked_at=?1 WHERE user_id=?2 AND revoked_at IS NULL")
         .bind(now(), user.id)
         .run();
       c.header("Set-Cookie", sessionCookie("", c.req.url, 0));
     }
-    const updatedUser = await formatUser({ ...user, name: input.name, email, phone }, c.env.JWT_SECRET);
-    return c.json({ data: { ...updatedUser, reauthenticationRequired: changedEmail } });
+    const updatedUser = await formatUser(
+      { ...user, name: input.name, username: nextUsername, email: nextEmail, phone },
+      c.env.JWT_SECRET,
+    );
+    return c.json({ data: { ...updatedUser, reauthenticationRequired: changedLogin } });
   });
 
   app.post("/api/auth/change-password", requireAuth, requireTrustedOrigin, async (c) => {
@@ -262,21 +387,22 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     const input = await parseJson(c, technicianSchema);
     const timestamp = now();
     const userId = id();
-    const email = input.email.toLowerCase();
+    const { username, email } = resolveUsernameInput(input);
     try {
       await c.env.DB.prepare(
-        "INSERT INTO users (id,name,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,'technician',?5,1,?6,?6)",
+        "INSERT INTO users (id,name,username,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,'technician',?6,1,?7,?7)",
       )
-        .bind(userId, input.name, email, await hashPassword(input.password), input.phone ?? null, timestamp)
+        .bind(userId, input.name, username, email, await hashPassword(input.password), input.phone ?? null, timestamp)
         .run();
     } catch {
-      fail(409, "EMAIL_IN_USE", "Email tersebut sudah terdaftar.");
+      fail(409, "USERNAME_IN_USE", "Username tersebut sudah terdaftar.");
     }
     return c.json(
       {
         data: {
           id: userId,
           name: input.name,
+          username,
           email,
           role: "technician" as const,
           phone: input.phone ?? null,

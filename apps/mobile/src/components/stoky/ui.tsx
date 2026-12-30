@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,7 +13,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { AlertCircle, Inbox, RefreshCw, type LucideIcon } from "lucide-react-native";
+import { AlertCircle, Eye, EyeOff, Inbox, RefreshCw, type LucideIcon } from "lucide-react-native";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { colors, radius, shadows, space, type } from "@/theme/tokens";
 
@@ -265,6 +265,7 @@ export function Field({
   multiline = false,
   keyboardType,
   rightHint,
+  secureTextEntry,
   ...inputProps
 }: {
   label: string;
@@ -276,28 +277,65 @@ export function Field({
   rightHint?: string;
 } & Omit<TextInputProps, "style" | "value" | "onChangeText" | "placeholder" | "multiline" | "keyboardType">) {
   const palette = useThemeColors();
+  const [revealed, setRevealed] = useState(false);
+  const isPasswordField = Boolean(secureTextEntry);
+
   return (
     <View style={styles.fieldWrap}>
       <View style={styles.fieldLabelRow}>
         <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
         {rightHint ? <Text style={[styles.fieldHint, { color: palette.caption }]}>{rightHint}</Text> : null}
       </View>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={palette.textMuted}
-        keyboardType={keyboardType}
-        multiline={multiline}
-        textAlignVertical={multiline ? "top" : "center"}
-        style={[
-          styles.input,
-          { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
-          multiline && styles.inputMulti,
-        ]}
-        {...inputProps}
-      />
+      {isPasswordField ? (
+        <View
+          style={[
+            styles.passwordRow,
+            { backgroundColor: palette.bg, borderColor: palette.borderStrong },
+          ]}
+        >
+          <TextInput
+            accessibilityLabel={label}
+            value={value}
+            onChangeText={onChangeText}
+            placeholder={placeholder}
+            placeholderTextColor={palette.textMuted}
+            keyboardType={keyboardType}
+            secureTextEntry={!revealed}
+            style={[styles.passwordInput, { color: palette.text }]}
+            {...inputProps}
+          />
+          <TouchableOpacity
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
+            onPress={() => setRevealed((prev) => !prev)}
+            style={styles.eyeBtn}
+          >
+            {revealed ? (
+              <EyeOff size={19} color={palette.textSecondary} strokeWidth={2.2} />
+            ) : (
+              <Eye size={19} color={palette.textSecondary} strokeWidth={2.2} />
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <TextInput
+          accessibilityLabel={label}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={palette.textMuted}
+          keyboardType={keyboardType}
+          multiline={multiline}
+          textAlignVertical={multiline ? "top" : "center"}
+          style={[
+            styles.input,
+            { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
+            multiline && styles.inputMulti,
+          ]}
+          {...inputProps}
+        />
+      )}
     </View>
   );
 }
@@ -557,6 +595,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.field,
     fontSize: 16,
+  },
+  passwordRow: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: radius.field,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: 14,
+    paddingRight: 4,
+  },
+  passwordInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 46,
+    paddingVertical: 10,
+    fontSize: 16,
+  },
+  eyeBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   inputMulti: { minHeight: 96, paddingTop: 12 },
   statCard: { flex: 1, minWidth: 140, padding: 14, gap: 6, borderRadius: radius.row },

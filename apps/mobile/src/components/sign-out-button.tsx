@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { Alert } from "react-native";
-import { LogOut } from "lucide-react-native";
-import { Button } from "@/components/stoky/ui";
+import { Alert, Modal, StyleSheet, Text, View } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
+import { LogOut, Trash2 } from "lucide-react-native";
+import { Button, Field } from "@/components/stoky/ui";
+import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
+import { radius, space } from "@/theme/tokens";
 
 export function SignOutButton() {
   const [pending, setPending] = useState(false);
@@ -19,7 +22,7 @@ export function SignOutButton() {
 
   function confirmSignOut() {
     if (pending) return;
-    Alert.alert("Keluar dari akun?", "Anda perlu masuk kembali memakai email dan kata sandi.", [
+    Alert.alert("Keluar dari akun?", "Anda perlu masuk kembali memakai username dan kata sandi.", [
       { text: "Batal", style: "cancel" },
       { text: "Keluar", style: "destructive", onPress: () => void runSignOut() },
     ]);
@@ -29,10 +32,153 @@ export function SignOutButton() {
     <Button
       label={pending ? "Keluar..." : "Keluar dari akun"}
       icon={LogOut}
-      variant="danger"
+      variant="secondary"
       fullWidth
       loading={pending}
       onPress={confirmSignOut}
     />
   );
 }
+
+export function DeleteAccountButton() {
+  const palette = useThemeColors();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  function closeModal() {
+    if (deleting) return;
+    setOpen(false);
+    setPassword("");
+    setError("");
+  }
+
+  async function handleDelete() {
+    if (deleting || !password) return;
+    setDeleting(true);
+    setError("");
+    try {
+      const res = await authClient.deleteAccount(password);
+      if (res.error) {
+        setError(res.error.message || "Kata sandi salah atau akun gagal dihapus.");
+        return;
+      }
+      setOpen(false);
+      setPassword("");
+      queryClient.clear();
+      Alert.alert("Akun dihapus", "Akun Anda telah dihapus permanen. Anda bisa membuat akun baru kapan saja.");
+    } catch {
+      setError("Server tidak dapat dijangkau. Periksa koneksi lalu coba lagi.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <Button
+        label="Hapus akun permanen"
+        icon={Trash2}
+        variant="danger"
+        fullWidth
+        onPress={() => setOpen(true)}
+      />
+
+      <Modal visible={open} transparent animationType="fade" onRequestClose={closeModal}>
+        <View style={styles.scrim}>
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+            ]}
+          >
+            <Text style={[styles.title, { color: palette.danger }]}>Hapus akun permanen?</Text>
+            <Text style={[styles.body, { color: palette.textSecondary }]}>
+              Akun dan sesi aktif Anda akan dihapus dari Cloudflare. Masukkan kata sandi akun Anda untuk konfirmasi.
+            </Text>
+
+            <Field
+              label="Kata sandi akun"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Masukkan kata sandi Anda"
+              editable={!deleting}
+            />
+
+            {error ? (
+              <View
+                accessibilityRole="alert"
+                style={[
+                  styles.errorBox,
+                  { backgroundColor: palette.dangerSoft, borderColor: `${palette.danger}44` },
+                ]}
+              >
+                <Text style={[styles.errorText, { color: palette.danger }]}>{error}</Text>
+              </View>
+            ) : null}
+
+            <View style={styles.actions}>
+              <View style={{ flex: 1 }}>
+                <Button label="Batal" variant="ghost" fullWidth disabled={deleting} onPress={closeModal} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label={deleting ? "Menghapus..." : "Hapus akun"}
+                  icon={Trash2}
+                  variant="danger"
+                  fullWidth
+                  loading={deleting}
+                  disabled={!password}
+                  onPress={() => void handleDelete()}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrim: {
+    flex: 1,
+    padding: space[4],
+    backgroundColor: "rgba(33,33,33,0.58)",
+    justifyContent: "center",
+  },
+  card: {
+    borderWidth: 1,
+    borderRadius: radius.sheet,
+    padding: space[5],
+    gap: space[3],
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  body: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  errorBox: {
+    borderWidth: 1,
+    borderRadius: radius.tile,
+    padding: 10,
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 17,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+});

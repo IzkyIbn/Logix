@@ -303,7 +303,7 @@ export const logixApi = {
   },
 
   // Profile, Shop Settings & Technicians
-  updateProfile(body: { name: string; email?: string; phone?: string | null }) {
+  updateProfile(body: { name: string; username?: string; phone?: string | null }) {
     return apiFetch<{ data: AuthUser & { reauthenticationRequired: boolean } }>("/api/auth/profile", {
       method: "PATCH",
       body,
@@ -347,7 +347,7 @@ export const logixApi = {
   listTechnicians() {
     return apiFetch<{ data: TechnicianDto[] }>("/api/technicians").then((r) => r.data);
   },
-  createTechnician(body: { name: string; email: string; password: string; phone?: string }) {
+  createTechnician(body: { name: string; username: string; password: string; phone?: string }) {
     return apiFetch<{ data: TechnicianDto }>("/api/technicians", { method: "POST", body }).then((r) => r.data);
   },
   toggleTechnician(id: string, isActive: boolean) {

@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { LogIn, UserPlus } from "lucide-react-native";
 import { LogixLogo, StorefrontMark } from "@/components/logix/logo";
-import { Button, Callout, Card, Field } from "@/components/stoky/ui";
+import { Callout, Card, Field } from "@/components/stoky/ui";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { authClient, getBootstrapStatus } from "@/lib/auth-client";
 import { radius, shadows, space } from "@/theme/tokens";
@@ -26,7 +26,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [offlineBootstrap, setOfflineBootstrap] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -44,27 +44,31 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   }, []);
 
   const isSignUp = mode === "sign-up";
-  const blockedPublicSignUp = isSignUp && hasOwner === true;
 
   async function submit() {
-    if (pending || blockedPublicSignUp) return;
+    if (pending) return;
+    const cleanUsername = username.trim();
+    if (isSignUp && !/^[a-zA-Z0-9._-]{3,32}$/.test(cleanUsername)) {
+      setError("Username minimal 3 karakter dan hanya boleh huruf, angka, titik, garis bawah, atau strip (tanpa spasi).");
+      return;
+    }
     setPending(true);
     setError("");
     try {
-      const credentials = { email: email.trim(), password };
+      const credentials = { username: cleanUsername, password };
       const result = isSignUp
-        ? await authClient.signUp.email({
+        ? await authClient.signUp.username({
             ...credentials,
             name: name.trim(),
             phone: phone.trim() || undefined,
           })
-        : await authClient.signIn.email(credentials);
+        : await authClient.signIn.username(credentials);
       if (result.error) {
         setError(
           result.error.message ||
             (isSignUp
-              ? "Akun pemilik belum berhasil dibuat. Periksa data lalu coba lagi."
-              : "Email atau kata sandi belum cocok. Periksa kembali lalu coba masuk."),
+              ? "Akun baru belum berhasil dibuat. Periksa data lalu coba lagi."
+              : "Username atau kata sandi belum cocok. Periksa kembali lalu coba masuk."),
         );
       }
     } catch {
@@ -75,7 +79,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   }
 
   const incomplete =
-    !email.trim() ||
+    !username.trim() ||
     (isSignUp ? password.length < 8 : password.length < 1) ||
     (isSignUp && !name.trim());
 
@@ -157,25 +161,19 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                       { color: isSignUp ? palette.darkText : palette.caption },
                     ]}
                   >
-                    Daftar Pemilik
+                    Daftar Baru
                   </Text>
                 </TouchableOpacity>
               </View>
 
               <View style={styles.titleBlock}>
                 <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
-                  {blockedPublicSignUp
-                    ? "Pemilik toko sudah terdaftar"
-                    : isSignUp
-                      ? "Buat akun pemilik pertama"
-                      : "Masuk ke akun toko"}
+                  {isSignUp ? "Buat akun baru" : "Masuk ke akun toko"}
                 </Text>
                 <Text style={[styles.description, { color: palette.textSecondary }]}>
-                  {blockedPublicSignUp
-                    ? "Pendaftaran publik ditutup karena akun pemilik sudah ada. Masuk memakai akun Anda, atau minta pemilik menambahkan akun teknisi di Pengaturan Toko."
-                    : isSignUp
-                      ? "Isi data pemilik toko untuk mengaktifkan akses penuh stok, kasir, dan laporan."
-                      : "Masukkan email dan kata sandi pemilik atau teknisi untuk membuka toko."}
+                  {isSignUp
+                    ? "Buat akun baru dengan username dan kata sandi untuk memakai stok, pindai HP, dan kasir."
+                    : "Masukkan username dan kata sandi Anda untuk membuka toko."}
                 </Text>
               </View>
 
@@ -189,132 +187,123 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 
               {!isSignUp && hasOwner === false ? (
                 <Callout
-                  title="Belum ada akun pemilik di server"
-                  message="Ketuk tab Daftar Pemilik di atas untuk membuat akun pemilik pertama."
+                  title="Belum ada akun terdaftar di server"
+                  message="Ketuk tab Daftar Baru di atas untuk membuat akun pertama Anda."
                   tone="info"
                 />
               ) : null}
 
-              {blockedPublicSignUp ? (
-                <Button
-                  label="Pindah ke halaman Masuk"
-                  icon={LogIn}
-                  fullWidth
-                  onPress={() => router.replace("/sign-in")}
-                />
-              ) : (
+              {isSignUp ? (
                 <>
-                  {isSignUp ? (
-                    <>
-                      <Field
-                        label="Nama pemilik"
-                        value={name}
-                        onChangeText={setName}
-                        testID="name"
-                        autoComplete="name"
-                        textContentType="name"
-                        placeholder="Nama lengkap Anda"
-                        maxLength={80}
-                        editable={!pending}
-                      />
-                      <Field
-                        label="Nomor HP (opsional)"
-                        value={phone}
-                        onChangeText={setPhone}
-                        keyboardType="phone-pad"
-                        autoComplete="tel"
-                        placeholder="08..."
-                        maxLength={40}
-                        editable={!pending}
-                      />
-                    </>
-                  ) : null}
-
                   <Field
-                    label="Email"
-                    value={email}
-                    onChangeText={setEmail}
-                    testID="email"
-                    autoCapitalize="none"
-                    autoComplete="email"
-                    keyboardType="email-address"
-                    textContentType="emailAddress"
-                    placeholder="email@toko.id"
-                    maxLength={254}
+                    label="Nama lengkap"
+                    value={name}
+                    onChangeText={setName}
+                    testID="name"
+                    autoComplete="name"
+                    textContentType="name"
+                    placeholder="Nama lengkap Anda"
+                    maxLength={80}
                     editable={!pending}
                   />
-
                   <Field
-                    label="Kata sandi"
-                    value={password}
-                    onChangeText={setPassword}
-                    testID="password"
-                    secureTextEntry
-                    textContentType={isSignUp ? "newPassword" : "password"}
-                    autoComplete={isSignUp ? "new-password" : "current-password"}
-                    placeholder={isSignUp ? "Minimal 8 karakter" : "Masukkan kata sandi"}
-                    maxLength={128}
+                    label="Nomor HP (opsional)"
+                    value={phone}
+                    onChangeText={setPhone}
+                    keyboardType="phone-pad"
+                    autoComplete="tel"
+                    placeholder="08..."
+                    maxLength={40}
                     editable={!pending}
-                    onSubmitEditing={incomplete ? undefined : () => void submit()}
                   />
-
-                  {isSignUp ? (
-                    <Text style={[styles.hint, { color: palette.caption }]}>
-                      Kata sandi minimal 8 karakter.
-                    </Text>
-                  ) : null}
-
-                  {error ? (
-                    <View
-                      accessibilityRole="alert"
-                      style={[
-                        styles.error,
-                        { borderColor: `${palette.danger}44`, backgroundColor: palette.dangerSoft },
-                      ]}
-                    >
-                      <Text style={[styles.errorText, { color: palette.danger }]}>{error}</Text>
-                    </View>
-                  ) : null}
-
-                  <TouchableOpacity
-                    activeOpacity={0.82}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: pending || incomplete, busy: pending }}
-                    disabled={pending || incomplete}
-                    onPress={() => void submit()}
-                    style={[
-                      styles.submit,
-                      {
-                        backgroundColor: isSignUp ? palette.dark : palette.yellow,
-                        borderColor: isSignUp ? palette.dark : palette.yellow,
-                      },
-                      (pending || incomplete) && styles.disabled,
-                    ]}
-                  >
-                    {pending ? (
-                      <ActivityIndicator color={isSignUp ? palette.yellow : palette.text} />
-                    ) : isSignUp ? (
-                      <UserPlus size={18} color={palette.yellow} strokeWidth={2.3} />
-                    ) : (
-                      <LogIn size={18} color={palette.text} strokeWidth={2.3} />
-                    )}
-                    <Text
-                      style={[
-                        styles.submitText,
-                        { color: isSignUp ? palette.darkText : palette.text },
-                      ]}
-                    >
-                      {pending ? "Memproses..." : isSignUp ? "Daftar Akun Pemilik" : "Masuk ke Toko"}
-                    </Text>
-                  </TouchableOpacity>
                 </>
-              )}
+              ) : null}
 
-              {!isSignUp ? (
-                <Text style={[styles.techNote, { color: palette.caption }]}>
-                  Akun teknisi baru ditambahkan oleh pemilik melalui menu Pengaturan Toko.
+              <Field
+                label="Username"
+                value={username}
+                onChangeText={setUsername}
+                testID="username"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="username"
+                textContentType="username"
+                placeholder="contoh: kyy_servis"
+                maxLength={32}
+                editable={!pending}
+              />
+
+              <Field
+                label="Kata sandi"
+                value={password}
+                onChangeText={setPassword}
+                testID="password"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType={isSignUp ? "newPassword" : "password"}
+                autoComplete={isSignUp ? "new-password" : "current-password"}
+                placeholder={isSignUp ? "Minimal 8 karakter" : "Masukkan kata sandi"}
+                maxLength={128}
+                editable={!pending}
+                onSubmitEditing={incomplete ? undefined : () => void submit()}
+              />
+
+              {isSignUp ? (
+                <Text style={[styles.hint, { color: palette.caption }]}>
+                  Username 3-32 karakter (tanpa spasi). Kata sandi minimal 8 karakter. Ketuk ikon mata untuk melihat kata sandi.
                 </Text>
               ) : null}
+
+              {error ? (
+                <View
+                  accessibilityRole="alert"
+                  style={[
+                    styles.error,
+                    { borderColor: `${palette.danger}44`, backgroundColor: palette.dangerSoft },
+                  ]}
+                >
+                  <Text style={[styles.errorText, { color: palette.danger }]}>{error}</Text>
+                </View>
+              ) : null}
+
+              <TouchableOpacity
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: pending || incomplete, busy: pending }}
+                disabled={pending || incomplete}
+                onPress={() => void submit()}
+                style={[
+                  styles.submit,
+                  {
+                    backgroundColor: isSignUp ? palette.dark : palette.yellow,
+                    borderColor: isSignUp ? palette.dark : palette.yellow,
+                  },
+                  (pending || incomplete) && styles.disabled,
+                ]}
+              >
+                {pending ? (
+                  <ActivityIndicator color={isSignUp ? palette.yellow : palette.text} />
+                ) : isSignUp ? (
+                  <UserPlus size={18} color={palette.yellow} strokeWidth={2.3} />
+                ) : (
+                  <LogIn size={18} color={palette.text} strokeWidth={2.3} />
+                )}
+                <Text
+                  style={[
+                    styles.submitText,
+                    { color: isSignUp ? palette.darkText : palette.text },
+                  ]}
+                >
+                  {pending ? "Memproses..." : isSignUp ? "Buat Akun Baru" : "Masuk ke Toko"}
+                </Text>
+              </TouchableOpacity>
+
+              <Text style={[styles.techNote, { color: palette.caption }]}>
+                {isSignUp
+                  ? "Sudah punya akun? Ketuk tab Masuk di atas."
+                  : "Belum punya akun? Ketuk tab Daftar Baru di atas untuk membuat akun baru."}
+              </Text>
             </Card>
           </View>
         </ScrollView>
@@ -351,9 +340,22 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 2,
   },
-  brandLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
-  brandName: { fontSize: 22, fontWeight: "800", letterSpacing: -0.3 },
-  brandSub: { fontSize: 10, fontWeight: "700", letterSpacing: 0.9, marginTop: 1 },
+  brandLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  brandName: {
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  brandSub: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    marginTop: 2,
+  },
   storeAvatar: {
     width: 48,
     height: 48,
@@ -361,7 +363,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  card: { padding: space[5], gap: space[4], borderRadius: radius.card },
+  card: {
+    padding: space[5],
+    gap: space[4],
+  },
   modeSwitch: {
     flexDirection: "row",
     padding: 4,
@@ -371,31 +376,64 @@ const styles = StyleSheet.create({
   },
   modeTab: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: 10,
+    minHeight: 44,
+    borderRadius: radius.chip,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 7,
+  },
+  modeTabText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  titleBlock: {
     gap: 6,
   },
-  modeTabText: { fontSize: 13, fontWeight: "700" },
-  titleBlock: { gap: 4 },
-  title: { fontSize: 21, lineHeight: 27, fontWeight: "700", letterSpacing: -0.3 },
-  description: { fontSize: 13, lineHeight: 19 },
-  hint: { fontSize: 12, marginTop: -8 },
-  error: { padding: 12, borderWidth: 1, borderRadius: radius.field },
-  errorText: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
+  title: {
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  description: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  hint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: -6,
+  },
+  error: {
+    borderWidth: 1,
+    borderRadius: radius.tile,
+    padding: 12,
+  },
+  errorText: {
+    fontSize: 13,
+    fontWeight: "600",
+    lineHeight: 18,
+  },
   submit: {
-    minHeight: 50,
+    minHeight: 52,
     borderRadius: radius.tile,
     borderWidth: 1,
     flexDirection: "row",
-    gap: 8,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 4,
+    gap: 8,
+    marginTop: 2,
   },
-  submitText: { fontSize: 14, fontWeight: "700" },
-  disabled: { opacity: 0.45 },
-  techNote: { fontSize: 12, lineHeight: 17, textAlign: "center" },
+  submitText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  techNote: {
+    fontSize: 12,
+    textAlign: "center",
+    lineHeight: 17,
+  },
 });

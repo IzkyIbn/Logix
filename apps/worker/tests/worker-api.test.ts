@@ -128,23 +128,53 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(statusBefore.status, 200);
   assert.equal((statusBefore.body as { data: { hasOwner: boolean } }).data.hasOwner, false);
 
-  // 2. Register first owner; second public registration must be rejected
-  const reg = await api<{ token: string; user: { id: string; role: string } }>("/api/auth/register", {
+  // 2. Register with username (no email needed); creating a second new account must also succeed; duplicate username -> 409
+  const reg = await api<{ token: string; user: { id: string; username: string; role: string } }>("/api/auth/register", {
     method: "POST",
-    body: { name: "Kyy Owner", email: "owner@logix.id", password: "Password123!", phone: "081200001111" },
+    body: { name: "Kyy Owner", username: "kyy_owner", password: "Password123!", phone: "081200001111" },
   });
   assert.equal(reg.status, 201);
   const ownerToken = (reg.body as { data: { token: string } }).data.token;
   assert.ok(ownerToken);
+  assert.equal((reg.body as { data: { user: { username: string } } }).data.user.username, "kyy_owner");
 
-  const regSecond = await api("/api/auth/register", {
+  const regDup = await api("/api/auth/register", {
     method: "POST",
-    body: { name: "Intruder", email: "other@logix.id", password: "Password123!" },
+    body: { name: "Duplicate", username: "KYY_OWNER", password: "Password123!" },
   });
-  assert.equal(regSecond.status, 409);
+  assert.equal(regDup.status, 409);
 
-  const statusAfter = await api<{ hasOwner: boolean }>("/api/auth/status");
+  // Open account creation: creating a second independent user account must work!
+  const regSecond = await api<{ token: string; user: { id: string; username: string } }>("/api/auth/register", {
+    method: "POST",
+    body: { name: "Akun Baru", username: "akun_baru", password: "Password123!" },
+  });
+  assert.equal(regSecond.status, 201);
+  const secondToken = (regSecond.body as { data: { token: string } }).data.token;
+  assert.ok(secondToken);
+
+  // Delete account requires correct password, then cleanly deletes the user & invalidates session
+  const delWrong = await api("/api/auth/account", {
+    method: "DELETE",
+    token: secondToken,
+    body: { password: "WrongPassword!" },
+  });
+  assert.equal(delWrong.status, 422);
+
+  const delOk = await api<{ deleted: boolean }>("/api/auth/account", {
+    method: "DELETE",
+    token: secondToken,
+    body: { password: "Password123!" },
+  });
+  assert.equal(delOk.status, 200);
+  assert.equal((delOk.body as { data: { deleted: boolean } }).data.deleted, true);
+
+  const secondRevoked = await api("/api/auth/session", { token: secondToken });
+  assert.equal(secondRevoked.status, 401);
+
+  const statusAfter = await api<{ hasOwner: boolean; registrationOpen: boolean }>("/api/auth/status");
   assert.equal((statusAfter.body as { data: { hasOwner: boolean } }).data.hasOwner, true);
+  assert.equal((statusAfter.body as { data: { registrationOpen: boolean } }).data.registrationOpen, true);
 
   // 3. Security checks: unauthenticated & untrusted origin
   const unauth = await api("/api/spareparts");
@@ -158,25 +188,26 @@ test("Full Logix Worker API end-to-end flows", async () => {
   });
   assert.equal(badOrigin.status, 403);
 
-  // 4. Technician creation, duplicate email 409, RBAC enforcement, deactivation
-  const techCreate = await api<{ id: string }>("/api/technicians", {
+  // 4. Technician creation with username, duplicate username 409, RBAC enforcement, deactivation
+  const techCreate = await api<{ id: string; username: string }>("/api/technicians", {
     method: "POST",
     token: ownerToken,
-    body: { name: "Teknisi Andi", email: "andi@logix.id", password: "Password123!" },
+    body: { name: "Teknisi Andi", username: "andi_teknisi", password: "Password123!" },
   });
   assert.equal(techCreate.status, 201);
   const techId = (techCreate.body as { data: { id: string } }).data.id;
+  assert.equal((techCreate.body as { data: { username: string } }).data.username, "andi_teknisi");
 
   const techDup = await api("/api/technicians", {
     method: "POST",
     token: ownerToken,
-    body: { name: "Teknisi Duplikat", email: "andi@logix.id", password: "Password123!" },
+    body: { name: "Teknisi Duplikat", username: "andi_teknisi", password: "Password123!" },
   });
   assert.equal(techDup.status, 409);
 
   const techLogin = await api<{ token: string }>("/api/auth/login", {
     method: "POST",
-    body: { email: "andi@logix.id", password: "Password123!" },
+    body: { username: "andi_teknisi", password: "Password123!" },
   });
   assert.equal(techLogin.status, 200);
   const techToken = (techLogin.body as { data: { token: string } }).data.token;

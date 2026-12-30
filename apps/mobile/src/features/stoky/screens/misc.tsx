@@ -6,7 +6,7 @@ import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { Camera, Check, Download, ImagePlus, Plus } from "lucide-react-native";
 import { LogixLogo } from "@/components/logix/logo";
-import { SignOutButton } from "@/components/sign-out-button";
+import { DeleteAccountButton, SignOutButton } from "@/components/sign-out-button";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
   BodyText,
@@ -32,7 +32,7 @@ import {
 import { formatCompactRupiah, formatDateTime, formatRupiah, formatShortDay } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
-import { authClient, clearSession, updateSessionUser } from "@/lib/auth-client";
+import { authClient, clearSession, displayUsername, updateSessionUser } from "@/lib/auth-client";
 import { useOfflineStatus } from "@/lib/offline-store";
 import { radius, space } from "@/theme/tokens";
 
@@ -222,7 +222,7 @@ export function ProfileScreen() {
   const user = session?.user;
 
   const [nameDraft, setNameDraft] = useState<string | null>(null);
-  const [emailDraft, setEmailDraft] = useState<string | null>(null);
+  const [usernameDraft, setUsernameDraft] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -233,7 +233,7 @@ export function ProfileScreen() {
   const [savingPassword, setSavingPassword] = useState(false);
 
   const name = nameDraft ?? user?.name ?? "";
-  const email = emailDraft ?? user?.email ?? "";
+  const username = usernameDraft ?? displayUsername(user);
   const phone = phoneDraft ?? user?.phone ?? "";
 
   async function choosePhoto(source: "camera" | "gallery") {
@@ -273,22 +273,23 @@ export function ProfileScreen() {
   }
 
   async function saveProfile() {
-    if (!name.trim() || !email.trim() || savingProfile) return;
+    if (!name.trim() || !username.trim() || savingProfile) return;
     setSavingProfile(true);
     try {
       const updated = await logixApi.updateProfile({
         name: name.trim(),
-        email: email.trim(),
+        username: username.trim(),
         phone: phone.trim() || null,
       });
       if (updated.reauthenticationRequired) {
-        Alert.alert("Email diubah", "Sesi akan keluar. Masuk kembali menggunakan email baru Anda.", [
+        Alert.alert("Username diubah", "Sesi akan keluar. Masuk kembali menggunakan username baru Anda.", [
           { text: "OK", onPress: () => void clearSession() },
         ]);
       } else {
         await updateSessionUser({
           id: updated.id,
           name: updated.name,
+          username: updated.username,
           email: updated.email,
           role: updated.role,
           phone: updated.phone,
@@ -297,7 +298,7 @@ export function ProfileScreen() {
           isActive: updated.isActive,
         });
         setNameDraft(null);
-        setEmailDraft(null);
+        setUsernameDraft(null);
         setPhoneDraft(null);
         Alert.alert("Profil tersimpan", "Identitas akun diperbarui di Cloudflare.");
       }
@@ -350,7 +351,7 @@ export function ProfileScreen() {
       .toUpperCase() || "LG";
 
   return (
-    <AppShell screen="profile" eyebrow="Akun pengguna" title="Profil" description="Atur nama, email, nomor HP, foto profil, dan kata sandi.">
+    <AppShell screen="profile" eyebrow="Akun pengguna" title="Profil" description="Atur nama, username, nomor HP, foto profil, kata sandi, dan hapus akun.">
       <Card>
         <View style={styles.profileHead}>
           <View style={[styles.avatar, { borderColor: palette.primary, backgroundColor: palette.bg }]}>
@@ -362,7 +363,7 @@ export function ProfileScreen() {
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.profileName, { color: palette.text }]}>{user?.name ?? "Pengguna"}</Text>
-            <Text style={[styles.sub, { color: palette.caption }]}>{user?.email}</Text>
+            <Text style={[styles.sub, { color: palette.caption }]}>@{displayUsername(user)}</Text>
           </View>
           <Chip label={user?.role === "owner" ? "PEMILIK" : "TEKNISI"} tone="success" small />
         </View>
@@ -371,7 +372,7 @@ export function ProfileScreen() {
           <Button label="Pilih galeri" icon={ImagePlus} variant="secondary" compact loading={uploadingPhoto} onPress={() => void choosePhoto("gallery")} />
         </View>
         <Field label="Nama" value={name} onChangeText={setNameDraft} />
-        <Field label="Email login" value={email} onChangeText={setEmailDraft} keyboardType="email-address" autoCapitalize="none" />
+        <Field label="Username" value={username} onChangeText={setUsernameDraft} autoCapitalize="none" autoCorrect={false} placeholder="contoh: kyy_servis" />
         <Field label="Nomor HP" value={phone} onChangeText={setPhoneDraft} keyboardType="phone-pad" placeholder="08..." />
         <Button label="Simpan profil" icon={Check} loading={savingProfile} onPress={() => void saveProfile()} />
       </Card>
@@ -379,7 +380,7 @@ export function ProfileScreen() {
       <Card>
         <SectionTitle title="Keamanan & sesi" />
         <BodyText muted style={{ fontSize: 13 }}>
-          Setelah email atau kata sandi diganti, semua sesi lama akan ditutup otomatis.
+          Setelah username atau kata sandi diganti, semua sesi lama akan ditutup otomatis.
         </BodyText>
         {passwordOpen ? (
           <>
@@ -395,6 +396,7 @@ export function ProfileScreen() {
           <Button label="Ganti kata sandi" variant="secondary" onPress={() => setPasswordOpen(true)} />
         )}
         <SignOutButton />
+        <DeleteAccountButton />
       </Card>
 
       <Card>
@@ -432,7 +434,7 @@ export function ShopSettingsScreen() {
 
   const [techModal, setTechModal] = useState(false);
   const [techName, setTechName] = useState("");
-  const [techEmail, setTechEmail] = useState("");
+  const [techUsername, setTechUsername] = useState("");
   const [techPhone, setTechPhone] = useState("");
   const [techPassword, setTechPassword] = useState("");
   const [savingTech, setSavingTech] = useState(false);
@@ -474,20 +476,20 @@ export function ShopSettingsScreen() {
 
   async function addTechnician() {
     if (savingTech) return;
-    if (!techName.trim() || !techEmail.trim() || techPassword.length < 8) {
-      Alert.alert("Data belum lengkap", "Isi nama, email, dan kata sandi minimal 8 karakter.");
+    if (!techName.trim() || !techUsername.trim() || techPassword.length < 8) {
+      Alert.alert("Data belum lengkap", "Isi nama, username, dan kata sandi minimal 8 karakter.");
       return;
     }
     setSavingTech(true);
     try {
       await logixApi.createTechnician({
         name: techName.trim(),
-        email: techEmail.trim(),
+        username: techUsername.trim(),
         password: techPassword,
         phone: techPhone.trim() || undefined,
       });
       setTechName("");
-      setTechEmail("");
+      setTechUsername("");
       setTechPhone("");
       setTechPassword("");
       setTechModal(false);
@@ -597,7 +599,7 @@ export function ShopSettingsScreen() {
               <View key={item.id} style={[styles.technician, { borderBottomColor: palette.border }]}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
-                  <Text style={[styles.sub, { color: palette.caption }]}>{item.email}</Text>
+                  <Text style={[styles.sub, { color: palette.caption }]}>@{item.username || item.email.split("@")[0]}</Text>
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 4 }}>
                   <Text style={[styles.sub, { color: palette.textSecondary }]}>{item.role === "owner" ? "Pemilik" : "Teknisi"}</Text>
@@ -648,12 +650,13 @@ export function ShopSettingsScreen() {
               {session?.user.name ?? "Pengguna"}
             </Text>
             <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={1}>
-              {session?.user.email ?? ""}
+              @{displayUsername(session?.user)}
             </Text>
           </View>
           <Chip label={isOwner ? "PEMILIK" : "TEKNISI"} tone="success" small />
         </View>
         <SignOutButton />
+        <DeleteAccountButton />
       </Card>
 
       <Modal visible={techModal} transparent animationType="fade" onRequestClose={() => setTechModal(false)}>
@@ -661,7 +664,7 @@ export function ShopSettingsScreen() {
           <View style={[styles.modalCard, { borderColor: palette.focus, backgroundColor: palette.raised }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>Tambah akun teknisi</Text>
             <Field label="Nama teknisi" value={techName} onChangeText={setTechName} placeholder="Nama lengkap" />
-            <Field label="Email login" value={techEmail} onChangeText={setTechEmail} keyboardType="email-address" autoCapitalize="none" placeholder="teknisi@toko.id" />
+            <Field label="Username login" value={techUsername} onChangeText={setTechUsername} autoCapitalize="none" autoCorrect={false} placeholder="contoh: andi_teknisi" />
             <Field label="Nomor HP (opsional)" value={techPhone} onChangeText={setTechPhone} keyboardType="phone-pad" placeholder="08..." />
             <Field label="Kata sandi awal (min 8 karakter)" value={techPassword} onChangeText={setTechPassword} secureTextEntry autoCapitalize="none" />
             <View style={styles.profileActions}>

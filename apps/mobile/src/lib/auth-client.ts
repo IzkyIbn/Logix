@@ -7,6 +7,7 @@ import { API_URL } from "@/lib/api-url";
 export type AuthUser = {
   id: string;
   name: string;
+  username: string;
   email: string;
   role: "owner" | "technician";
   phone: string | null;
@@ -14,6 +15,13 @@ export type AuthUser = {
   avatarUrl: string | null;
   isActive: boolean;
 };
+
+export function displayUsername(user?: Partial<AuthUser> | null): string {
+  if (!user) return "";
+  if (user.username && user.username.trim()) return user.username.trim();
+  if (user.email) return user.email.split("@")[0] ?? user.email;
+  return "";
+}
 
 export type Session = {
   token: string;
@@ -207,8 +215,8 @@ export const authClient = {
   },
 
   signIn: {
-    async email({ email, password }: { email: string; password: string }) {
-      const result = await authPost<{ token: string; user: AuthUser }>("/api/auth/login", { email, password });
+    async username({ username, password }: { username: string; password: string }) {
+      const result = await authPost<{ token: string; user: AuthUser }>("/api/auth/login", { username, password });
       if (result.data) {
         const session: Session = { token: result.data.token, user: result.data.user };
         await persistSession(session);
@@ -216,13 +224,26 @@ export const authClient = {
       }
       return result;
     },
+    async email({ email, password }: { email: string; password: string }) {
+      return authClient.signIn.username({ username: email, password });
+    },
   },
 
   signUp: {
-    async email({ name, email, password, phone }: { name: string; email: string; password: string; phone?: string }) {
+    async username({
+      name,
+      username,
+      password,
+      phone,
+    }: {
+      name: string;
+      username: string;
+      password: string;
+      phone?: string;
+    }) {
       const result = await authPost<{ token: string; user: AuthUser }>("/api/auth/register", {
         name,
-        email,
+        username,
         password,
         ...(phone ? { phone } : {}),
       });
@@ -233,6 +254,41 @@ export const authClient = {
       }
       return result;
     },
+    async email({ name, email, password, phone }: { name: string; email: string; password: string; phone?: string }) {
+      return authClient.signUp.username({ name, username: email, password, phone });
+    },
+  },
+
+  async deleteAccount(password: string) {
+    const token = await getToken();
+    if (!token) {
+      return { data: null, error: { code: "UNAUTHORIZED", message: "Sesi tidak ditemukan. Masuk ulang terlebih dulu." } };
+    }
+    const response = await fetch(new URL("/api/auth/account", API_URL).toString(), {
+      method: "DELETE",
+      credentials: "omit",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        "expo-origin": appOrigin(),
+      },
+      body: JSON.stringify({ password }),
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { data?: { deleted: boolean; id: string }; error?: { code?: string; message?: string } }
+      | null;
+    if (!response.ok || !payload?.data) {
+      return {
+        data: null,
+        error: {
+          code: payload?.error?.code ?? "HTTP_ERROR",
+          message: payload?.error?.message ?? "Akun gagal dihapus. Periksa kata sandi lalu coba lagi.",
+        },
+      };
+    }
+    await clearSession();
+    return { data: payload.data, error: null };
   },
 
   async signOut() {
