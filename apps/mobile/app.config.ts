@@ -30,7 +30,7 @@ function devApiPort() {
 export default (): ExpoConfig => ({
   name: starter.name,
   slug: starter.id,
-  version: "1.1.0",
+  version: "1.1.1",
   platforms: ["ios", "android"],
   scheme: starter.scheme,
   orientation: "portrait",

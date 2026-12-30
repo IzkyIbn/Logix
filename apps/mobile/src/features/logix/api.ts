@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api/client";
+import { ApiError, apiFetch } from "@/lib/api/client";
 import type { AuthUser } from "@/lib/auth-client";
 import type {
   CompatibilityExtractEntry,
@@ -23,11 +23,66 @@ import type {
   TransactionListItem,
 } from "./types";
 
-function photoFilePart(uri: string, fallbackName: string, mimeType?: string | null) {
-  const lower = uri.toLowerCase();
-  const type = mimeType || (lower.endsWith(".png") ? "image/png" : lower.endsWith(".webp") ? "image/webp" : "image/jpeg");
-  const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
-  return { uri, name: `${fallbackName}.${ext}`, type } as unknown as Blob;
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  const chunkSize = 12_288;
+  for (let start = 0; start < bytes.length; start += chunkSize) {
+    const end = Math.min(start + chunkSize, bytes.length);
+    let chunk = "";
+    for (let i = start; i < end; i += 3) {
+      const a = bytes[i];
+      const hasB = i + 1 < end;
+      const hasC = i + 2 < end;
+      const b = hasB ? bytes[i + 1] : 0;
+      const c = hasC ? bytes[i + 2] : 0;
+      const triplet = (a << 16) | (b << 8) | c;
+      chunk +=
+        BASE64_ALPHABET[(triplet >> 18) & 63] +
+        BASE64_ALPHABET[(triplet >> 12) & 63] +
+        (hasB ? BASE64_ALPHABET[(triplet >> 6) & 63] : "=") +
+        (hasC ? BASE64_ALPHABET[triplet & 63] : "=");
+    }
+    parts.push(chunk);
+  }
+  return parts.join("");
+}
+
+function guessMimeType(nameOrUri: string, mimeType?: string | null, fallback = "application/octet-stream") {
+  if (mimeType && mimeType.trim()) return mimeType.trim();
+  const lower = nameOrUri.toLowerCase();
+  if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (lower.endsWith(".xls")) return "application/vnd.ms-excel";
+  if (lower.endsWith(".csv")) return "text/csv";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  return fallback;
+}
+
+// Expo SDK 58 replaces fetch with expo/fetch, which rejects React Native { uri } FormData parts;
+// read local file bytes directly and transmit as base64 JSON instead.
+async function readLocalFileBase64(file: {
+  uri: string;
+  base64?: string | null;
+  file?: Blob | null;
+}): Promise<string> {
+  if (file.base64) return file.base64;
+  if (file.file && typeof file.file.arrayBuffer === "function") {
+    return uint8ArrayToBase64(new Uint8Array(await file.file.arrayBuffer()));
+  }
+  let response: Response;
+  try {
+    response = await fetch(file.uri);
+  } catch {
+    throw new ApiError(422, "FILE_READ_FAILED", "File tidak dapat dibaca dari perangkat. Pilih ulang file lalu coba lagi.");
+  }
+  if (!response.ok) {
+    throw new ApiError(422, "FILE_READ_FAILED", "File tidak dapat dibaca dari perangkat. Pilih ulang file lalu coba lagi.");
+  }
+  const buffer = await response.arrayBuffer();
+  return uint8ArrayToBase64(new Uint8Array(buffer));
 }
 
 export const logixApi = {
@@ -92,20 +147,23 @@ export const logixApi = {
       body,
     }).then((r) => r.data);
   },
-  previewImport(file: { uri: string; name: string; mimeType?: string | null }) {
-    const form = new FormData();
-    form.append(
-      "file",
-      {
-        uri: file.uri,
-        name: file.name,
-        type: file.mimeType || (file.name.endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv"),
-      } as unknown as Blob,
-    );
+  async previewImport(file: {
+    uri: string;
+    name: string;
+    mimeType?: string | null;
+    base64?: string | null;
+    file?: Blob | null;
+  }) {
+    const fileBase64 = await readLocalFileBase64(file);
+    const mimeType = guessMimeType(file.name || file.uri, file.mimeType, "text/csv");
     return apiFetch<{ data: ImportPreviewDto }>("/api/spareparts/import/preview", {
       method: "POST",
-      formData: form,
       timeoutMs: 45_000,
+      body: {
+        fileName: file.name || "stok.csv",
+        mimeType,
+        fileBase64,
+      },
     }).then((r) => r.data);
   },
   commitImport(body: { fileName: string; mode: "skip" | "update"; rows: unknown[] }) {
@@ -149,37 +207,13 @@ export const logixApi = {
   updatePhoneModel(id: string, body: Record<string, unknown>) {
     return apiFetch<{ data: { id: string } }>(`/api/phone-models/${encodeURIComponent(id)}`, { method: "PATCH", body }).then((r) => r.data);
   },
-  uploadPhoneModelPhoto(
+  async uploadPhoneModelPhoto(
     modelId: string,
     file: { uri: string; mimeType?: string | null; base64?: string | null },
     caption?: string,
     isPrimary?: boolean,
   ) {
-    if (file.base64) {
-      return apiFetch<{
-        data: {
-          id: string;
-          imageKey: string;
-          imageUrl: string | null;
-          deduplicated?: boolean;
-          photoCount: number;
-          maxPhotosPerModel: number;
-        };
-      }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, {
-        method: "POST",
-        timeoutMs: 45_000,
-        body: {
-          imageBase64: file.base64,
-          mimeType: file.mimeType ?? "image/jpeg",
-          ...(caption ? { caption } : {}),
-          ...(isPrimary ? { isPrimary } : {}),
-        },
-      }).then((r) => r.data);
-    }
-    const form = new FormData();
-    form.append("file", photoFilePart(file.uri, "model-ref", file.mimeType));
-    if (caption) form.append("caption", caption);
-    if (isPrimary) form.append("isPrimary", "true");
+    const imageBase64 = await readLocalFileBase64(file);
     return apiFetch<{
       data: {
         id: string;
@@ -189,7 +223,16 @@ export const logixApi = {
         photoCount: number;
         maxPhotosPerModel: number;
       };
-    }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, { method: "POST", formData: form, timeoutMs: 45_000 }).then((r) => r.data);
+    }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, {
+      method: "POST",
+      timeoutMs: 45_000,
+      body: {
+        imageBase64,
+        mimeType: guessMimeType(file.uri, file.mimeType, "image/jpeg"),
+        ...(caption ? { caption } : {}),
+        ...(isPrimary ? { isPrimary } : {}),
+      },
+    }).then((r) => r.data);
   },
   deletePhoneModelPhoto(modelId: string, photoId: string) {
     return apiFetch<{ data: { id: string; deleted: boolean } }>(
@@ -260,7 +303,7 @@ export const logixApi = {
     }>(`/api/customers/${encodeURIComponent(id)}/transactions`).then((r) => r.data);
   },
 
-  scanPhoto(
+  async scanPhoto(
     file: { uri: string; mimeType?: string | null; base64?: string | null },
     options?: {
       brandHint?: string | null;
@@ -272,24 +315,18 @@ export const logixApi = {
       }[];
     },
   ) {
-    if (file.base64) {
-      return apiFetch<{ data: ScanResultDto }>("/api/scans", {
-        method: "POST",
-        timeoutMs: 45_000,
-        body: {
-          imageBase64: file.base64,
-          mimeType: file.mimeType ?? "image/jpeg",
-          ...(options?.brandHint ? { brandHint: options.brandHint } : {}),
-          ...(options?.modelHint ? { modelHint: options.modelHint } : {}),
-          ...(options?.extraImages?.length ? { extraImages: options.extraImages } : {}),
-        },
-      }).then((r) => r.data);
-    }
-    const form = new FormData();
-    form.append("file", photoFilePart(file.uri, "scan-back", file.mimeType));
-    if (options?.brandHint) form.append("brandHint", options.brandHint);
-    if (options?.modelHint) form.append("modelHint", options.modelHint);
-    return apiFetch<{ data: ScanResultDto }>("/api/scans", { method: "POST", formData: form, timeoutMs: 45_000 }).then((r) => r.data);
+    const imageBase64 = await readLocalFileBase64(file);
+    return apiFetch<{ data: ScanResultDto }>("/api/scans", {
+      method: "POST",
+      timeoutMs: 45_000,
+      body: {
+        imageBase64,
+        mimeType: guessMimeType(file.uri, file.mimeType, "image/jpeg"),
+        ...(options?.brandHint ? { brandHint: options.brandHint } : {}),
+        ...(options?.modelHint ? { modelHint: options.modelHint } : {}),
+        ...(options?.extraImages?.length ? { extraImages: options.extraImages } : {}),
+      },
+    }).then((r) => r.data);
   },
   lookupScanCode(code: string) {
     return apiFetch<{
@@ -364,23 +401,15 @@ export const logixApi = {
       body,
     }).then((r) => r.data);
   },
-  uploadProfilePhoto(file: { uri: string; mimeType?: string | null; base64?: string | null }) {
-    if (file.base64) {
-      return apiFetch<{ data: { avatarKey: string; avatarUrl: string | null } }>("/api/profile/photo", {
-        method: "POST",
-        timeoutMs: 30_000,
-        body: {
-          imageBase64: file.base64,
-          mimeType: file.mimeType ?? "image/jpeg",
-        },
-      }).then((r) => r.data);
-    }
-    const form = new FormData();
-    form.append("file", photoFilePart(file.uri, "profile-avatar", file.mimeType));
+  async uploadProfilePhoto(file: { uri: string; mimeType?: string | null; base64?: string | null }) {
+    const imageBase64 = await readLocalFileBase64(file);
     return apiFetch<{ data: { avatarKey: string; avatarUrl: string | null } }>("/api/profile/photo", {
       method: "POST",
-      formData: form,
       timeoutMs: 30_000,
+      body: {
+        imageBase64,
+        mimeType: guessMimeType(file.uri, file.mimeType, "image/jpeg"),
+      },
     }).then((r) => r.data);
   },
   changePassword(body: { currentPassword: string; newPassword: string }) {

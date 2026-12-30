@@ -2344,7 +2344,13 @@ export function ImportScreen() {
   const { data: session } = authClient.useSession();
   const settingsQuery = useShopSettings();
   const defaultShop = settingsQuery.data?.shop_name || session?.user.name || "";
-  const [pickedFile, setPickedFile] = useState<{ uri: string; name: string; mimeType?: string | null } | null>(null);
+  const [pickedFile, setPickedFile] = useState<{
+    uri: string;
+    name: string;
+    mimeType?: string | null;
+    base64?: string | null;
+    file?: Blob | null;
+  } | null>(null);
   const [preview, setPreview] = useState<ImportPreviewDto | null>(null);
   const [mode, setMode] = useState<"skip" | "update">("update");
   const [loading, setLoading] = useState(false);
@@ -2364,7 +2370,17 @@ export function ImportScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      setPickedFile({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType });
+      if (asset.size && asset.size > 5 * 1024 * 1024) {
+        Alert.alert("File terlalu besar", "Ukuran file CSV atau Excel maksimal 5 MB.");
+        return;
+      }
+      setPickedFile({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        base64: asset.base64 ?? null,
+        file: asset.file ?? null,
+      });
       setPreview(null);
     }
   }

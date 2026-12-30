@@ -89,6 +89,16 @@ const importRowSchema = z
   })
   .strict();
 
+const importPreviewJsonSchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(255),
+    mimeType: z.string().trim().max(160).optional(),
+    fileBase64: z.string().min(1).optional(),
+    csvText: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((value) => Boolean(value.fileBase64 || value.csvText), "Pilih file CSV atau Excel terlebih dulu.");
+
 const importCommitSchema = z
   .object({
     fileName: z.string().trim().min(1).max(255),
@@ -149,7 +159,11 @@ function toPart(row: PartRow) {
 
 function delimit(text: string) {
   const first = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] ?? "";
-  return (first.match(/;/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0) ? ";" : ",";
+  const tabs = first.match(/\t/g)?.length ?? 0;
+  const semicolons = first.match(/;/g)?.length ?? 0;
+  const commas = first.match(/,/g)?.length ?? 0;
+  if (tabs > semicolons && tabs > commas) return "\t";
+  return semicolons > commas ? ";" : ",";
 }
 
 function parseCsv(text: string): Record<string, unknown>[] {
@@ -229,8 +243,9 @@ function parseImportRow(row: Record<string, unknown>, defaultShop: string): Impo
 async function existingSkus(db: D1Database, shopId: string, skus: string[]) {
   const found = new Map<string, { id: string; sku: string; stockQty: number }>();
   const upperSkus = [...new Set(skus.map((sku) => sku.trim().toUpperCase()).filter(Boolean))];
-  for (let offset = 0; offset < upperSkus.length; offset += 900) {
-    const chunk = upperSkus.slice(offset, offset + 900);
+  // D1 caps bound parameters at 100 per query; chunk at 80 SKUs plus shopId.
+  for (let offset = 0; offset < upperSkus.length; offset += 80) {
+    const chunk = upperSkus.slice(offset, offset + 80);
     if (!chunk.length) continue;
     const rows = await db
       .prepare(
@@ -243,10 +258,29 @@ async function existingSkus(db: D1Database, shopId: string, skus: string[]) {
   return found;
 }
 
-async function spreadsheetRows(file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (/\.(xlsx|xls)$/i.test(file.name)) {
-    const workbook = XLSX.read(bytes);
+function decodeBase64File(raw: string): Uint8Array {
+  const cleaned = raw.replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
+  if (cleaned.length > 7_000_000) fail(413, "FILE_TOO_LARGE", "Ukuran file impor maksimal 5 MB.");
+  let binary: string;
+  try {
+    binary = atob(cleaned);
+  } catch {
+    fail(422, "INVALID_BASE64", "Isi file impor tidak valid. Pilih ulang file lalu coba lagi.");
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  if (bytes.byteLength > 5 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran file impor maksimal 5 MB.");
+  return bytes;
+}
+
+function spreadsheetBytesToRows(fileName: string, bytes: Uint8Array) {
+  if (/\.(xlsx|xls)$/i.test(fileName)) {
+    let workbook: XLSX.WorkBook;
+    try {
+      workbook = XLSX.read(bytes);
+    } catch {
+      fail(422, "INVALID_SPREADSHEET", "File Excel tidak bisa dibaca. Simpan ulang sebagai .xlsx atau .csv.");
+    }
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     if (!sheet) fail(422, "EMPTY_WORKBOOK", "Spreadsheet tidak memiliki sheet pertama.");
     return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
@@ -323,11 +357,29 @@ inventoryRoutes.get("/spareparts/import/preview", (c) =>
 inventoryRoutes.post("/spareparts/import/preview", requireTrustedOrigin, async (c) => {
   const user = c.get("user");
   const shopId = shopIdOf(user);
-  const form = await c.req.raw.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih file CSV atau Excel terlebih dulu.");
-  if (file.size > 5 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran file impor maksimal 5 MB.");
-  const parsed = await spreadsheetRows(file);
+  const contentType = c.req.header("content-type") ?? "";
+
+  let fileName = "stok.csv";
+  let bytes: Uint8Array;
+  if (contentType.includes("application/json")) {
+    const input = await parseJson(c, importPreviewJsonSchema);
+    fileName = input.fileName;
+    if (input.fileBase64) {
+      bytes = decodeBase64File(input.fileBase64);
+    } else {
+      bytes = new TextEncoder().encode(input.csvText ?? "");
+      if (bytes.byteLength > 5 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran file impor maksimal 5 MB.");
+    }
+  } else {
+    const form = await c.req.raw.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih file CSV atau Excel terlebih dulu.");
+    if (file.size > 5 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran file impor maksimal 5 MB.");
+    fileName = file.name;
+    bytes = new Uint8Array(await file.arrayBuffer());
+  }
+
+  const parsed = spreadsheetBytesToRows(fileName, bytes);
   const shop = await defaultShopName(c.env.DB, shopId, user.name);
   const rows = parsed.map((row) => parseImportRow(row, shop));
   const existing = await existingSkus(
@@ -356,7 +408,7 @@ inventoryRoutes.post("/spareparts/import/preview", requireTrustedOrigin, async (
   });
   return c.json({
     data: {
-      fileName: file.name,
+      fileName,
       totalRows: rows.length,
       newCount: preview.filter((row) => !row.exists && !row.errors.length).length,
       existingCount: preview.filter((row) => row.exists && !row.errors.length).length,

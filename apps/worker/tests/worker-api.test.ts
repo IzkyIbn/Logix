@@ -350,6 +350,30 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((preview.body as { data: { newCount: number } }).data.newCount, 1);
   assert.equal((preview.body as { data: { missingPriceCount: number } }).data.missingPriceCount, 1);
 
+  // Mobile Expo SDK 58 sends JSON base64 for CSV/Excel preview, and >100 SKUs must stay within D1's 100-param limit.
+  const bulkCsvLines = ["SKU;Nama;Kategori;Stok;Modal;Jual"];
+  for (let i = 1; i <= 110; i++) {
+    bulkCsvLines.push(`BULK-${String(i).padStart(3, "0")};Sparepart Uji ${i};LCD;2;50000;85000`);
+  }
+  const bulkCsvBase64 = Buffer.from(bulkCsvLines.join("\n"), "utf8").toString("base64");
+  const jsonPreview = await api<{ fileName: string; totalRows: number; newCount: number; invalidCount: number }>(
+    "/api/spareparts/import/preview",
+    {
+      method: "POST",
+      token: ownerToken,
+      body: {
+        fileName: "stok-indo.csv",
+        mimeType: "text/csv",
+        fileBase64: bulkCsvBase64,
+      },
+    },
+  );
+  assert.equal(jsonPreview.status, 200);
+  assert.equal((jsonPreview.body as { data: { fileName: string } }).data.fileName, "stok-indo.csv");
+  assert.equal((jsonPreview.body as { data: { totalRows: number } }).data.totalRows, 110);
+  assert.equal((jsonPreview.body as { data: { newCount: number } }).data.newCount, 110);
+  assert.equal((jsonPreview.body as { data: { invalidCount: number } }).data.invalidCount, 0);
+
   const lcdServiceCreate = await api<{ id: string }>("/api/services", {
     method: "POST",
     token: ownerToken,
