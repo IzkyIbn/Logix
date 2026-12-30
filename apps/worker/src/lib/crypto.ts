@@ -27,27 +27,44 @@ function fromHex(value: string) {
   return Uint8Array.from(value.match(/.{1,2}/g) ?? [], (pair) => Number.parseInt(pair, 16));
 }
 
+// Cloudflare Workers Web Crypto caps PBKDF2 at 100,000 iterations.
+export const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_MIN_ITERATIONS = 50_000;
+const PBKDF2_MAX_ITERATIONS = 100_000;
+
 export async function hashPassword(password: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 120_000 }, key, 256);
-  return `pbkdf2-sha256$120000$${hex(salt)}$${hex(new Uint8Array(bits))}`;
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS },
+    key,
+    256,
+  );
+  return `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${hex(salt)}$${hex(new Uint8Array(bits))}`;
 }
 
 export async function verifyPassword(password: string, stored: string) {
   const [scheme, rawIterations, rawSalt, rawExpected] = stored.split("$");
   if (scheme !== "pbkdf2-sha256" || !rawIterations || !rawSalt || !rawExpected) return false;
+  if (!/^[0-9a-f]+$/i.test(rawSalt) || rawSalt.length % 2 !== 0) return false;
+  if (!/^[0-9a-f]+$/i.test(rawExpected) || rawExpected.length % 2 !== 0) return false;
   const iterations = Number(rawIterations);
-  if (!Number.isInteger(iterations) || iterations < 50_000 || iterations > 500_000) return false;
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = new Uint8Array(
-    await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: fromHex(rawSalt), iterations }, key, 256),
-  );
-  const expected = fromHex(rawExpected);
-  if (bits.length !== expected.length) return false;
-  let difference = 0;
-  for (let index = 0; index < bits.length; index++) difference |= bits[index] ^ expected[index];
-  return difference === 0;
+  if (!Number.isInteger(iterations) || iterations < PBKDF2_MIN_ITERATIONS || iterations > PBKDF2_MAX_ITERATIONS) {
+    return false;
+  }
+  try {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = new Uint8Array(
+      await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: fromHex(rawSalt), iterations }, key, 256),
+    );
+    const expected = fromHex(rawExpected);
+    if (bits.length !== expected.length) return false;
+    let difference = 0;
+    for (let index = 0; index < bits.length; index++) difference |= bits[index] ^ expected[index];
+    return difference === 0;
+  } catch {
+    return false;
+  }
 }
 
 type TokenPayload = { sub: string; sid: string; exp: number; iat: number };
