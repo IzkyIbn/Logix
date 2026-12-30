@@ -17,6 +17,7 @@ import {
   Divider,
   Field,
   KeyValue,
+  ModalKeyboardFrame,
   SectionTitle,
   StatCard,
   StateView,
@@ -624,7 +625,7 @@ export function ShopSettingsScreen() {
       <Card>
         <SectionTitle title="Sinkronisasi & salinan lokal" />
         <Callout
-          title={offline.isOnline ? "Terhubung ke server" : "Sedang offline"}
+          title={offline.isOnline ? "Koneksi aktif" : "Sedang offline"}
           message={
             offline.lastSyncedAt
               ? `Terakhir diperbarui: ${formatDateTime(offline.lastSyncedAt)}.`
@@ -660,7 +661,7 @@ export function ShopSettingsScreen() {
       </Card>
 
       <Modal visible={techModal} transparent animationType="fade" onRequestClose={() => setTechModal(false)}>
-        <View style={styles.modalScrim}>
+        <ModalKeyboardFrame>
           <View style={[styles.modalCard, { borderColor: palette.focus, backgroundColor: palette.raised }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>Tambah akun teknisi</Text>
             <Field label="Nama teknisi" value={techName} onChangeText={setTechName} placeholder="Nama lengkap" />
@@ -672,7 +673,7 @@ export function ShopSettingsScreen() {
               <Button label="Buat akun teknisi" loading={savingTech} onPress={() => void addTechnician()} />
             </View>
           </View>
-        </View>
+        </ModalKeyboardFrame>
       </Modal>
     </AppShell>
   );

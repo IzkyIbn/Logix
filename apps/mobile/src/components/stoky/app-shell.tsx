@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Animated,
   Image,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -36,6 +36,7 @@ import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { resolveMediaUrl } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
 import { useOfflineStatus } from "@/lib/offline-store";
+import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { radius, shadows, space } from "@/theme/tokens";
 
 const NAV_GROUPS = {
@@ -90,19 +91,8 @@ export function AppShell({
   const offline = useOfflineStatus();
 
   const [query, setQuery] = useState("");
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const keyboard = useKeyboardInset();
   const [fabScale] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const searchEnabled = showSearchBar ?? screen === "dashboard";
 
@@ -202,14 +192,25 @@ export function AppShell({
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: topBg }]}>
-      <View style={[styles.bodyStage, { backgroundColor: palette.bg }]}>
+      <View
+        onLayout={keyboard.onLayout}
+        style={[
+          styles.bodyStage,
+          { backgroundColor: palette.bg, paddingBottom: keyboard.inset },
+        ]}
+      >
+        <KeyboardAvoidingView
+          style={styles.scroll}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: 28 },
+            { paddingBottom: keyboard.visible ? 40 : 28 },
           ]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
           refreshControl={
             onRefresh ? (
@@ -384,8 +385,9 @@ export function AppShell({
             {children}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
 
-        {!keyboardVisible ? (
+        {!keyboard.visible ? (
           <View
             style={[
               styles.navBar,

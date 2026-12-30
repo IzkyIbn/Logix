@@ -176,7 +176,7 @@ export function extractCompatibilityFromName(
         if (!brandCompatible) continue;
 
         if (isNumericShort) {
-          // Purely numeric short names like "2" (Realme 2) or "11" (iPhone 11) MUST appear with their brand in the same segment.
+          // Purely numeric short names like "2" (Realme 2) or "11" (iPhone 11) must appear with their brand in the same segment.
           const explicitBrand = detectBrandsInText(seg.raw);
           if (explicitBrand.includes(brand) && seg.stripped === strippedModel) {
             matchedToken = `${brand} ${strippedModel}`;

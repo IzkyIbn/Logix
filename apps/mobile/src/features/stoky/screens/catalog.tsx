@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Field,
+  ModalKeyboardFrame,
   SectionTitle,
   StateView,
 } from "@/components/stoky/ui";
@@ -157,7 +158,7 @@ export function ServicesScreen() {
       )}
 
       <Modal visible={modal} transparent animationType="fade" onRequestClose={() => setModal(false)}>
-        <View style={styles.modalScrim}>
+        <ModalKeyboardFrame>
           <View style={[styles.modalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>
               {editing ? "Ubah jasa servis" : "Tambah jasa servis"}
@@ -182,7 +183,7 @@ export function ServicesScreen() {
               <Button label="Simpan jasa" loading={saving} onPress={() => void saveService()} />
             </View>
           </View>
-        </View>
+        </ModalKeyboardFrame>
       </Modal>
     </AppShell>
   );

@@ -1049,7 +1049,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
               <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
                 <Text style={[styles.questionTitle, { color: palette.text }]}>Pilih tipe HP yang benar</Text>
                 <Field label="Cari merek, model, atau kode" value={correctionSearch} onChangeText={setCorrectionSearch} placeholder="Contoh: OPPO A57, Redmi Note 11, SM-A125F" />
-                <Field label="Kode model tercetak (opsional, untuk dipelajari)" value={correctCodeInput} onChangeText={setCorrectCodeInput} placeholder="Contoh: CPH2387" autoCapitalize="characters" />
+                <Field label="Kode model tercetak (opsional)" value={correctCodeInput} onChangeText={setCorrectCodeInput} placeholder="Contoh: CPH2387" autoCapitalize="characters" />
                 {filteredModels.map((model) => (
                   <Pressable
                     key={model.id}
@@ -1148,7 +1148,7 @@ export function ScanHistoryScreen() {
       screen="scan-history"
       eyebrow="Pindai tipe HP"
       title="Riwayat pindai"
-      description="Log foto pindai, kode model terbaca, pertanyaan penentu, dan hasil koreksi."
+      description="Catatan foto pindai, kode model, pertanyaan, dan koreksi."
       refreshing={historyQuery.isRefetching}
       onRefresh={() => void historyQuery.refetch()}
     >
@@ -1249,7 +1249,7 @@ export function LearningSummaryScreen() {
         <>
           <View style={styles.metrics}>
             <StatCard
-              label="Akurasi terkonfirmasi"
+              label="Cocok tanpa koreksi"
               value={data.accuracyRate !== null && data.accuracyRate !== undefined ? `${data.accuracyRate}%` : "-"}
               note={`${data.confirmedCount ?? 0} dari ${data.totalScans ?? 0} pindai`}
               tone="success"

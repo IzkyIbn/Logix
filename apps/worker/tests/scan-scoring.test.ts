@@ -95,7 +95,6 @@ test("Body frame (curved vs flat) and camera style (horizontal pill vs two big r
     ["model-oppo-a5s", "model-oppo-a12", "model-oppo-a11k", "model-oppo-f9", "model-oppo-a7"].includes(ranked[0].id),
     `Expected curved horizontal-pill rear-FP OPPO model, got ${ranked[0].id}`,
   );
-  // 5 nearly identical curved horizontal-pill models exist -> ambiguity cap keeps score honest <= 0.64!
   assert.ok(ranked[0].score <= 0.65, `Expected honest ambiguity-capped score <= 0.65, got ${ranked[0].score}`);
 });
 

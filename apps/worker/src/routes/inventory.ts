@@ -878,7 +878,7 @@ inventoryRoutes.post("/stock/movements", requireTrustedOrigin, async (c) => {
     timestamp,
   );
 
-  // For stock-out, insert movement BEFORE updating stock so stock_movement_out_guard checks pre-decrement stock,
+  // For stock-out, insert movement before updating stock so stock_movement_out_guard checks pre-decrement stock,
   // and UPDATE applies stock_qty - qty directly so spareparts_stock_guard + CHECK(stock_qty >= 0) abort races atomically.
   const updateStock = isOut
     ? c.env.DB.prepare(

@@ -125,12 +125,9 @@ test("Dual-brain ensemble merges OCR across both models, boosts consensus guesse
   };
 
   const { merged, disagreements } = mergeEnsembleObservations(gemma4, llama4);
-  // OCR from Llama 4 is preserved!
   assert.equal(merged.detectedCode, "CPH2015");
-  // Camera text "AI TRIPLE CAMERA" resolves 3 vs 2 lens disagreement to 3!
   assert.equal(merged.cameraCount, 3);
   assert.ok(disagreements.length >= 1);
-  // Consensus guess "OPPO A31" receives a 2-AI consensus boost!
   assert.ok(merged.freeModelGuesses?.[0].name === "OPPO A31");
   assert.ok((merged.freeModelGuesses?.[0].confidence ?? 0) >= 0.8);
   assert.ok(merged.freeModelGuesses?.[0].reason?.includes("Sepakat 2 AI"));

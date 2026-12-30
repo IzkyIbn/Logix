@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Modal, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, Trash2 } from "lucide-react-native";
-import { Button, Field } from "@/components/stoky/ui";
+import { Button, Field, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
 import { radius, space } from "@/theme/tokens";
@@ -87,7 +87,7 @@ export function DeleteAccountButton() {
       />
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={closeModal}>
-        <View style={styles.scrim}>
+        <ModalKeyboardFrame>
           <View
             style={[
               styles.card,
@@ -139,7 +139,7 @@ export function DeleteAccountButton() {
               </View>
             </View>
           </View>
-        </View>
+        </ModalKeyboardFrame>
       </Modal>
     </>
   );

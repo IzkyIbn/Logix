@@ -41,6 +41,7 @@ export default (): ExpoConfig => ({
   },
   android: {
     package: appId,
+    softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
       backgroundColor: "#060A14",
       foregroundImage: "./assets/images/android-icon-foreground.png",

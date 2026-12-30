@@ -33,6 +33,7 @@ import {
   Divider,
   Field,
   KeyValue,
+  ModalKeyboardFrame,
   SectionTitle,
   StateView,
 } from "@/components/stoky/ui";
@@ -1064,7 +1065,7 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
           </Card>
 
           <Modal visible={payModal} transparent animationType="fade" onRequestClose={() => setPayModal(false)}>
-            <View style={styles.modalScrim}>
+            <ModalKeyboardFrame>
               <View style={[styles.modalCard, { backgroundColor: palette.raised, borderColor: palette.focus }]}>
                 <Text style={[styles.modalTitle, { color: palette.text }]}>Pelunasan {tx.invoice_no}</Text>
                 <BodyText muted>Total tagihan: {formatRupiah(tx.total)}</BodyText>
@@ -1085,7 +1086,7 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
                   <Button label="Konfirmasi lunas" loading={busy} onPress={() => void submitPayment()} />
                 </View>
               </View>
-            </View>
+            </ModalKeyboardFrame>
           </Modal>
         </>
       )}
@@ -1222,7 +1223,7 @@ export function CustomersScreen() {
       ) : null}
 
       <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
-        <View style={styles.modalScrim}>
+        <ModalKeyboardFrame>
           <View style={[styles.modalCard, { backgroundColor: palette.raised, borderColor: palette.focus }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>{editing ? "Edit pelanggan" : "Tambah pelanggan"}</Text>
             <Field label="Nama pelanggan" value={name} onChangeText={setName} placeholder="Nama lengkap" />
@@ -1233,7 +1234,7 @@ export function CustomersScreen() {
               <Button label="Simpan" loading={saving} onPress={() => void saveCustomer()} />
             </View>
           </View>
-        </View>
+        </ModalKeyboardFrame>
       </Modal>
     </AppShell>
   );
@@ -1255,7 +1256,7 @@ export function OfflineQueueScreen() {
   }
 
   return (
-    <AppShell screen="offline-queue" eyebrow="Kasir offline" title="Antrean transaksi offline" description="Transaksi yang disimpan saat sinyal putus akan dikirim dengan kode unik anti-dobel.">
+    <AppShell screen="offline-queue" eyebrow="Kasir offline" title="Antrean transaksi offline" description="Transaksi yang disimpan saat sinyal putus akan dikirim begitu koneksi kembali.">
       <Callout
         title={offline.isOnline ? "Koneksi aktif" : "Sedang offline"}
         message={

@@ -66,7 +66,6 @@ test("Confusion pair: OPPO A17 (Micro-USB) vs OPPO A18/A38/A57/A78 (USB-C) separ
   const ranked = rankVisualCandidates(microUsbFeatures, oppoPool, modelById, codeByModel, [], [], "OPPO");
   assert.equal(ranked[0].id, "model-oppo-a17", `Expected OPPO A17 via Micro-USB veto, got ${ranked[0].id}`);
 
-  // OPPO A78 (USB-C) must be hard-vetoed <= 0.34!
   const a78Eval = evaluateModelPhysics(microUsbFeatures, modelById.get("model-oppo-a78")!, [], []);
   assert.ok(a78Eval.hardContradictions >= 1);
   assert.ok(a78Eval.score <= 0.34);
@@ -106,7 +105,6 @@ test("Confusion pair: Redmi 12C (Micro-USB + FP inside camera) vs Redmi 13C (USB
     ["model-xiaomi-redmi-redmi-10c", "model-xiaomi-redmi-redmi-12c"].includes(ranked[0].id),
     `Expected Redmi 10C/12C, got ${ranked[0].id}`,
   );
-  // Both 10C and 12C are physical twins -> certainty MUST honestly report "uncertain"!
   const certainty = determineScanCertainty(
     "none",
     ranked.map((r) => ({ id: r.id, brand: r.brand, modelName: r.model_name, score: r.score })),

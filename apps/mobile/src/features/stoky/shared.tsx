@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Check, ChevronDown, ChevronUp, Minus, Plus, Smartphone } from "lucide-react-native";
-import { Button, Card, Chip, Divider } from "@/components/stoky/ui";
+import { Button, Card, Chip, Divider, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { formatRupiah, statusLabel, type PhoneModelListItem, type SparepartDto } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { resolveMediaUrl } from "@/lib/api/client";
@@ -269,7 +269,7 @@ export function EntryModal({
   const [value, setValue] = useState("");
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalScrim}>
+      <ModalKeyboardFrame>
         <View
           style={[
             styles.modalCard,
@@ -313,7 +313,7 @@ export function EntryModal({
             />
           </View>
         </View>
-      </View>
+      </ModalKeyboardFrame>
     </Modal>
   );
 }

@@ -1673,12 +1673,12 @@ export function ImportScreen() {
         <SectionTitle title="1. Pilih file spreadsheet" />
         <Callout
           title={pickedFile ? pickedFile.name : "Belum ada file dipilih"}
-          message="Margin dan Status dihitung otomatis oleh server. SKU dipakai sebagai kunci agar tidak menggandakan barang."
+          message="Margin dan status dihitung otomatis. SKU dipakai agar barang tidak ganda."
           tone={pickedFile ? "success" : "info"}
         />
         <View style={styles.buttonRow}>
           <Button label="Pilih file CSV / Excel" icon={FileSpreadsheet} variant="secondary" onPress={() => void chooseFile()} />
-          <Button label="Pratinjau di server" loading={loading} disabled={!pickedFile} onPress={() => void runPreview()} />
+          <Button label="Pratinjau isi file" loading={loading} disabled={!pickedFile} onPress={() => void runPreview()} />
         </View>
       </Card>
 

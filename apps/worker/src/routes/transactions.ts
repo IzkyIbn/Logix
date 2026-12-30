@@ -285,7 +285,7 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
       ),
     );
     if (line.item_type === "sparepart" && line.sparepart_id) {
-      // Insert stock movement BEFORE decrementing stock so stock_movement_out_guard validates pre-decrement stock,
+      // Insert stock movement before decrementing stock so stock_movement_out_guard validates pre-decrement stock,
       // and UPDATE relies on spareparts_stock_guard + CHECK(stock_qty >= 0) to abort the batch atomically on races.
       statements.push(
         c.env.DB.prepare(

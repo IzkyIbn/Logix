@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +18,7 @@ import {
 } from "react-native";
 import { AlertCircle, Eye, EyeOff, Inbox, RefreshCw, type LucideIcon } from "lucide-react-native";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
+import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { colors, radius, shadows, space, type } from "@/theme/tokens";
 
 export function Card({
@@ -499,7 +503,35 @@ export function SmallTextInput({ accessibilityLabel, style, ...props }: TextInpu
   );
 }
 
+export function ModalKeyboardFrame({ children }: { children: ReactNode }) {
+  const keyboard = useKeyboardInset();
+  return (
+    <KeyboardAvoidingView
+      onLayout={keyboard.onLayout}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[styles.modalKeyboardRoot, { paddingBottom: keyboard.inset }]}
+    >
+      <ScrollView
+        contentContainerStyle={styles.modalKeyboardScroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
 const styles = StyleSheet.create({
+  modalKeyboardRoot: {
+    flex: 1,
+    backgroundColor: "rgba(33,33,33,0.58)",
+  },
+  modalKeyboardScroll: {
+    flexGrow: 1,
+    justifyContent: "center",
+    padding: space[4],
+  },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,

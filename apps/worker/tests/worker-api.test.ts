@@ -119,7 +119,6 @@ after(async () => {
 });
 
 test("Full Logix Worker API end-to-end flows", async () => {
-  // 1. Health & bootstrap status before first owner
   const health = await api<{ status: string; service: string }>("/api/health");
   assert.equal(health.status, 200);
   assert.equal((health.body as { data: { service: string } }).data.service, "logix-api");
@@ -128,7 +127,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(statusBefore.status, 200);
   assert.equal((statusBefore.body as { data: { hasOwner: boolean } }).data.hasOwner, false);
 
-  // 2. Register with username (no email needed); creating a second new account must also succeed; duplicate username -> 409
   const reg = await api<{ token: string; user: { id: string; username: string; role: string } }>("/api/auth/register", {
     method: "POST",
     body: { name: "Kyy Owner", username: "kyy_owner", password: "Password123!", phone: "081200001111" },
@@ -144,7 +142,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   });
   assert.equal(regDup.status, 409);
 
-  // Open account creation: creating a second independent user account must work!
   const regSecond = await api<{ token: string; user: { id: string; username: string } }>("/api/auth/register", {
     method: "POST",
     body: { name: "Akun Baru", username: "akun_baru", password: "Password123!" },
@@ -153,7 +150,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   const secondToken = (regSecond.body as { data: { token: string } }).data.token;
   assert.ok(secondToken);
 
-  // Delete account requires correct password, then cleanly deletes the user & invalidates session
   const delWrong = await api("/api/auth/account", {
     method: "DELETE",
     token: secondToken,
@@ -176,7 +172,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((statusAfter.body as { data: { hasOwner: boolean } }).data.hasOwner, true);
   assert.equal((statusAfter.body as { data: { registrationOpen: boolean } }).data.registrationOpen, true);
 
-  // 3. Security checks: unauthenticated & untrusted origin
   const unauth = await api("/api/spareparts");
   assert.equal(unauth.status, 401);
 
@@ -188,7 +183,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   });
   assert.equal(badOrigin.status, 403);
 
-  // 4. Technician creation with username, duplicate username 409, RBAC enforcement, deactivation
   const techCreate = await api<{ id: string; username: string }>("/api/technicians", {
     method: "POST",
     token: ownerToken,
@@ -224,7 +218,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   const techRevoked = await api("/api/auth/session", { token: techToken });
   assert.equal(techRevoked.status, 401);
 
-  // 5. Profile photo upload to R2 + temporary signed URL access
   const photoForm = new FormData();
   photoForm.append("file", new File([TINY_PNG], "avatar.png", { type: "image/png" }));
   const photoUpload = await api<{ avatarKey: string; avatarUrl: string }>("/api/profile/photo", {
@@ -241,7 +234,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   const unsignedRead = await fetch(`${baseUrl}/api/files/${encodeURIComponent(avatarKey)}`);
   assert.equal(unsignedRead.status, 401);
 
-  // 6. Seeded Indonesian phone catalog (200+ models) & idempotent refresh
   const modelsRes = await api<unknown[]>("/api/phone-models?limit=300", { token: ownerToken });
   assert.equal(modelsRes.status, 200);
   const modelList = (modelsRes.body as { data: unknown[]; meta: { total: number } }).data;
@@ -254,7 +246,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(refreshRes.status, 200);
   assert.equal((refreshRes.body as { data: { addedModels: number } }).data.addedModels, 0);
 
-  // 7. Sparepart creation, last-unit stock-out (critical trigger regression test!), and negative-stock guard
   const createPart = await api<{ id: string; stockStatus: string }>("/api/spareparts", {
     method: "POST",
     token: ownerToken,
@@ -275,7 +266,7 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(createPart.status, 201);
   const partId = (createPart.body as { data: { id: string } }).data.id;
 
-  // Selling/removing the LAST 1 unit must succeed!
+  // Regression check: removing the final unit must pass stock_movement_out_guard.
   const outLast = await api<{ stockQty: number; stockStatus: string }>("/api/stock/movements", {
     method: "POST",
     token: ownerToken,
@@ -285,7 +276,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((outLast.body as { data: { stockQty: number } }).data.stockQty, 0);
   assert.equal((outLast.body as { data: { stockStatus: string } }).data.stockStatus, "habis");
 
-  // Stock-out when stock is 0 must fail with 409
   const outEmpty = await api("/api/stock/movements", {
     method: "POST",
     token: ownerToken,
@@ -293,7 +283,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   });
   assert.equal(outEmpty.status, 409);
 
-  // Restock 1 unit back so we can test selling last unit via cashier transaction
   const restock = await api<{ stockQty: number }>("/api/stock/movements", {
     method: "POST",
     token: ownerToken,
@@ -302,7 +291,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(restock.status, 201);
   assert.equal((restock.body as { data: { stockQty: number } }).data.stockQty, 1);
 
-  // 8. Smart compatibility extraction + CSV import preview & commit
   const extract = await api<{ sparepartId: string; models: { modelId: string }[] }[]>(
     "/api/spareparts/extract-compatibility",
     {
@@ -329,7 +317,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((preview.body as { data: { newCount: number } }).data.newCount, 1);
   assert.equal((preview.body as { data: { missingPriceCount: number } }).data.missingPriceCount, 1);
 
-  // 9. Cashier transaction: unpaid -> idempotent retry -> pay -> cancel (stock returns!)
   const clientUuid = crypto.randomUUID();
   const txCreate = await api<{ id: string; invoice_no: string; status: string; total: number }>("/api/transactions", {
     method: "POST",
@@ -351,7 +338,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(tx.status, "unpaid");
   assert.equal(tx.total, 250000 + 150000 - 20000);
 
-  // Idempotent retry with same clientUuid must NOT fail or double-deduct stock
   const txRetry = await api("/api/transactions", {
     method: "POST",
     token: ownerToken,
@@ -363,7 +349,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(txRetry.status, 200);
   assert.equal((txRetry.body as { duplicate?: boolean }).duplicate, true);
 
-  // Pay unpaid transaction
   const txPay = await api<{ status: string; change_amount: number }>(`/api/transactions/${tx.id}/pay`, {
     method: "POST",
     token: ownerToken,
@@ -373,7 +358,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((txPay.body as { data: { status: string; change_amount: number } }).data.status, "paid");
   assert.equal((txPay.body as { data: { change_amount: number } }).data.change_amount, 20000);
 
-  // Dashboard summary & profit report must reflect net_revenue - parts_cost (discount subtracted!)
   const dash = await api<{ sales: number; grossProfit: number; today: { transactions: number }; daily: unknown[] }>(
     "/api/dashboard/summary?period=7d",
     { token: ownerToken },
@@ -385,7 +369,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(dashData.today.transactions, 1);
   assert.equal(dashData.daily.length, 7);
 
-  // Cancel transaction -> stock returns to 1!
   const txCancel = await api(`/api/transactions/${tx.id}/cancel`, {
     method: "POST",
     token: ownerToken,
@@ -395,7 +378,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   const partAfterCancel = await api<{ stockQty: number }>(`/api/spareparts/${partId}`, { token: ownerToken });
   assert.equal((partAfterCancel.body as { data: { stockQty: number } }).data.stockQty, 1);
 
-  // 10. Scanner code lookup + photo scan + correction learning + learning summary
   const lookup = await api<{ codeMatch: string; candidates: { id: string }[]; compatibleSpareparts: unknown[] }>(
     "/api/scans/lookup-code?code=SM-A125F",
     { token: ownerToken },
@@ -414,7 +396,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(scanRes.status, 201);
   const scanLogId = (scanRes.body as { data: { scanLogId: string } }).data.scanLogId;
 
-  // JSON base64 multi-photo scan upload with brandHint, modelHint & extraImages (camera close-up + frame/port!)
   const jsonScan = await api<{
     brandHint: string | null;
     photoCount: number;
@@ -445,7 +426,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(jsonScanData.candidates[0].brand, "OPPO");
   assert.ok(jsonScanData.candidates[0].modelName.includes("A57"));
 
-  // JSON base64 scan with brandHint only (no modelHint) must return brand-scoped candidates & questions
   const brandOnlyScan = await api<{
     brandHint: string | null;
     candidates: { brand: string }[];
@@ -522,7 +502,6 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((summary.body as { data: { correctionCount: number } }).data.correctionCount, 1);
   assert.ok((summary.body as { data: { correctionsByModel: unknown[] } }).data.correctionsByModel.length >= 1);
 
-  // 11. CSV exports (verify raw UTF-8 BOM bytes + header content)
   for (const type of ["spareparts", "transactions", "movements", "profit"]) {
     const exp = await fetch(`${baseUrl}/api/reports/export?type=${type}`, {
       headers: { Authorization: `Bearer ${ownerToken}`, "expo-origin": origin },

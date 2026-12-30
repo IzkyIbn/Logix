@@ -16,12 +16,14 @@ import { LogixLogo, StorefrontMark } from "@/components/logix/logo";
 import { Callout, Card, Field } from "@/components/stoky/ui";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { authClient, getBootstrapStatus } from "@/lib/auth-client";
+import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { radius, shadows, space } from "@/theme/tokens";
 
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
+  const keyboard = useKeyboardInset();
   const [hasOwner, setHasOwner] = useState<boolean | null>(null);
   const [offlineBootstrap, setOfflineBootstrap] = useState(false);
   const [name, setName] = useState("");
@@ -86,10 +88,16 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   return (
     <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: palette.yellow }]}>
       <KeyboardAvoidingView
-        style={[styles.stage, { backgroundColor: palette.bg }]}
+        onLayout={keyboard.onLayout}
+        style={[styles.stage, { backgroundColor: palette.bg, paddingBottom: keyboard.inset }]}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboard.visible ? 44 : 28 }]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+        >
           <View style={styles.heroWrap}>
             <View style={[styles.yellowCanopy, { backgroundColor: palette.yellow }]} />
 
@@ -187,7 +195,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 
               {!isSignUp && hasOwner === false ? (
                 <Callout
-                  title="Belum ada akun terdaftar di server"
+                  title="Belum ada akun terdaftar"
                   message="Ketuk tab Daftar Baru di atas untuk membuat akun pertama Anda."
                   tone="info"
                 />
