@@ -279,6 +279,9 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     const statements: D1PreparedStatement[] = [
       c.env.DB.prepare("UPDATE transactions SET technician_id=NULL WHERE technician_id=?1").bind(currentUser.id),
       c.env.DB.prepare(
+        "UPDATE transactions SET scan_log_id=NULL WHERE scan_log_id IN (SELECT id FROM scan_logs WHERE user_id=?1)",
+      ).bind(currentUser.id),
+      c.env.DB.prepare(
         "DELETE FROM scan_corrections WHERE user_id=?1 OR scan_log_id IN (SELECT id FROM scan_logs WHERE user_id=?1)",
       ).bind(currentUser.id),
       c.env.DB.prepare("DELETE FROM scan_logs WHERE user_id=?1").bind(currentUser.id),

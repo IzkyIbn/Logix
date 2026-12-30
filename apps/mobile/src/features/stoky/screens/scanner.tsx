@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, Keyboard, Pressable, StyleSheet, Text, TouchableOpacity, View, type GestureResponderEvent } from "react-native";
+import { Alert, Image, Keyboard, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View, type GestureResponderEvent } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions, type FocusMode } from "expo-camera";
@@ -26,6 +26,7 @@ import {
   Card,
   Chip,
   Field,
+  ModalKeyboardFrame,
   SectionTitle,
   StatCard,
   StateView,
@@ -153,6 +154,10 @@ export function ScanCameraScreen() {
 
   const [codeInput, setCodeInput] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
+  const [addModelOpen, setAddModelOpen] = useState(false);
+  const [newBrand, setNewBrand] = useState("OPPO");
+  const [newModelName, setNewModelName] = useState("");
+  const [savingNewModel, setSavingNewModel] = useState(false);
   const [codeLookup, setCodeLookup] = useState<{
     code: string;
     codeMatch: string;
@@ -160,6 +165,45 @@ export function ScanCameraScreen() {
     candidates: { id: string; brand: string; modelName: string; code: string; score: number }[];
     compatibleSpareparts: SparepartDto[];
   } | null>(null);
+
+  async function registerNewCodeModel() {
+    if (!codeLookup?.code || !newBrand.trim() || !newModelName.trim() || savingNewModel) return;
+    Keyboard.dismiss();
+    setSavingNewModel(true);
+    try {
+      const created = await logixApi.createPhoneModel({
+        brand: newBrand.trim(),
+        modelName: newModelName.trim(),
+        codes: [{ code: codeLookup.code }],
+        cameraCount: 2,
+        cameraLayout: "2-vertikal",
+        cameraShape: "persegi_panjang",
+        cameraPosition: "kiri_atas",
+        cameraModuleWidthRatio: 0.25,
+        flashPosition: "dalam_modul",
+        hasBackFingerprintSensor: false,
+        fingerprintPosition: "tidak_ada",
+      });
+      await queryClient.invalidateQueries({ queryKey: ["phone-models"] });
+      setAddModelOpen(false);
+      setNewModelName("");
+      setLastScanResult(
+        makeSyntheticScanResult({
+          id: created.id,
+          brand: newBrand.trim(),
+          modelName: newModelName.trim(),
+          code: codeLookup.code,
+          compatibleSpareparts: [],
+        }),
+      );
+      setCodeLookup(null);
+      router.push(route("scan-result"));
+    } catch (error) {
+      Alert.alert("Gagal menambah tipe HP", errorMessage(error));
+    } finally {
+      setSavingNewModel(false);
+    }
+  }
 
   async function takeNativePhoto() {
     if (capturing || uploading) return;
@@ -689,11 +733,23 @@ export function ScanCameraScreen() {
 
         {codeLookup ? (
           codeLookup.unregisteredCode ? (
-            <Callout
-              title={`Kode ${codeLookup.code} belum ada di daftar tipe HP`}
-              message="Coba ketik nama seri atau merek HP, atau foto punggung HP lalu pilih mereknya."
-              tone="warning"
-            />
+            <View style={{ gap: 8 }}>
+              <Callout
+                title={`Kode ${codeLookup.code} belum ada di katalog`}
+                message="Anda bisa langsung mendaftarkan kode model baru ini ke katalog Cloudflare agar pindaian berikutnya langsung mengenalinya."
+                tone="warning"
+              />
+              <Button
+                label={`Daftarkan kode ${codeLookup.code}`}
+                variant="secondary"
+                compact
+                fullWidth
+                onPress={() => {
+                  setNewModelName("");
+                  setAddModelOpen(true);
+                }}
+              />
+            </View>
           ) : (
             <View style={{ gap: 6 }}>
               {codeLookup.candidates.map((item) => (
@@ -732,6 +788,63 @@ export function ScanCameraScreen() {
           </View>
         </View>
       </Card>
+
+      <Modal
+        visible={addModelOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setAddModelOpen(false);
+        }}
+      >
+        <ModalKeyboardFrame>
+          <View style={[styles.addModalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
+            <Text style={[styles.resultTitle, { color: palette.text }]}>Tambah tipe HP baru</Text>
+            <BodyText muted style={{ fontSize: 12 }}>
+              Kode model {codeLookup?.code ?? ""} akan disimpan ke katalog Cloudflare D1.
+            </BodyText>
+            <View style={styles.wrapRow}>
+              {POPULAR_BRAND_CHOICES.slice(0, 10).map((b) => (
+                <Chip key={b} label={b} selected={newBrand === b} onPress={() => setNewBrand(b)} small />
+              ))}
+            </View>
+            <Field
+              label="Merek HP"
+              value={newBrand}
+              onChangeText={setNewBrand}
+              placeholder="Contoh: Samsung, OPPO, Vivo"
+              returnKeyType="next"
+            />
+            <Field
+              label="Nama model"
+              value={newModelName}
+              onChangeText={setNewModelName}
+              placeholder="Contoh: Galaxy A16 5G"
+              returnKeyType="done"
+              keyboardScrollOffset={88}
+              onSubmitEditing={() => void registerNewCodeModel()}
+            />
+            <View style={styles.actions}>
+              <Button
+                label="Batal"
+                variant="ghost"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setAddModelOpen(false);
+                }}
+              />
+              <Button
+                label="Simpan model"
+                loading={savingNewModel}
+                disabled={!newBrand.trim() || !newModelName.trim()}
+                onPress={() => void registerNewCodeModel()}
+              />
+            </View>
+          </View>
+        </ModalKeyboardFrame>
+      </Modal>
     </AppShell>
   );
 }
@@ -1491,4 +1604,5 @@ const styles = StyleSheet.create({
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   rowTitle: { fontSize: 13, fontWeight: "700" },
+  addModalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: 20, gap: 12 },
 });

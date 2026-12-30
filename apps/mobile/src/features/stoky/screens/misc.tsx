@@ -503,6 +503,24 @@ export function ShopSettingsScreen() {
   const [footerDraft, setFooterDraft] = useState<string | null>(null);
   const [lowStockDraft, setLowStockDraft] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
+
+  async function refreshCatalog() {
+    if (refreshingCatalog) return;
+    setRefreshingCatalog(true);
+    try {
+      const res = await logixApi.refreshReferenceCatalog();
+      await queryClient.invalidateQueries({ queryKey: ["phone-models"] });
+      Alert.alert(
+        "Katalog referensi diperbarui",
+        `Total ${res.totalCatalog} model aktif (${res.addedModels} model baru, ${res.updatedModels} diperbarui, ${res.addedCodes} kode baru).`,
+      );
+    } catch (error) {
+      Alert.alert("Gagal memperbarui katalog", errorMessage(error));
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  }
 
   const [techModal, setTechModal] = useState(false);
   const [techName, setTechName] = useState("");
@@ -721,10 +739,16 @@ export function ShopSettingsScreen() {
           <Text style={[styles.rowTitle, { color: palette.text }]}>Antrean transaksi offline</Text>
           <Text style={[styles.linkText, { color: palette.primary }]}>{offline.queue.length} menunggu</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => router.push(route("reports"))} style={[styles.keyRow, { borderBottomColor: "transparent" }]}>
+        <Pressable accessibilityRole="button" onPress={() => router.push(route("reports"))} style={[styles.keyRow, { borderBottomColor: palette.border }]}>
           <Text style={[styles.rowTitle, { color: palette.text }]}>Ekspor arsip CSV</Text>
           <Text style={[styles.linkText, { color: palette.primary }]}>Buka laporan</Text>
         </Pressable>
+        <Button
+          label="Perbarui katalog referensi HP"
+          variant="secondary"
+          loading={refreshingCatalog}
+          onPress={() => void refreshCatalog()}
+        />
       </Card>
 
       <Card>

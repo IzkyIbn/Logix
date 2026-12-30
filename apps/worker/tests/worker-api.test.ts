@@ -512,4 +512,214 @@ test("Full Logix Worker API end-to-end flows", async () => {
     const text = new TextDecoder("utf-8").decode(bytes);
     assert.ok(text.includes(","), `Export ${type} should contain CSV columns`);
   }
+
+  // PRD completeness checks: import commit, compatibility manual link, movements date filter,
+  // services CRUD, customers CRUD, shop settings RBAC, profit/stock reports, custom model code,
+  // scan confirm & history, profile username change, password change, and account deletion with scans.
+  const importCommit = await api<{ createdCount: number; updatedCount: number; skippedCount: number }>(
+    "/api/spareparts/import/commit",
+    {
+      method: "POST",
+      token: ownerToken,
+      body: {
+        fileName: "stok.csv",
+        mode: "update",
+        rows: [
+          {
+            shop: "Kyy",
+            sku: "IMP-001",
+            name: "BATERAI REDMI NOTE 10 BN59",
+            category: "Baterai",
+            phoneBrands: "Xiaomi / Redmi",
+            partBrand: "ORI",
+            stockQty: 3,
+            lowStockThreshold: 1,
+            safeStockThreshold: 2,
+            costPrice: 65000,
+            sellPrice: 0,
+          },
+        ],
+      },
+    },
+  );
+  assert.equal(importCommit.status, 201);
+  assert.equal((importCommit.body as { data: { createdCount: number } }).data.createdCount, 1);
+
+  const importSkip = await api<{ createdCount: number; skippedCount: number }>("/api/spareparts/import/commit", {
+    method: "POST",
+    token: ownerToken,
+    body: {
+      fileName: "stok.csv",
+      mode: "skip",
+      rows: [
+        {
+          shop: "Kyy",
+          sku: "IMP-001",
+          name: "BATERAI REDMI NOTE 10 BN59",
+          category: "Baterai",
+          phoneBrands: "Xiaomi / Redmi",
+          partBrand: "ORI",
+          stockQty: 5,
+          lowStockThreshold: 1,
+          safeStockThreshold: 2,
+          costPrice: 65000,
+          sellPrice: 120000,
+        },
+      ],
+    },
+  });
+  assert.equal(importSkip.status, 201);
+  assert.equal((importSkip.body as { data: { skippedCount: number } }).data.skippedCount, 1);
+
+  const compatSet = await api<{ modelIds: string[] }>(`/api/spareparts/${partId}/compatibility`, {
+    method: "POST",
+    token: ownerToken,
+    body: { modelIds: ["model-samsung-galaxy-a12"] },
+  });
+  assert.equal(compatSet.status, 200);
+  const compatParts = await api<{ id: string }[]>("/api/phone-models/model-samsung-galaxy-a12/spareparts", {
+    token: ownerToken,
+  });
+  assert.equal(compatParts.status, 200);
+  assert.ok((compatParts.body as { data: { id: string }[] }).data.some((p) => p.id === partId));
+
+  const todayIso = new Date(Date.now() - 3600_000).toISOString();
+  const movFiltered = await api<unknown[]>(
+    `/api/spareparts/${partId}/movements?type=in&from=${encodeURIComponent(todayIso)}`,
+    { token: ownerToken },
+  );
+  assert.equal(movFiltered.status, 200);
+  assert.ok((movFiltered.body as { data: unknown[] }).data.length >= 1);
+
+  const svcCreate = await api<{ id: string }>("/api/services", {
+    method: "POST",
+    token: ownerToken,
+    body: { name: "Ganti Konektor Cas", defaultPrice: 85000, estimatedMinutes: 45 },
+  });
+  assert.equal(svcCreate.status, 201);
+  const svcId = (svcCreate.body as { data: { id: string } }).data.id;
+  const svcPatch = await api(`/api/services/${svcId}`, {
+    method: "PATCH",
+    token: ownerToken,
+    body: { defaultPrice: 95000 },
+  });
+  assert.equal(svcPatch.status, 200);
+  const svcDel = await api(`/api/services/${svcId}`, { method: "DELETE", token: ownerToken });
+  assert.equal(svcDel.status, 200);
+
+  const custCreate = await api<{ id: string }>("/api/customers", {
+    method: "POST",
+    token: ownerToken,
+    body: { name: "Rina Servis", phoneNumber: "081900001122", note: "Langganan" },
+  });
+  assert.equal(custCreate.status, 201);
+  const custId = (custCreate.body as { data: { id: string } }).data.id;
+  const custPatch = await api(`/api/customers/${custId}`, {
+    method: "PATCH",
+    token: ownerToken,
+    body: { note: "Langganan VIP" },
+  });
+  assert.equal(custPatch.status, 200);
+  const custTx = await api<unknown[]>(`/api/customers/${custId}/transactions`, { token: ownerToken });
+  assert.equal(custTx.status, 200);
+
+  const settingsPatch = await api("/api/settings", {
+    method: "PATCH",
+    token: ownerToken,
+    body: {
+      shopName: "Kyy Service Center",
+      shopAddress: "Jl. Merdeka 10",
+      shopPhone: "08123450000",
+      receiptFooter: "Garansi servis 7 hari.",
+      lowStockReminder: true,
+    },
+  });
+  assert.equal(settingsPatch.status, 200);
+
+  const profitRep = await api<{ grossProfit: number }>("/api/reports/profit?period=30d", { token: ownerToken });
+  assert.equal(profitRep.status, 200);
+  const stockRep = await api<{ summary: { item_count: number }; slowMoving: unknown[] }>(
+    "/api/reports/stock?period=30d",
+    { token: ownerToken },
+  );
+  assert.equal(stockRep.status, 200);
+  assert.ok((stockRep.body as { data: { summary: { item_count: number } } }).data.summary.item_count >= 2);
+
+  const newModel = await api<{ id: string }>("/api/phone-models", {
+    method: "POST",
+    token: ownerToken,
+    body: {
+      brand: "Samsung",
+      modelName: "Galaxy A99 Uji",
+      codes: [{ code: "SM-A999U" }],
+      cameraCount: 3,
+      cameraLayout: "3-vertikal",
+      cameraShape: "pil",
+      cameraPosition: "kiri_atas",
+      cameraModuleWidthRatio: 0.18,
+      flashPosition: "samping_kanan",
+      hasBackFingerprintSensor: false,
+      fingerprintPosition: "tidak_ada",
+    },
+  });
+  assert.equal(newModel.status, 201);
+  const newLookup = await api<{ codeMatch: string; candidates: { modelName: string }[] }>(
+    "/api/scans/lookup-code?code=SM-A999U",
+    { token: ownerToken },
+  );
+  assert.equal(newLookup.status, 200);
+  assert.equal((newLookup.body as { data: { codeMatch: string } }).data.codeMatch, "exact");
+  assert.equal((newLookup.body as { data: { candidates: { modelName: string }[] } }).data.candidates[0].modelName, "Galaxy A99 Uji");
+
+  const scanHistory = await api<unknown[]>("/api/scans/history", { token: ownerToken });
+  assert.equal(scanHistory.status, 200);
+  assert.ok((scanHistory.body as { data: unknown[] }).data.length >= 1);
+
+  // Test profile username change & password change session revocation
+  const profChange = await api<{ reauthenticationRequired: boolean }>("/api/auth/profile", {
+    method: "PATCH",
+    token: ownerToken,
+    body: { name: "Kyy Owner Updated", username: "kyy_renamed", phone: "081200001111" },
+  });
+  assert.equal(profChange.status, 200);
+  assert.equal((profChange.body as { data: { reauthenticationRequired: boolean } }).data.reauthenticationRequired, true);
+  const revokedAfterRename = await api("/api/auth/session", { token: ownerToken });
+  assert.equal(revokedAfterRename.status, 401);
+
+  const relogin = await api<{ token: string }>("/api/auth/login", {
+    method: "POST",
+    body: { username: "kyy_renamed", password: "Password123!" },
+  });
+  assert.equal(relogin.status, 200);
+  const renamedToken = (relogin.body as { data: { token: string } }).data.token;
+
+  const pwChange = await api<{ reauthenticationRequired: boolean }>("/api/auth/change-password", {
+    method: "POST",
+    token: renamedToken,
+    body: { currentPassword: "Password123!", newPassword: "NewPassword456!" },
+  });
+  assert.equal(pwChange.status, 200);
+  assert.equal((pwChange.body as { data: { reauthenticationRequired: boolean } }).data.reauthenticationRequired, true);
+
+  const loginOldPw = await api("/api/auth/login", {
+    method: "POST",
+    body: { username: "kyy_renamed", password: "Password123!" },
+  });
+  assert.equal(loginOldPw.status, 401);
+
+  const loginNewPw = await api<{ token: string }>("/api/auth/login", {
+    method: "POST",
+    body: { username: "kyy_renamed", password: "NewPassword456!" },
+  });
+  assert.equal(loginNewPw.status, 200);
+  const finalToken = (loginNewPw.body as { data: { token: string } }).data.token;
+
+  // Deleting an account that already owns scans, stock movements, and transactions must succeed cleanly.
+  const delOwner = await api<{ deleted: boolean }>("/api/auth/account", {
+    method: "DELETE",
+    token: finalToken,
+    body: { password: "NewPassword456!" },
+  });
+  assert.equal(delOwner.status, 200);
+  assert.equal((delOwner.body as { data: { deleted: boolean } }).data.deleted, true);
 });

@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
@@ -35,6 +35,7 @@ import {
   Chip,
   Divider,
   Field,
+  ModalKeyboardFrame,
   SectionTitle,
   StatCard,
   StateView,
@@ -42,6 +43,7 @@ import {
 import { logixApi } from "@/features/logix/api";
 import {
   useDashboardSummary,
+  usePhoneModels,
   useShopSettings,
   useSparepart,
   useSparepartMovements,
@@ -63,6 +65,7 @@ import { Dropdown, EntryModal, PartCard } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage } from "@/lib/api/client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
+import { useOfflineStatus } from "@/lib/offline-store";
 import { radius, shadows, space } from "@/theme/tokens";
 
 function cleanDigits(value: string) {
@@ -152,6 +155,7 @@ export function DashboardScreen() {
   const router = useRouter();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
+  const offline = useOfflineStatus();
   const settingsQuery = useShopSettings();
   const partsQuery = useSpareparts();
   const txQuery = useTransactions();
@@ -626,6 +630,28 @@ export function DashboardScreen() {
 
           <Card>
             <SectionTitle title="Grafik penjualan" action="Laporan lengkap" onAction={() => router.push(route("reports"))} />
+            <View style={[styles.kpiStrip, { borderColor: palette.border, backgroundColor: palette.bg }]}>
+              <View style={styles.kpiCell}>
+                <Text style={[styles.kpiLabel, { color: palette.caption }]}>PENJUALAN</Text>
+                <Text style={[styles.kpiValue, { color: palette.text }]} numberOfLines={1}>
+                  {formatCompactRupiah(summary.sales)}
+                </Text>
+              </View>
+              <View style={[styles.kpiDiv, { backgroundColor: palette.border }]} />
+              <View style={styles.kpiCell}>
+                <Text style={[styles.kpiLabel, { color: palette.caption }]}>TRANSAKSI</Text>
+                <Text style={[styles.kpiValue, { color: palette.text }]} numberOfLines={1}>
+                  {summary.transactions}
+                </Text>
+              </View>
+              <View style={[styles.kpiDiv, { backgroundColor: palette.border }]} />
+              <View style={styles.kpiCell}>
+                <Text style={[styles.kpiLabel, { color: palette.caption }]}>RATA-RATA</Text>
+                <Text style={[styles.kpiValue, { color: palette.text }]} numberOfLines={1}>
+                  {formatCompactRupiah(summary.averageTicket)}
+                </Text>
+              </View>
+            </View>
             {visibleBars.length > 0 ? (
               <>
                 <View style={styles.chartBars}>
@@ -718,6 +744,74 @@ export function DashboardScreen() {
 
           <View style={styles.twoCols}>
             <Card style={styles.halfCard}>
+              <SectionTitle title="5 Sparepart terlaris" />
+              {summary.bestSellingParts.length === 0 ? (
+                <BodyText muted style={{ fontSize: 13 }}>
+                  Belum ada sparepart terjual pada periode ini.
+                </BodyText>
+              ) : (
+                (() => {
+                  const topPartMax = Math.max(1, ...summary.bestSellingParts.map((item) => item.qty));
+                  return summary.bestSellingParts.slice(0, 5).map((item) => (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      onPress={() => router.push(route("stock-card", { id: item.id }))}
+                      style={styles.rankBarItem}
+                    >
+                      <View style={styles.miniRow}>
+                        <Text style={[styles.rowTitle, { color: palette.text, flex: 1 }]} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text style={[styles.rowValue, { color: palette.text }]}>{item.qty}x</Text>
+                      </View>
+                      <SmoothProgressBar
+                        progress={item.qty / topPartMax}
+                        trackColor={palette.border}
+                        fillColor={palette.yellow}
+                      />
+                      <Text style={[styles.rowSub, { color: palette.caption }]}>
+                        {item.sku} · {formatCompactRupiah(item.sales)}
+                      </Text>
+                    </Pressable>
+                  ));
+                })()
+              )}
+            </Card>
+            <Card style={styles.halfCard}>
+              <SectionTitle title="Jasa servis tersering" />
+              {summary.topServices.length === 0 ? (
+                <BodyText muted style={{ fontSize: 13 }}>
+                  Belum ada jasa servis tercatat pada periode ini.
+                </BodyText>
+              ) : (
+                (() => {
+                  const topSvcMax = Math.max(1, ...summary.topServices.map((item) => item.count));
+                  return summary.topServices.slice(0, 5).map((item) => (
+                    <View key={item.id} style={styles.rankBarItem}>
+                      <View style={styles.miniRow}>
+                        <Text style={[styles.rowTitle, { color: palette.text, flex: 1 }]} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text style={[styles.rowValue, { color: palette.text }]}>{item.count}x</Text>
+                      </View>
+                      <SmoothProgressBar
+                        progress={item.count / topSvcMax}
+                        trackColor={palette.border}
+                        fillColor={palette.dark}
+                      />
+                      <Text style={[styles.rowSub, { color: palette.caption }]}>
+                        {formatCompactRupiah(item.sales)}
+                      </Text>
+                    </View>
+                  ));
+                })()
+              )}
+            </Card>
+          </View>
+
+          <View style={styles.twoCols}>
+            <Card style={styles.halfCard}>
               <SectionTitle title="Komposisi pendapatan" />
               <RevenueDonut services={summary.composition.services} parts={summary.composition.parts} />
               <BodyText muted style={{ fontSize: 13 }}>
@@ -735,6 +829,12 @@ export function DashboardScreen() {
               </View>
             </Card>
           </View>
+
+          {summary.syncedAt || offline.lastSyncedAt ? (
+            <Text style={[styles.syncFootNote, { color: palette.caption }]}>
+              Terakhir diperbarui: {formatDateTime(summary.syncedAt || offline.lastSyncedAt || "")}
+            </Text>
+          ) : null}
         </>
       ) : null}
     </AppShell>
@@ -1579,15 +1679,79 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
 
 export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const palette = useThemeColors();
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<"all" | "7d" | "30d" | "month">("all");
+  const [compatOpen, setCompatOpen] = useState(false);
+  const [compatQuery, setCompatQuery] = useState("");
+  const [compatSelected, setCompatSelected] = useState<string[]>([]);
+  const [savingCompat, setSavingCompat] = useState(false);
+
   const allPartsQuery = useSpareparts();
+  const modelsQuery = usePhoneModels();
   const resolvedId = partId ?? allPartsQuery.data?.data.find((item) => item.sku === sku)?.id;
 
+  const fromIso = useMemo(() => {
+    if (dateRange === "all") return undefined;
+    const d = new Date();
+    if (dateRange === "month") d.setDate(1);
+    else d.setDate(d.getDate() - (dateRange === "30d" ? 29 : 6));
+    d.setHours(0, 0, 0, 0);
+    return d.toISOString();
+  }, [dateRange]);
+
+  const movementParams = useMemo(
+    () => ({
+      ...(typeFilter !== "all" ? { type: typeFilter } : {}),
+      ...(fromIso ? { from: fromIso } : {}),
+    }),
+    [typeFilter, fromIso],
+  );
+
   const detailQuery = useSparepart(resolvedId);
-  const movementsQuery = useSparepartMovements(resolvedId, typeFilter === "all" ? undefined : { type: typeFilter });
+  const movementsQuery = useSparepartMovements(
+    resolvedId,
+    Object.keys(movementParams).length ? movementParams : undefined,
+  );
   const part = detailQuery.data;
   const movements = movementsQuery.data ?? [];
+
+  const allModels = useMemo(() => modelsQuery.data?.data ?? [], [modelsQuery.data]);
+  const filteredModels = useMemo(() => {
+    const q = compatQuery.trim().toLowerCase();
+    if (!q) return allModels.slice(0, 20);
+    return allModels
+      .filter((m) => `${m.brand} ${m.model_name} ${m.model_codes ?? ""}`.toLowerCase().includes(q))
+      .slice(0, 20);
+  }, [allModels, compatQuery]);
+
+  function openCompatModal() {
+    if (!part) return;
+    setCompatSelected(part.compatibleModels.map((m) => m.id));
+    setCompatQuery("");
+    setCompatOpen(true);
+  }
+
+  async function saveCompatibility() {
+    if (!part || savingCompat) return;
+    Keyboard.dismiss();
+    setSavingCompat(true);
+    try {
+      await logixApi.setSparepartCompatibility(part.id, compatSelected);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["sparepart", part.id] }),
+        queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
+        queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
+      ]);
+      setCompatOpen(false);
+      Alert.alert("Kompatibilitas disimpan", `${compatSelected.length} tipe HP terhubung ke ${part.sku}.`);
+    } catch (error) {
+      Alert.alert("Gagal menyimpan kompatibilitas", errorMessage(error));
+    } finally {
+      setSavingCompat(false);
+    }
+  }
 
   return (
     <PageFrame
@@ -1644,8 +1808,8 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
           <Card>
             <SectionTitle
               title={`Kompatibel dengan ${part.compatibleModels.length} tipe HP`}
-              action="Cocokkan otomatis"
-              onAction={() => router.push(route("compatibility-extract"))}
+              action="Atur manual"
+              onAction={openCompatModal}
             />
             {part.compatibleModels.length === 0 ? (
               <BodyText muted style={{ fontSize: 13 }}>
@@ -1662,6 +1826,10 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                 ))}
               </View>
             )}
+            <View style={styles.wrapRow}>
+              <Button label="Atur tipe HP" variant="secondary" compact onPress={openCompatModal} />
+              <Button label="Cocokkan otomatis" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
+            </View>
           </Card>
 
           <Card>
@@ -1677,6 +1845,18 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                 ] as const
               ).map(([key, label]) => (
                 <Chip key={key} label={label} selected={typeFilter === key} onPress={() => setTypeFilter(key)} small />
+              ))}
+            </View>
+            <View style={styles.wrapRow}>
+              {(
+                [
+                  ["all", "Semua waktu"],
+                  ["7d", "7 hari"],
+                  ["30d", "30 hari"],
+                  ["month", "Bulan ini"],
+                ] as const
+              ).map(([key, label]) => (
+                <Chip key={key} label={label} selected={dateRange === key} onPress={() => setDateRange(key)} small />
               ))}
             </View>
             {movementsQuery.isLoading ? (
@@ -1720,6 +1900,79 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
               })
             )}
           </Card>
+
+          <Modal
+            visible={compatOpen}
+            transparent
+            statusBarTranslucent
+            animationType="fade"
+            onRequestClose={() => {
+              Keyboard.dismiss();
+              setCompatOpen(false);
+            }}
+          >
+            <ModalKeyboardFrame>
+              <View style={[styles.compatModalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
+                <Text style={[styles.compatModalTitle, { color: palette.text }]}>Atur tipe HP kompatibel</Text>
+                <BodyText muted style={{ fontSize: 12 }}>
+                  Pilih satu atau beberapa tipe HP untuk {part.sku} ({compatSelected.length} dipilih).
+                </BodyText>
+                <Field
+                  label="Cari tipe HP atau kode model"
+                  value={compatQuery}
+                  onChangeText={setCompatQuery}
+                  placeholder="Contoh: Galaxy A12, Redmi Note 10, OPPO A57"
+                  returnKeyType="search"
+                  keyboardScrollOffset={120}
+                />
+                <View style={styles.pickerList}>
+                  {filteredModels.map((model) => {
+                    const checked = compatSelected.includes(model.id);
+                    return (
+                      <Pressable
+                        key={model.id}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked }}
+                        onPress={() =>
+                          setCompatSelected((curr) =>
+                            curr.includes(model.id) ? curr.filter((idVal) => idVal !== model.id) : [...curr, model.id],
+                          )
+                        }
+                        style={[
+                          styles.pickerRow,
+                          {
+                            borderColor: checked ? palette.dark : palette.border,
+                            backgroundColor: checked ? palette.yellowSoft : palette.bg,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                            {model.brand} {model.model_name}
+                          </Text>
+                          <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
+                            {model.model_codes || "Tanpa kode"}
+                          </Text>
+                        </View>
+                        {checked ? <Check size={16} color={palette.dark} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.buttonRow}>
+                  <Button
+                    label="Batal"
+                    variant="ghost"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setCompatOpen(false);
+                    }}
+                  />
+                  <Button label="Simpan" loading={savingCompat} onPress={() => void saveCompatibility()} />
+                </View>
+              </View>
+            </ModalKeyboardFrame>
+          </Modal>
         </>
       )}
     </PageFrame>
@@ -2362,4 +2615,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  kpiStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: radius.field,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+  },
+  kpiCell: { flex: 1, alignItems: "center", gap: 2, minWidth: 0, paddingHorizontal: 4 },
+  kpiDiv: { width: 1, height: 26 },
+  kpiLabel: { fontSize: 9, fontWeight: "700", letterSpacing: 0.4 },
+  kpiValue: { fontSize: 13, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  rankBarItem: { gap: 4, paddingVertical: 4 },
+  syncFootNote: { fontSize: 11, textAlign: "center", paddingBottom: 4 },
+  compatModalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
+  compatModalTitle: { fontSize: 18, fontWeight: "700" },
 });
