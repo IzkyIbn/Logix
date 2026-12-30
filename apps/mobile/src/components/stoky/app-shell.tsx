@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Animated,
   Image,
@@ -7,13 +7,14 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePathname, useRouter } from "expo-router";
 import {
   ArrowRight,
@@ -94,8 +95,22 @@ export function AppShell({
   const offline = useOfflineStatus();
 
   const [query, setQuery] = useState("");
-  const keyboard = useKeyboardInset({ topOffset: insets.top });
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const topInset = Math.max(insets.top, Platform.OS === "android" ? RNStatusBar.currentHeight ?? 0 : 0);
+  const keyboard = useKeyboardInset({ topOffset: topInset });
   const [fabScale] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!pullRefreshing || refreshing) return;
+    const timer = setTimeout(() => setPullRefreshing(false), 450);
+    return () => clearTimeout(timer);
+  }, [pullRefreshing, refreshing]);
+
+  function handlePullRefresh() {
+    if (!onRefresh) return;
+    setPullRefreshing(true);
+    onRefresh();
+  }
 
   const searchEnabled = showSearchBar ?? screen === "dashboard";
 
@@ -211,7 +226,7 @@ export function AppShell({
   });
 
   return (
-    <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: topBg }]}>
+    <View style={[styles.safe, { backgroundColor: topBg, paddingTop: topInset }]}>
       <Animated.View
         onLayout={keyboard.onLayout}
         style={[
@@ -222,7 +237,7 @@ export function AppShell({
         <KeyboardAvoidingView
           style={styles.scroll}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
+          keyboardVerticalOffset={Platform.OS === "ios" ? topInset : 0}
         >
         <KeyboardAwareScrollView
           keyboard={keyboard}
@@ -236,8 +251,8 @@ export function AppShell({
           refreshControl={
             onRefresh ? (
               <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
+                refreshing={pullRefreshing}
+                onRefresh={handlePullRefresh}
                 tintColor={palette.dark}
                 colors={[palette.dark]}
               />
@@ -519,7 +534,7 @@ export function AppShell({
           </Animated.View>
         </Animated.View>
       </Animated.View>
-    </SafeAreaView>
+    </View>
   );
 }
 

@@ -5,12 +5,13 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { LogIn, UserPlus } from "lucide-react-native";
 import { LogixLogo, StorefrontMark } from "@/components/logix/logo";
@@ -26,7 +27,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const insets = useSafeAreaInsets();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
-  const keyboard = useKeyboardInset({ topOffset: insets.top });
+  const topInset = Math.max(insets.top, Platform.OS === "android" ? RNStatusBar.currentHeight ?? 0 : 0);
+  const keyboard = useKeyboardInset({ topOffset: topInset });
   const phoneRef = useRef<TextInputRef>(null);
   const usernameRef = useRef<TextInputRef>(null);
   const passwordRef = useRef<TextInputRef>(null);
@@ -98,7 +100,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   });
 
   return (
-    <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: palette.yellow }]}>
+    <View style={[styles.safe, { backgroundColor: palette.yellow, paddingTop: topInset }]}>
       <Animated.View
         onLayout={keyboard.onLayout}
         style={[styles.stage, { backgroundColor: palette.bg, paddingBottom: keyboard.animatedInset }]}
@@ -106,7 +108,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         <KeyboardAvoidingView
           style={styles.stage}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
+          keyboardVerticalOffset={Platform.OS === "ios" ? topInset : 0}
         >
           <KeyboardAwareScrollView
             keyboard={keyboard}
@@ -352,7 +354,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           </KeyboardAwareScrollView>
         </KeyboardAvoidingView>
       </Animated.View>
-    </SafeAreaView>
+    </View>
   );
 }
 
