@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ActivityIndicator,
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,8 +17,15 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertCircle, Eye, EyeOff, Inbox, RefreshCw, type LucideIcon } from "lucide-react-native";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
+import {
+  KeyboardAwareScrollView,
+  useKeyboardScroll,
+  type TextInputRef,
+  type ViewRef,
+} from "@/lib/keyboard-scroll";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { colors, radius, shadows, space, type } from "@/theme/tokens";
 
@@ -271,6 +278,11 @@ export function Field({
   keyboardType,
   rightHint,
   secureTextEntry,
+  inputRef,
+  keyboardScrollOffset,
+  onFocus,
+  onBlur,
+  onContentSizeChange,
   ...inputProps
 }: {
   label: string;
@@ -280,13 +292,18 @@ export function Field({
   multiline?: boolean;
   keyboardType?: KeyboardTypeOptions;
   rightHint?: string;
+  inputRef?: RefObject<TextInputRef | null>;
+  keyboardScrollOffset?: number;
 } & Omit<TextInputProps, "style" | "value" | "onChangeText" | "placeholder" | "multiline" | "keyboardType">) {
   const palette = useThemeColors();
+  const keyboardScroll = useKeyboardScroll();
+  const containerRef = useRef<ViewRef>(null);
   const [revealed, setRevealed] = useState(false);
   const isPasswordField = Boolean(secureTextEntry);
+  const scrollExtra = keyboardScrollOffset ?? (multiline ? 64 : 48);
 
   return (
-    <View style={styles.fieldWrap}>
+    <View ref={containerRef} style={styles.fieldWrap}>
       <View style={styles.fieldLabelRow}>
         <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
         {rightHint ? <Text style={[styles.fieldHint, { color: palette.caption }]}>{rightHint}</Text> : null}
@@ -299,6 +316,7 @@ export function Field({
           ]}
         >
           <TextInput
+            ref={inputRef}
             accessibilityLabel={label}
             value={value}
             onChangeText={onChangeText}
@@ -306,6 +324,14 @@ export function Field({
             placeholderTextColor={palette.textMuted}
             keyboardType={keyboardType}
             secureTextEntry={!revealed}
+            onFocus={(event) => {
+              keyboardScroll?.onInputFocus(containerRef.current, scrollExtra);
+              onFocus?.(event);
+            }}
+            onBlur={(event) => {
+              keyboardScroll?.onInputBlur(containerRef.current);
+              onBlur?.(event);
+            }}
             style={[styles.passwordInput, { color: palette.text }]}
             {...inputProps}
           />
@@ -325,6 +351,7 @@ export function Field({
         </View>
       ) : (
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label}
           value={value}
           onChangeText={onChangeText}
@@ -333,6 +360,18 @@ export function Field({
           keyboardType={keyboardType}
           multiline={multiline}
           textAlignVertical={multiline ? "top" : "center"}
+          onFocus={(event) => {
+            keyboardScroll?.onInputFocus(containerRef.current, scrollExtra);
+            onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            keyboardScroll?.onInputBlur(containerRef.current);
+            onBlur?.(event);
+          }}
+          onContentSizeChange={(event) => {
+            if (multiline) keyboardScroll?.onInputGrow(containerRef.current, scrollExtra);
+            onContentSizeChange?.(event);
+          }}
           style={[
             styles.input,
             { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
@@ -488,12 +527,29 @@ export function StateView({
   );
 }
 
-export function SmallTextInput({ accessibilityLabel, style, ...props }: TextInputProps) {
+export function SmallTextInput({
+  accessibilityLabel,
+  style,
+  onFocus,
+  onBlur,
+  ...props
+}: TextInputProps) {
   const palette = useThemeColors();
+  const keyboardScroll = useKeyboardScroll();
+  const inputRef = useRef<TextInputRef>(null);
   return (
     <TextInput
+      ref={inputRef}
       accessibilityLabel={accessibilityLabel}
       placeholderTextColor={palette.textMuted}
+      onFocus={(event) => {
+        keyboardScroll?.onInputFocus(inputRef.current);
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        keyboardScroll?.onInputBlur(inputRef.current);
+        onBlur?.(event);
+      }}
       style={[
         styles.smallInput,
         { borderColor: palette.borderStrong, color: palette.text, backgroundColor: palette.bg },
@@ -505,7 +561,8 @@ export function SmallTextInput({ accessibilityLabel, style, ...props }: TextInpu
 }
 
 export function ModalKeyboardFrame({ children }: { children: ReactNode }) {
-  const keyboard = useKeyboardInset();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardInset({ topOffset: 0 });
   const modalLift = keyboard.progress.interpolate({
     inputRange: [0, 1],
     outputRange: [0, -8],
@@ -519,15 +576,30 @@ export function ModalKeyboardFrame({ children }: { children: ReactNode }) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.modalKeyboardFlex}
       >
-        <ScrollView
-          contentContainerStyle={styles.modalKeyboardScroll}
+        <KeyboardAwareScrollView
+          keyboard={keyboard}
+          contentContainerStyle={[
+            styles.modalKeyboardScroll,
+            {
+              paddingTop: Math.max(space[4], insets.top + 12),
+              paddingBottom: keyboard.visible ? 44 : Math.max(space[4], insets.bottom + 16),
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
         >
-          <Animated.View style={{ transform: [{ translateY: modalLift }] }}>
-            {children}
-          </Animated.View>
-        </ScrollView>
+          <Pressable
+            accessible={false}
+            onPress={() => {
+              if (keyboard.visible) Keyboard.dismiss();
+            }}
+            style={styles.modalKeyboardTapCatch}
+          >
+            <Animated.View style={{ transform: [{ translateY: modalLift }] }}>
+              {children}
+            </Animated.View>
+          </Pressable>
+        </KeyboardAwareScrollView>
       </KeyboardAvoidingView>
     </Animated.View>
   );
@@ -544,7 +616,14 @@ const styles = StyleSheet.create({
   modalKeyboardScroll: {
     flexGrow: 1,
     justifyContent: "center",
-    padding: space[4],
+    paddingHorizontal: space[4],
+  },
+  modalKeyboardTapCatch: {
+    flexGrow: 1,
+    justifyContent: "center",
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
   },
   card: {
     backgroundColor: colors.surface,

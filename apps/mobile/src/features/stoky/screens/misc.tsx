@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Alert, Image, Modal, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, Image, Keyboard, Modal, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -34,6 +34,7 @@ import { formatCompactRupiah, formatDateTime, formatRupiah, formatShortDay } fro
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
 import { authClient, clearSession, displayUsername, updateSessionUser } from "@/lib/auth-client";
+import type { TextInputRef } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
 import { radius, space } from "@/theme/tokens";
 
@@ -233,6 +234,11 @@ export function ProfileScreen() {
   const [repeatPassword, setRepeatPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
 
+  const profileUsernameRef = useRef<TextInputRef>(null);
+  const profilePhoneRef = useRef<TextInputRef>(null);
+  const newPasswordRef = useRef<TextInputRef>(null);
+  const repeatPasswordRef = useRef<TextInputRef>(null);
+
   const name = nameDraft ?? user?.name ?? "";
   const username = usernameDraft ?? displayUsername(user);
   const phone = phoneDraft ?? user?.phone ?? "";
@@ -275,6 +281,7 @@ export function ProfileScreen() {
 
   async function saveProfile() {
     if (!name.trim() || !username.trim() || savingProfile) return;
+    Keyboard.dismiss();
     setSavingProfile(true);
     try {
       const updated = await logixApi.updateProfile({
@@ -312,6 +319,7 @@ export function ProfileScreen() {
 
   async function savePassword() {
     if (savingPassword) return;
+    Keyboard.dismiss();
     if (!oldPassword || !newPassword || !repeatPassword) {
       Alert.alert("Data belum lengkap", "Isi kata sandi lama, kata sandi baru, dan konfirmasinya.");
       return;
@@ -372,9 +380,36 @@ export function ProfileScreen() {
           <Button label="Ambil foto" icon={Camera} variant="secondary" compact loading={uploadingPhoto} onPress={() => void choosePhoto("camera")} />
           <Button label="Pilih galeri" icon={ImagePlus} variant="secondary" compact loading={uploadingPhoto} onPress={() => void choosePhoto("gallery")} />
         </View>
-        <Field label="Nama" value={name} onChangeText={setNameDraft} />
-        <Field label="Username" value={username} onChangeText={setUsernameDraft} autoCapitalize="none" autoCorrect={false} placeholder="contoh: kyy_servis" />
-        <Field label="Nomor HP" value={phone} onChangeText={setPhoneDraft} keyboardType="phone-pad" placeholder="08..." />
+        <Field
+          label="Nama"
+          value={name}
+          onChangeText={setNameDraft}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => profileUsernameRef.current?.focus()}
+        />
+        <Field
+          inputRef={profileUsernameRef}
+          label="Username"
+          value={username}
+          onChangeText={setUsernameDraft}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="contoh: kyy_servis"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => profilePhoneRef.current?.focus()}
+        />
+        <Field
+          inputRef={profilePhoneRef}
+          label="Nomor HP"
+          value={phone}
+          onChangeText={setPhoneDraft}
+          keyboardType="phone-pad"
+          placeholder="08..."
+          returnKeyType="done"
+          keyboardScrollOffset={88}
+        />
         <Button label="Simpan profil" icon={Check} loading={savingProfile} onPress={() => void saveProfile()} />
       </Card>
 
@@ -385,11 +420,47 @@ export function ProfileScreen() {
         </BodyText>
         {passwordOpen ? (
           <>
-            <Field label="Kata sandi lama" value={oldPassword} onChangeText={setOldPassword} secureTextEntry autoCapitalize="none" />
-            <Field label="Kata sandi baru (min 8 karakter)" value={newPassword} onChangeText={setNewPassword} secureTextEntry autoCapitalize="none" />
-            <Field label="Ulangi kata sandi baru" value={repeatPassword} onChangeText={setRepeatPassword} secureTextEntry autoCapitalize="none" />
+            <Field
+              label="Kata sandi lama"
+              value={oldPassword}
+              onChangeText={setOldPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => newPasswordRef.current?.focus()}
+            />
+            <Field
+              inputRef={newPasswordRef}
+              label="Kata sandi baru (min 8 karakter)"
+              value={newPassword}
+              onChangeText={setNewPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => repeatPasswordRef.current?.focus()}
+            />
+            <Field
+              inputRef={repeatPasswordRef}
+              label="Ulangi kata sandi baru"
+              value={repeatPassword}
+              onChangeText={setRepeatPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              returnKeyType="done"
+              keyboardScrollOffset={96}
+              onSubmitEditing={() => void savePassword()}
+            />
             <View style={styles.profileActions}>
-              <Button label="Batal" variant="ghost" onPress={() => setPasswordOpen(false)} />
+              <Button
+                label="Batal"
+                variant="ghost"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setPasswordOpen(false);
+                }}
+              />
               <Button label="Simpan kata sandi" loading={savingPassword} onPress={() => void savePassword()} />
             </View>
           </>
@@ -439,6 +510,9 @@ export function ShopSettingsScreen() {
   const [techPhone, setTechPhone] = useState("");
   const [techPassword, setTechPassword] = useState("");
   const [savingTech, setSavingTech] = useState(false);
+  const techUsernameRef = useRef<TextInputRef>(null);
+  const techPhoneRef = useRef<TextInputRef>(null);
+  const techPasswordRef = useRef<TextInputRef>(null);
 
   const shopName = shopNameDraft ?? settingsQuery.data?.shop_name ?? "Kyy";
   const phone = phoneDraft ?? settingsQuery.data?.shop_phone ?? "";
@@ -448,6 +522,7 @@ export function ShopSettingsScreen() {
 
   async function saveSettings() {
     if (!isOwner || saving) return;
+    Keyboard.dismiss();
     if (!shopName.trim()) {
       Alert.alert("Nama toko wajib diisi", "Masukkan nama toko yang tampil di struk.");
       return;
@@ -477,6 +552,7 @@ export function ShopSettingsScreen() {
 
   async function addTechnician() {
     if (savingTech) return;
+    Keyboard.dismiss();
     if (!techName.trim() || !techUsername.trim() || techPassword.length < 8) {
       Alert.alert("Data belum lengkap", "Isi nama, username, dan kata sandi minimal 8 karakter.");
       return;
@@ -548,7 +624,15 @@ export function ShopSettingsScreen() {
           <Field label="Nomor HP toko" value={phone} onChangeText={setPhoneDraft} keyboardType="phone-pad" editable={isOwner} placeholder="08..." />
         </View>
         <Field label="Alamat toko" value={address} onChangeText={setAddressDraft} editable={isOwner} placeholder="Alamat toko yang dicetak di struk" />
-        <Field label="Footer struk" value={footer} onChangeText={setFooterDraft} editable={isOwner} multiline placeholder="Catatan terima kasih atau garansi servis" />
+        <Field
+          label="Footer struk"
+          value={footer}
+          onChangeText={setFooterDraft}
+          editable={isOwner}
+          multiline
+          placeholder="Catatan terima kasih atau garansi servis"
+          keyboardScrollOffset={84}
+        />
 
         <Pressable
           accessibilityRole="switch"
@@ -660,16 +744,71 @@ export function ShopSettingsScreen() {
         <DeleteAccountButton />
       </Card>
 
-      <Modal visible={techModal} transparent animationType="fade" onRequestClose={() => setTechModal(false)}>
+      <Modal
+        visible={techModal}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setTechModal(false);
+        }}
+      >
         <ModalKeyboardFrame>
           <View style={[styles.modalCard, { borderColor: palette.focus, backgroundColor: palette.raised }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>Tambah akun teknisi</Text>
-            <Field label="Nama teknisi" value={techName} onChangeText={setTechName} placeholder="Nama lengkap" />
-            <Field label="Username login" value={techUsername} onChangeText={setTechUsername} autoCapitalize="none" autoCorrect={false} placeholder="contoh: andi_teknisi" />
-            <Field label="Nomor HP (opsional)" value={techPhone} onChangeText={setTechPhone} keyboardType="phone-pad" placeholder="08..." />
-            <Field label="Kata sandi awal (min 8 karakter)" value={techPassword} onChangeText={setTechPassword} secureTextEntry autoCapitalize="none" />
+            <Field
+              label="Nama teknisi"
+              value={techName}
+              onChangeText={setTechName}
+              placeholder="Nama lengkap"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => techUsernameRef.current?.focus()}
+            />
+            <Field
+              inputRef={techUsernameRef}
+              label="Username login"
+              value={techUsername}
+              onChangeText={setTechUsername}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="contoh: andi_teknisi"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => techPhoneRef.current?.focus()}
+            />
+            <Field
+              inputRef={techPhoneRef}
+              label="Nomor HP (opsional)"
+              value={techPhone}
+              onChangeText={setTechPhone}
+              keyboardType="phone-pad"
+              placeholder="08..."
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => techPasswordRef.current?.focus()}
+            />
+            <Field
+              inputRef={techPasswordRef}
+              label="Kata sandi awal (min 8 karakter)"
+              value={techPassword}
+              onChangeText={setTechPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              returnKeyType="done"
+              keyboardScrollOffset={88}
+              onSubmitEditing={() => void addTechnician()}
+            />
             <View style={styles.profileActions}>
-              <Button label="Batal" variant="ghost" onPress={() => setTechModal(false)} />
+              <Button
+                label="Batal"
+                variant="ghost"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setTechModal(false);
+                }}
+              />
               <Button label="Buat akun teknisi" loading={savingTech} onPress={() => void addTechnician()} />
             </View>
           </View>
@@ -728,7 +867,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   linkText: { fontSize: 12, fontWeight: "700" },
-  modalScrim: { flex: 1, padding: space[4], backgroundColor: "rgba(33,33,33,0.58)", justifyContent: "center" },
   modalCard: { padding: space[4], gap: space[3], borderRadius: radius.sheet, borderWidth: 1 },
   modalTitle: { fontSize: 19, fontWeight: "800" },
 });

@@ -1,5 +1,5 @@
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
+import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
@@ -62,6 +62,7 @@ import {
 import { Dropdown, EntryModal, PartCard } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage } from "@/lib/api/client";
+import type { TextInputRef } from "@/lib/keyboard-scroll";
 import { radius, shadows, space } from "@/theme/tokens";
 
 function cleanDigits(value: string) {
@@ -910,6 +911,8 @@ export function SparepartsScreen({
               value={query}
               onChangeText={setQuery}
               placeholder="Nama utuh, SKU, kategori, merek HP, kode..."
+              returnKeyType="search"
+              keyboardScrollOffset={110}
             />
 
             <View style={styles.stockToolbar}>
@@ -943,6 +946,7 @@ export function SparepartsScreen({
               </View>
               <ScrollView
                 horizontal
+                keyboardShouldPersistTaps="handled"
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.utilityChipsRow}
               >
@@ -1135,6 +1139,15 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
   const [safeAt, setSafeAt] = useState(String(existing?.safeStockThreshold ?? 2));
   const [saving, setSaving] = useState(false);
 
+  const skuRef = useRef<TextInputRef>(null);
+  const shopRef = useRef<TextInputRef>(null);
+  const rackRef = useRef<TextInputRef>(null);
+  const costRef = useRef<TextInputRef>(null);
+  const sellRef = useRef<TextInputRef>(null);
+  const stockRef = useRef<TextInputRef>(null);
+  const lowRef = useRef<TextInputRef>(null);
+  const safeRef = useRef<TextInputRef>(null);
+
   const parsedCost = Number(cost.replace(/[^\d]/g, "")) || 0;
   const parsedSell = Number(sell.replace(/[^\d]/g, "")) || 0;
   const parsedStock = Number(stock.replace(/[^\d]/g, "")) || 0;
@@ -1143,6 +1156,7 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
 
   async function save() {
     if (saving) return;
+    Keyboard.dismiss();
     if (!name.trim() || !sku.trim()) {
       Alert.alert("Data belum lengkap", "Isi nama barang dan SKU terlebih dulu.");
       return;
@@ -1202,24 +1216,117 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
   return (
     <Card>
       <SectionTitle title="Informasi barang" />
-      <Field label="Nama barang utuh" value={name} onChangeText={setName} placeholder="Contoh: LCD+TS REDMI NOTE 10 BLACK ORI SUPER/47152" />
+      <Field
+        label="Nama barang utuh"
+        value={name}
+        onChangeText={setName}
+        placeholder="Contoh: LCD+TS REDMI NOTE 10 BLACK ORI SUPER/47152"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => skuRef.current?.focus()}
+      />
       <View style={styles.filters}>
-        <Field label="SKU" value={sku} onChangeText={setSku} placeholder="SKU-076" autoCapitalize="characters" />
-        <Field label="Toko / cabang" value={shop} onChangeText={setShop} placeholder="Kyy" />
+        <Field
+          inputRef={skuRef}
+          label="SKU"
+          value={sku}
+          onChangeText={setSku}
+          placeholder="SKU-076"
+          autoCapitalize="characters"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => shopRef.current?.focus()}
+        />
+        <Field
+          inputRef={shopRef}
+          label="Toko / cabang"
+          value={shop}
+          onChangeText={setShop}
+          placeholder="Kyy"
+          returnKeyType="next"
+        />
       </View>
       <View style={styles.filters}>
         <Dropdown label="Kategori" value={category} options={[...DEFAULT_CATEGORIES]} onSelect={setCategory} />
-        <Field label="Merek part" value={partBrand} onChangeText={setPartBrand} placeholder="ORI Super / Black Meetoo" />
+        <Field
+          label="Merek part"
+          value={partBrand}
+          onChangeText={setPartBrand}
+          placeholder="ORI Super / Black Meetoo"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => rackRef.current?.focus()}
+        />
       </View>
-      <Field label="Lokasi rak" value={rack} onChangeText={setRack} placeholder="Contoh: Rak A2" />
+      <Field
+        inputRef={rackRef}
+        label="Lokasi rak"
+        value={rack}
+        onChangeText={setRack}
+        placeholder="Contoh: Rak A2"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => costRef.current?.focus()}
+      />
       <View style={styles.filters}>
-        <Field label="Harga modal (Rp)" value={cost} onChangeText={(v) => setCost(cleanDigits(v))} keyboardType="numeric" placeholder="0" />
-        <Field label="Harga jual (Rp)" value={sell} onChangeText={(v) => setSell(cleanDigits(v))} keyboardType="numeric" placeholder="0 (belum diisi)" />
+        <Field
+          inputRef={costRef}
+          label="Harga modal (Rp)"
+          value={cost}
+          onChangeText={(v) => setCost(cleanDigits(v))}
+          keyboardType="numeric"
+          placeholder="0"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => sellRef.current?.focus()}
+        />
+        <Field
+          inputRef={sellRef}
+          label="Harga jual (Rp)"
+          value={sell}
+          onChangeText={(v) => setSell(cleanDigits(v))}
+          keyboardType="numeric"
+          placeholder="0 (belum diisi)"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => stockRef.current?.focus()}
+        />
       </View>
       <View style={styles.filters}>
-        <Field label={editing ? "Stok saat ini" : "Stok awal"} value={stock} onChangeText={(v) => setStock(cleanDigits(v))} keyboardType="numeric" placeholder="0" />
-        <Field label="Menipis <=" value={lowAt} onChangeText={(v) => setLowAt(cleanDigits(v))} keyboardType="numeric" placeholder="1" />
-        <Field label="Aman >=" value={safeAt} onChangeText={(v) => setSafeAt(cleanDigits(v))} keyboardType="numeric" placeholder="2" />
+        <Field
+          inputRef={stockRef}
+          label={editing ? "Stok saat ini" : "Stok awal"}
+          value={stock}
+          onChangeText={(v) => setStock(cleanDigits(v))}
+          keyboardType="numeric"
+          placeholder="0"
+          returnKeyType="next"
+          submitBehavior="submit"
+          keyboardScrollOffset={84}
+          onSubmitEditing={() => lowRef.current?.focus()}
+        />
+        <Field
+          inputRef={lowRef}
+          label="Menipis <="
+          value={lowAt}
+          onChangeText={(v) => setLowAt(cleanDigits(v))}
+          keyboardType="numeric"
+          placeholder="1"
+          returnKeyType="next"
+          submitBehavior="submit"
+          keyboardScrollOffset={84}
+          onSubmitEditing={() => safeRef.current?.focus()}
+        />
+        <Field
+          inputRef={safeRef}
+          label="Aman >="
+          value={safeAt}
+          onChangeText={(v) => setSafeAt(cleanDigits(v))}
+          keyboardType="numeric"
+          placeholder="2"
+          returnKeyType="done"
+          keyboardScrollOffset={84}
+        />
       </View>
 
       <SectionTitle title="Merek HP kompatibel" />
@@ -1301,6 +1408,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
 
   async function submit() {
     if (!selected || saving) return;
+    Keyboard.dismiss();
     if (qtyNum < 1) {
       Alert.alert("Jumlah tidak valid", "Masukkan jumlah unit minimal 1.");
       return;
@@ -1362,7 +1470,14 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
       ) : (
         <Card>
           <SectionTitle title={incoming ? "Pilih barang masuk" : "Pilih barang keluar"} />
-          <Field label="Cari barang (SKU atau nama)" value={search} onChangeText={setSearch} placeholder="Ketik SKU atau nama barang..." />
+          <Field
+            label="Cari barang (SKU atau nama)"
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Ketik SKU atau nama barang..."
+            returnKeyType="search"
+            keyboardScrollOffset={170}
+          />
           <View style={styles.pickerList}>
             {filteredParts.map((item) => {
               const active = item.id === selected.id;
@@ -1371,6 +1486,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
                   key={item.id}
                   accessibilityRole="button"
                   onPress={() => {
+                    Keyboard.dismiss();
                     setSelectedId(item.id);
                     setUnitCostInput(null);
                   }}
@@ -1400,14 +1516,35 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
           />
 
           <View style={styles.filters}>
-            <Field label="Jumlah unit" value={quantity} onChangeText={setQuantity} keyboardType="numeric" />
+            <Field
+              label="Jumlah unit"
+              value={quantity}
+              onChangeText={(v) => setQuantity(cleanDigits(v))}
+              keyboardType="numeric"
+              returnKeyType="next"
+              keyboardScrollOffset={80}
+            />
             {incoming ? (
-              <Field label="Harga modal (Rp)" value={unitCost} onChangeText={setUnitCostInput} keyboardType="numeric" />
+              <Field
+                label="Harga modal (Rp)"
+                value={unitCost}
+                onChangeText={(v) => setUnitCostInput(cleanDigits(v))}
+                keyboardType="numeric"
+                returnKeyType="next"
+                keyboardScrollOffset={80}
+              />
             ) : null}
           </View>
 
           {incoming ? (
-            <Field label="Pemasok (opsional)" value={supplier} onChangeText={setSupplier} placeholder="Nama pemasok atau toko grosir" />
+            <Field
+              label="Pemasok (opsional)"
+              value={supplier}
+              onChangeText={setSupplier}
+              placeholder="Nama pemasok atau toko grosir"
+              returnKeyType="next"
+              keyboardScrollOffset={80}
+            />
           ) : (
             <View style={styles.wrapRow}>
               {["Rusak", "Hilang", "Retur pemasok", "Dipakai sendiri"].map((item) => (
@@ -1416,7 +1553,14 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
             </View>
           )}
 
-          <Field label="Catatan (opsional)" value={note} onChangeText={setNote} placeholder="Tambahkan detail jika perlu" />
+          <Field
+            label="Catatan (opsional)"
+            value={note}
+            onChangeText={setNote}
+            placeholder="Tambahkan detail jika perlu"
+            returnKeyType="done"
+            keyboardScrollOffset={92}
+          />
 
           <View style={styles.buttonRow}>
             <Button label="Batal" variant="ghost" onPress={() => router.back()} />

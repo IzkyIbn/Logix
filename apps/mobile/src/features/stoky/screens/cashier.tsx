@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Alert, Modal, Pressable, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { Alert, Keyboard, Modal, Pressable, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -62,6 +62,7 @@ import {
 } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, isNetworkError } from "@/lib/api/client";
+import type { TextInputRef } from "@/lib/keyboard-scroll";
 import {
   enqueueOfflineTransaction,
   removeOfflineTransaction,
@@ -223,6 +224,7 @@ export function CashierScreen() {
 
   async function submit() {
     if (submitting) return;
+    Keyboard.dismiss();
     const items: CreateTransactionInput["items"] = [
       ...Object.entries(partQty)
         .filter(([, qty]) => qty > 0)
@@ -348,6 +350,8 @@ export function CashierScreen() {
           }}
           placeholder="Nama pelanggan"
           autoCapitalize="words"
+          returnKeyType="next"
+          keyboardScrollOffset={150}
         />
         {matchingCustomers.length > 0 ? (
           <View style={[styles.choiceBox, { backgroundColor: palette.bg, borderColor: palette.border }]}>
@@ -356,6 +360,7 @@ export function CashierScreen() {
                 key={c.id}
                 accessibilityRole="button"
                 onPress={() => {
+                  Keyboard.dismiss();
                   setSelectedCustomerId(c.id);
                   setCustomerName(c.name);
                   setCustomerPhone(c.phone_number ?? "");
@@ -382,6 +387,8 @@ export function CashierScreen() {
             if (!value.trim()) setSelectedModelId(undefined);
           }}
           placeholder="Contoh: Galaxy A12, SM-A125F, Redmi Note 10"
+          returnKeyType="search"
+          keyboardScrollOffset={190}
         />
         {selectedModel ? (
           <Callout
@@ -397,6 +404,7 @@ export function CashierScreen() {
                 key={model.id}
                 accessibilityRole="button"
                 onPress={() => {
+                  Keyboard.dismiss();
                   setSelectedModelId(model.id);
                   setModelQuery(`${model.brand} ${model.model_name}`);
                 }}
@@ -412,7 +420,14 @@ export function CashierScreen() {
           </View>
         ) : null}
 
-        <Field label="Keluhan pelanggan" value={complaint} onChangeText={setComplaint} placeholder="Contoh: LCD pecah, tidak bisa ngecas" multiline />
+        <Field
+          label="Keluhan pelanggan"
+          value={complaint}
+          onChangeText={setComplaint}
+          placeholder="Contoh: LCD pecah, tidak bisa ngecas"
+          multiline
+          keyboardScrollOffset={76}
+        />
       </Card>
 
       <Card>
@@ -474,7 +489,14 @@ export function CashierScreen() {
           )
         ) : null}
 
-        <Field label="Cari sparepart lain (SKU atau nama)" value={partSearch} onChangeText={setPartSearch} placeholder="Ketik SKU atau nama barang untuk ditambahkan..." />
+        <Field
+          label="Cari sparepart lain (SKU atau nama)"
+          value={partSearch}
+          onChangeText={setPartSearch}
+          placeholder="Ketik SKU atau nama barang untuk ditambahkan..."
+          returnKeyType="search"
+          keyboardScrollOffset={180}
+        />
         {extraParts.map((part) => (
           <View key={part.id} style={[styles.partLine, { borderBottomColor: palette.border }]}>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -497,8 +519,23 @@ export function CashierScreen() {
         <KeyValue label="Subtotal jasa" value={formatRupiah(subtotalServices)} mono />
         <KeyValue label="Subtotal sparepart" value={formatRupiah(subtotalParts)} mono />
         <View style={styles.twoFields}>
-          <Field label="Diskon (Rp)" value={discountText} onChangeText={(v) => setDiscountText(cleanDigits(v))} keyboardType="numeric" placeholder="0" />
-          <Field label="Catatan (opsional)" value={note} onChangeText={setNote} placeholder="Garansi 7 hari, dll." />
+          <Field
+            label="Diskon (Rp)"
+            value={discountText}
+            onChangeText={(v) => setDiscountText(cleanDigits(v))}
+            keyboardType="numeric"
+            placeholder="0"
+            returnKeyType="next"
+            keyboardScrollOffset={96}
+          />
+          <Field
+            label="Catatan (opsional)"
+            value={note}
+            onChangeText={setNote}
+            placeholder="Garansi 7 hari, dll."
+            returnKeyType="done"
+            keyboardScrollOffset={96}
+          />
         </View>
         <View style={styles.wrapRow}>
           {(
@@ -519,6 +556,8 @@ export function CashierScreen() {
             onChangeText={(v) => setPaidText(cleanDigits(v))}
             keyboardType="numeric"
             placeholder={String(total)}
+            returnKeyType="done"
+            keyboardScrollOffset={104}
           />
         ) : null}
         <Divider />
@@ -762,7 +801,14 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
 
       {showFilters ? (
         <Card>
-          <Field label="Cari invoice, pelanggan, atau tipe HP" value={query} onChangeText={setQuery} placeholder="Contoh: INV-2026..." />
+          <Field
+            label="Cari invoice, pelanggan, atau tipe HP"
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Contoh: INV-2026..."
+            returnKeyType="search"
+            keyboardScrollOffset={120}
+          />
           <View style={styles.wrapRow}>
             {(
               [
@@ -939,6 +985,7 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
 
   async function submitPayment() {
     if (!tx || busy) return;
+    Keyboard.dismiss();
     const paidAmount = paidInput.trim() ? Number(paidInput.replace(/[^\d]/g, "")) || 0 : tx.total;
     if (paidAmount < tx.total) {
       Alert.alert("Nominal kurang", `Total tagihan ${formatRupiah(tx.total)}.`);
@@ -1064,7 +1111,16 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
             </View>
           </Card>
 
-          <Modal visible={payModal} transparent animationType="fade" onRequestClose={() => setPayModal(false)}>
+          <Modal
+            visible={payModal}
+            transparent
+            statusBarTranslucent
+            animationType="fade"
+            onRequestClose={() => {
+              Keyboard.dismiss();
+              setPayModal(false);
+            }}
+          >
             <ModalKeyboardFrame>
               <View style={[styles.modalCard, { backgroundColor: palette.raised, borderColor: palette.focus }]}>
                 <Text style={[styles.modalTitle, { color: palette.text }]}>Pelunasan {tx.invoice_no}</Text>
@@ -1080,9 +1136,24 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
                     <Chip key={key} label={label} selected={payMethod === key} onPress={() => setPayMethod(key)} small />
                   ))}
                 </View>
-                <Field label="Jumlah dibayar (Rp)" value={paidInput} onChangeText={setPaidInput} keyboardType="numeric" />
+                <Field
+                  label="Jumlah dibayar (Rp)"
+                  value={paidInput}
+                  onChangeText={(v) => setPaidInput(cleanDigits(v))}
+                  keyboardType="numeric"
+                  returnKeyType="done"
+                  keyboardScrollOffset={84}
+                  onSubmitEditing={() => void submitPayment()}
+                />
                 <View style={styles.actionLine}>
-                  <Button label="Batal" variant="ghost" onPress={() => setPayModal(false)} />
+                  <Button
+                    label="Batal"
+                    variant="ghost"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPayModal(false);
+                    }}
+                  />
                   <Button label="Konfirmasi lunas" loading={busy} onPress={() => void submitPayment()} />
                 </View>
               </View>
@@ -1106,6 +1177,8 @@ export function CustomersScreen() {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerDto | null>(null);
+  const customerPhoneRef = useRef<TextInputRef>(null);
+  const customerNoteRef = useRef<TextInputRef>(null);
 
   const listQuery = useCustomers(query.trim() || undefined);
   const historyQuery = useCustomerTransactions(selectedCustomer?.id);
@@ -1121,6 +1194,7 @@ export function CustomersScreen() {
 
   async function saveCustomer() {
     if (!name.trim() || saving) return;
+    Keyboard.dismiss();
     setSaving(true);
     try {
       const payload = {
@@ -1149,7 +1223,14 @@ export function CustomersScreen() {
       onRefresh={() => void listQuery.refetch()}
     >
       <Card>
-        <Field label="Cari nama atau nomor HP" value={query} onChangeText={setQuery} placeholder="Ketik nama atau 08..." />
+        <Field
+          label="Cari nama atau nomor HP"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Ketik nama atau 08..."
+          returnKeyType="search"
+          keyboardScrollOffset={140}
+        />
         <SectionTitle title={`${customers.length} pelanggan`} action="Tambah pelanggan" onAction={() => openForm()} />
         {listQuery.isLoading ? (
           <StateView kind="loading" title="Memuat data pelanggan" />
@@ -1222,15 +1303,57 @@ export function CustomersScreen() {
         </Card>
       ) : null}
 
-      <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
+      <Modal
+        visible={modalOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setModalOpen(false);
+        }}
+      >
         <ModalKeyboardFrame>
           <View style={[styles.modalCard, { backgroundColor: palette.raised, borderColor: palette.focus }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>{editing ? "Edit pelanggan" : "Tambah pelanggan"}</Text>
-            <Field label="Nama pelanggan" value={name} onChangeText={setName} placeholder="Nama lengkap" />
-            <Field label="Nomor HP" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="08..." />
-            <Field label="Catatan" value={note} onChangeText={setNote} placeholder="Catatan khusus pelanggan" multiline />
+            <Field
+              label="Nama pelanggan"
+              value={name}
+              onChangeText={setName}
+              placeholder="Nama lengkap"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => customerPhoneRef.current?.focus()}
+            />
+            <Field
+              inputRef={customerPhoneRef}
+              label="Nomor HP"
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              placeholder="08..."
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => customerNoteRef.current?.focus()}
+            />
+            <Field
+              inputRef={customerNoteRef}
+              label="Catatan"
+              value={note}
+              onChangeText={setNote}
+              placeholder="Catatan khusus pelanggan"
+              multiline
+              keyboardScrollOffset={84}
+            />
             <View style={styles.actionLine}>
-              <Button label="Batal" variant="ghost" onPress={() => setModalOpen(false)} />
+              <Button
+                label="Batal"
+                variant="ghost"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setModalOpen(false);
+                }}
+              />
               <Button label="Simpan" loading={saving} onPress={() => void saveCustomer()} />
             </View>
           </View>
@@ -1612,7 +1735,6 @@ const styles = StyleSheet.create({
   customerAvatar: { width: 40, height: 40, borderWidth: 1, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   customerInitial: { fontWeight: "800", fontSize: 12 },
   trashHit: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  modalScrim: { flex: 1, padding: space[4], backgroundColor: "rgba(33,33,33,0.58)", justifyContent: "center" },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[4], gap: space[3] },
   modalTitle: { fontSize: 19, fontWeight: "800" },
   paperCard: {

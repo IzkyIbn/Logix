@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, Keyboard, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react-native";
@@ -19,6 +19,7 @@ import { formatRupiah, type ServiceCatalogDto } from "@/features/logix/types";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
+import type { TextInputRef } from "@/lib/keyboard-scroll";
 import { radius, space } from "@/theme/tokens";
 
 const route = (screen: string, extra?: Record<string, string>) => ({
@@ -45,6 +46,8 @@ export function ServicesScreen() {
   const [servicePrice, setServicePrice] = useState("");
   const [minutes, setMinutes] = useState("");
   const [saving, setSaving] = useState(false);
+  const priceRef = useRef<TextInputRef>(null);
+  const minutesRef = useRef<TextInputRef>(null);
 
   function openService(service?: ServiceCatalogDto) {
     setEditing(service ?? null);
@@ -56,6 +59,7 @@ export function ServicesScreen() {
 
   async function saveService() {
     if (!serviceName.trim() || saving) return;
+    Keyboard.dismiss();
     setSaving(true);
     try {
       const payload = {
@@ -157,29 +161,61 @@ export function ServicesScreen() {
         </Card>
       )}
 
-      <Modal visible={modal} transparent animationType="fade" onRequestClose={() => setModal(false)}>
+      <Modal
+        visible={modal}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setModal(false);
+        }}
+      >
         <ModalKeyboardFrame>
           <View style={[styles.modalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>
               {editing ? "Ubah jasa servis" : "Tambah jasa servis"}
             </Text>
-            <Field label="Nama jasa" value={serviceName} onChangeText={setServiceName} placeholder="Contoh: Ganti LCD" />
             <Field
+              label="Nama jasa"
+              value={serviceName}
+              onChangeText={setServiceName}
+              placeholder="Contoh: Ganti LCD"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => priceRef.current?.focus()}
+            />
+            <Field
+              inputRef={priceRef}
               label="Tarif standar (Rp)"
               value={servicePrice}
               onChangeText={(v) => setServicePrice(cleanDigits(v))}
               keyboardType="numeric"
               placeholder="150000"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => minutesRef.current?.focus()}
             />
             <Field
+              inputRef={minutesRef}
               label="Estimasi menit (opsional)"
               value={minutes}
               onChangeText={(v) => setMinutes(cleanDigits(v))}
               keyboardType="numeric"
               placeholder="60"
+              returnKeyType="done"
+              keyboardScrollOffset={84}
+              onSubmitEditing={() => void saveService()}
             />
             <View style={styles.actions}>
-              <Button label="Batal" variant="ghost" onPress={() => setModal(false)} />
+              <Button
+                label="Batal"
+                variant="ghost"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setModal(false);
+                }}
+              />
               <Button label="Simpan jasa" loading={saving} onPress={() => void saveService()} />
             </View>
           </View>
@@ -193,7 +229,6 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, lineHeight: 17 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
   deleteBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  modalScrim: { flex: 1, padding: space[4], backgroundColor: "rgba(33,33,33,0.58)", justifyContent: "center" },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
   modalTitle: { fontSize: 19, fontWeight: "700" },
   serviceRow: {

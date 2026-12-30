@@ -2,11 +2,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   Animated,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -35,9 +35,12 @@ import { statusLabel } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { resolveMediaUrl } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
+import { KeyboardAwareScrollView } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { radius, shadows, space } from "@/theme/tokens";
+
+const FAB_OVERHANG = 26;
 
 const NAV_GROUPS = {
   home: ["/", "dashboard"],
@@ -91,7 +94,7 @@ export function AppShell({
   const offline = useOfflineStatus();
 
   const [query, setQuery] = useState("");
-  const keyboard = useKeyboardInset();
+  const keyboard = useKeyboardInset({ topOffset: insets.top });
   const [fabScale] = useState(() => new Animated.Value(1));
 
   const searchEnabled = showSearchBar ?? screen === "dashboard";
@@ -148,6 +151,7 @@ export function AppShell({
   function submitSearch() {
     const text = query.trim();
     if (!text) return;
+    Keyboard.dismiss();
     setQuery("");
     router.push({ pathname: "/[screen]", params: { screen: "spareparts", q: text } });
   }
@@ -169,6 +173,7 @@ export function AppShell({
   const topBg = headerTone === "yellow" ? palette.yellow : palette.bg;
 
   function handleBackPress() {
+    Keyboard.dismiss();
     if (!isDashboard && router.canGoBack()) {
       router.back();
     } else if (!isDashboard) {
@@ -189,13 +194,20 @@ export function AppShell({
   }
 
   const headerTitle = (title || eyebrow).toUpperCase();
-  const navMaxHeight = keyboard.navCollapse.interpolate({
+  const navBottomPad = Math.max(insets.bottom, 8);
+  const navBarHeight = 62 + navBottomPad;
+  const navFullHeight = navBarHeight + FAB_OVERHANG;
+  const navSlotHeight = keyboard.navCollapse.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 132],
+    outputRange: [0, navFullHeight],
+  });
+  const navSlotMarginTop = keyboard.navCollapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -FAB_OVERHANG],
   });
   const navTranslateY = keyboard.progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 26],
+    outputRange: [0, navFullHeight],
   });
 
   return (
@@ -210,16 +222,17 @@ export function AppShell({
         <KeyboardAvoidingView
           style={styles.scroll}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
         >
-        <ScrollView
+        <KeyboardAwareScrollView
+          keyboard={keyboard}
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: keyboard.visible ? 40 : 28 },
+            { paddingBottom: keyboard.visible ? 72 : 48 },
           ]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
           refreshControl={
             onRefresh ? (
               <RefreshControl
@@ -360,6 +373,7 @@ export function AppShell({
                         key={item.key}
                         accessibilityRole="button"
                         onPress={() => {
+                          Keyboard.dismiss();
                           setQuery("");
                           item.onPress();
                         }}
@@ -392,43 +406,59 @@ export function AppShell({
             ) : null}
             {children}
           </View>
-        </ScrollView>
+        </KeyboardAwareScrollView>
         </KeyboardAvoidingView>
 
         <Animated.View
-          pointerEvents={keyboard.visible ? "none" : "auto"}
+          pointerEvents={keyboard.visible ? "none" : "box-none"}
           style={{
-            maxHeight: navMaxHeight,
+            height: navSlotHeight,
+            marginTop: navSlotMarginTop,
             opacity: keyboard.navCollapse,
-            overflow: keyboard.visible ? "hidden" : "visible",
+            overflow: "hidden",
           }}
         >
           <Animated.View
+            pointerEvents="box-none"
             style={[
               styles.navBar,
               {
-                backgroundColor: palette.surface,
-                borderTopColor: highContrast ? palette.borderStrong : palette.border,
-                paddingBottom: Math.max(insets.bottom, 8),
+                height: navFullHeight,
                 transform: [{ translateY: navTranslateY }],
               },
             ]}
           >
-            <View style={styles.navRow}>
+            <View
+              style={[
+                styles.navBackdrop,
+                {
+                  top: FAB_OVERHANG,
+                  backgroundColor: palette.surface,
+                  borderTopColor: highContrast ? palette.borderStrong : palette.border,
+                },
+              ]}
+            />
+            <View style={[styles.navRow, { marginBottom: navBottomPad }]} pointerEvents="box-none">
               <NavTabButton
                 label="Beranda"
                 active={activeKey === "home"}
                 icon={House}
-                onPress={() => router.push("/")}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push("/");
+                }}
               />
               <NavTabButton
                 label="Stok"
                 active={activeKey === "stock"}
                 icon={Package}
-                onPress={() => router.push("/spareparts")}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push("/spareparts");
+                }}
               />
 
-              <View style={styles.fabSlot}>
+              <View style={styles.fabSlot} pointerEvents="box-none">
                 <Animated.View style={[styles.fabContainer, { transform: [{ scale: fabScale }] }]}>
                   <TouchableOpacity
                     activeOpacity={0.86}
@@ -436,7 +466,10 @@ export function AppShell({
                     accessibilityLabel="Pindai tipe HP dengan kamera"
                     onPressIn={pressFabIn}
                     onPressOut={pressFabOut}
-                    onPress={() => router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } })}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } });
+                    }}
                     style={[
                       styles.fabOuterRing,
                       {
@@ -468,13 +501,19 @@ export function AppShell({
                 active={activeKey === "payments"}
                 icon={ReceiptText}
                 showDot={hasReceiptAlert}
-                onPress={() => router.push({ pathname: "/[screen]", params: { screen: "transactions" } })}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push({ pathname: "/[screen]", params: { screen: "transactions" } });
+                }}
               />
               <NavTabButton
                 label="Toko"
                 active={activeKey === "account"}
                 icon={UserRound}
-                onPress={() => router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } })}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } });
+                }}
               />
             </View>
           </Animated.View>
@@ -644,27 +683,33 @@ const styles = StyleSheet.create({
   pageIntro: { marginTop: -4 },
   description: { fontSize: 13, lineHeight: 19 },
   navBar: {
-    borderTopWidth: 1,
+    position: "relative",
     zIndex: 20,
-    overflow: "visible",
+  },
+  navBackdrop: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopWidth: 1,
   },
   navRow: {
-    height: 62,
+    height: 62 + FAB_OVERHANG,
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-end",
     paddingHorizontal: 8,
-    paddingTop: 4,
-    overflow: "visible",
   },
   fabSlot: {
     width: 76,
+    height: 62 + FAB_OVERHANG,
     alignItems: "center",
-    justifyContent: "center",
-    overflow: "visible",
+    justifyContent: "flex-start",
+    paddingTop: 4,
   },
   tab: {
     flex: 1,
-    minHeight: 48,
+    height: 62,
+    paddingTop: 4,
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
@@ -690,7 +735,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   fabContainer: {
-    marginTop: -22,
     width: 66,
     height: 66,
     alignItems: "center",

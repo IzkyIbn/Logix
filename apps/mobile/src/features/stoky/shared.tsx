@@ -1,10 +1,11 @@
-import { memo, useState, type ReactNode } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Check, ChevronDown, ChevronUp, Minus, Plus, Smartphone } from "lucide-react-native";
 import { Button, Card, Chip, Divider, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { formatRupiah, statusLabel, type PhoneModelListItem, type SparepartDto } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { resolveMediaUrl } from "@/lib/api/client";
+import { useKeyboardScroll, type TextInputRef, type ViewRef } from "@/lib/keyboard-scroll";
 import { radius, shadows, space } from "@/theme/tokens";
 
 export function Dropdown({
@@ -29,7 +30,12 @@ export function Dropdown({
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${value || placeholder}`}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((current) => !current)}
+        onPress={() =>
+          setOpen((current) => {
+            if (!current) Keyboard.dismiss();
+            return !current;
+          })
+        }
         style={[styles.dropdownTrigger, { borderColor: palette.borderStrong, backgroundColor: palette.bg }]}
       >
         <Text
@@ -249,6 +255,75 @@ export function ModelCard({
   );
 }
 
+function EntryModalBody({
+  visible,
+  title,
+  label,
+  placeholder,
+  value,
+  onChangeText,
+  onCancel,
+  onSubmit,
+}: {
+  visible: boolean;
+  title: string;
+  label: string;
+  placeholder?: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+}) {
+  const palette = useThemeColors();
+  const { highContrast } = useAccessibility();
+  const keyboardScroll = useKeyboardScroll();
+  const inputRef = useRef<TextInputRef>(null);
+  const cardRef = useRef<ViewRef>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    // Wait for modal layout before focusing so Android measures the full modal height first.
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 130);
+    return () => clearTimeout(timer);
+  }, [visible]);
+
+  return (
+    <View
+      ref={cardRef}
+      style={[
+        styles.modalCard,
+        { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+        !highContrast && shadows.card,
+      ]}
+    >
+      <Text style={[styles.modalTitle, { color: palette.text }]}>{title}</Text>
+      <Text style={[styles.hudLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
+      <TextInput
+        ref={inputRef}
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder ?? label}
+        placeholderTextColor={palette.textMuted}
+        returnKeyType="done"
+        onFocus={() => keyboardScroll?.onInputFocus(cardRef.current, 24)}
+        onBlur={() => keyboardScroll?.onInputBlur(cardRef.current)}
+        onSubmitEditing={onSubmit}
+        style={[
+          styles.modalInput,
+          { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
+        ]}
+      />
+      <View style={styles.modalActions}>
+        <Button label="Batal" variant="ghost" compact onPress={onCancel} />
+        <Button label="Simpan" compact disabled={!value.trim()} onPress={onSubmit} />
+      </View>
+    </View>
+  );
+}
+
 export function EntryModal({
   visible,
   title,
@@ -264,55 +339,35 @@ export function EntryModal({
   onClose: () => void;
   onSave: (value: string) => void;
 }) {
-  const palette = useThemeColors();
-  const { highContrast } = useAccessibility();
   const [value, setValue] = useState("");
+
+  function handleCancel() {
+    Keyboard.dismiss();
+    setValue("");
+    onClose();
+  }
+
+  function handleSubmit() {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    Keyboard.dismiss();
+    onSave(trimmed);
+    setValue("");
+  }
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="fade" onRequestClose={handleCancel}>
       <ModalKeyboardFrame>
-        <View
-          style={[
-            styles.modalCard,
-            { backgroundColor: palette.surface, borderColor: palette.borderStrong },
-            !highContrast && shadows.card,
-          ]}
-        >
-          <Text style={[styles.modalTitle, { color: palette.text }]}>{title}</Text>
-          <Text style={[styles.hudLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
-          <TextInput
-            accessibilityLabel={label}
-            value={value}
-            onChangeText={setValue}
-            placeholder={placeholder ?? label}
-            placeholderTextColor={palette.textMuted}
-            style={[
-              styles.modalInput,
-              { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
-            ]}
-            autoFocus
-          />
-          <View style={styles.modalActions}>
-            <Button
-              label="Batal"
-              variant="ghost"
-              compact
-              onPress={() => {
-                setValue("");
-                onClose();
-              }}
-            />
-            <Button
-              label="Simpan"
-              compact
-              disabled={!value.trim()}
-              onPress={() => {
-                if (!value.trim()) return;
-                onSave(value.trim());
-                setValue("");
-              }}
-            />
-          </View>
-        </View>
+        <EntryModalBody
+          visible={visible}
+          title={title}
+          label={label}
+          placeholder={placeholder}
+          value={value}
+          onChangeText={setValue}
+          onCancel={handleCancel}
+          onSubmit={handleSubmit}
+        />
       </ModalKeyboardFrame>
     </Modal>
   );
@@ -434,7 +489,6 @@ const styles = StyleSheet.create({
   modelCopy: { flex: 1, gap: 2, minWidth: 0 },
   modelName: { fontSize: 14, fontWeight: "700" },
   modelCamera: { fontSize: 12 },
-  modalScrim: { flex: 1, padding: space[4], backgroundColor: "rgba(33,33,33,0.58)", justifyContent: "center" },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
   modalTitle: { fontSize: 19, fontWeight: "700" },
   modalInput: { minHeight: 48, borderWidth: 1, borderRadius: radius.field, paddingHorizontal: 14, fontSize: 16 },

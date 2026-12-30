@@ -1,30 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { LogIn, UserPlus } from "lucide-react-native";
 import { LogixLogo, StorefrontMark } from "@/components/logix/logo";
 import { Callout, Card, Field } from "@/components/stoky/ui";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { authClient, getBootstrapStatus } from "@/lib/auth-client";
+import { KeyboardAwareScrollView, type TextInputRef } from "@/lib/keyboard-scroll";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { radius, shadows, space } from "@/theme/tokens";
 
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
-  const keyboard = useKeyboardInset();
+  const keyboard = useKeyboardInset({ topOffset: insets.top });
+  const phoneRef = useRef<TextInputRef>(null);
+  const usernameRef = useRef<TextInputRef>(null);
+  const passwordRef = useRef<TextInputRef>(null);
   const [hasOwner, setHasOwner] = useState<boolean | null>(null);
   const [offlineBootstrap, setOfflineBootstrap] = useState(false);
   const [name, setName] = useState("");
@@ -50,6 +55,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 
   async function submit() {
     if (pending) return;
+    Keyboard.dismiss();
     const cleanUsername = username.trim();
     if (isSignUp && !/^[a-zA-Z0-9._-]{3,32}$/.test(cleanUsername)) {
       setError("Username minimal 3 karakter dan hanya boleh huruf, angka, titik, garis bawah, atau strip (tanpa spasi).");
@@ -100,12 +106,16 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         <KeyboardAvoidingView
           style={styles.stage}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
         >
-          <ScrollView
-            contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboard.visible ? 44 : 28 }]}
+          <KeyboardAwareScrollView
+            keyboard={keyboard}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: keyboard.visible ? 72 : Math.max(28, insets.bottom + 16) },
+            ]}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            automaticallyAdjustKeyboardInsets
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
           >
             <Animated.View style={[styles.heroWrap, { transform: [{ translateY: cardLift }] }]}>
             <View style={[styles.yellowCanopy, { backgroundColor: palette.yellow }]} />
@@ -141,6 +151,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: !isSignUp }}
                   onPress={() => {
+                    Keyboard.dismiss();
                     if (isSignUp) router.replace("/sign-in");
                   }}
                   style={[
@@ -164,6 +175,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: isSignUp }}
                   onPress={() => {
+                    Keyboard.dismiss();
                     if (!isSignUp) router.replace("/sign-up");
                   }}
                   style={[
@@ -222,8 +234,12 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                     placeholder="Nama lengkap Anda"
                     maxLength={80}
                     editable={!pending}
+                    returnKeyType="next"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => phoneRef.current?.focus()}
                   />
                   <Field
+                    inputRef={phoneRef}
                     label="Nomor HP (opsional)"
                     value={phone}
                     onChangeText={setPhone}
@@ -232,11 +248,15 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                     placeholder="08..."
                     maxLength={40}
                     editable={!pending}
+                    returnKeyType="next"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => usernameRef.current?.focus()}
                   />
                 </>
               ) : null}
 
               <Field
+                inputRef={usernameRef}
                 label="Username"
                 value={username}
                 onChangeText={setUsername}
@@ -248,9 +268,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                 placeholder="contoh: kyy_servis"
                 maxLength={32}
                 editable={!pending}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordRef.current?.focus()}
               />
 
               <Field
+                inputRef={passwordRef}
                 label="Kata sandi"
                 value={password}
                 onChangeText={setPassword}
@@ -263,6 +287,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                 placeholder={isSignUp ? "Minimal 8 karakter" : "Masukkan kata sandi"}
                 maxLength={128}
                 editable={!pending}
+                returnKeyType="go"
+                keyboardScrollOffset={96}
                 onSubmitEditing={incomplete ? undefined : () => void submit()}
               />
 
@@ -323,7 +349,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
               </Text>
             </Card>
             </Animated.View>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </KeyboardAvoidingView>
       </Animated.View>
     </SafeAreaView>

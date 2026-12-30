@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Modal, StyleSheet, Text, View } from "react-native";
+import { Alert, Keyboard, Modal, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, Trash2 } from "lucide-react-native";
 import { Button, Field, ModalKeyboardFrame } from "@/components/stoky/ui";
@@ -50,6 +50,7 @@ export function DeleteAccountButton() {
 
   function closeModal() {
     if (deleting) return;
+    Keyboard.dismiss();
     setOpen(false);
     setPassword("");
     setError("");
@@ -57,6 +58,7 @@ export function DeleteAccountButton() {
 
   async function handleDelete() {
     if (deleting || !password) return;
+    Keyboard.dismiss();
     setDeleting(true);
     setError("");
     try {
@@ -86,7 +88,7 @@ export function DeleteAccountButton() {
         onPress={() => setOpen(true)}
       />
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={closeModal}>
+      <Modal visible={open} transparent statusBarTranslucent animationType="fade" onRequestClose={closeModal}>
         <ModalKeyboardFrame>
           <View
             style={[
@@ -108,6 +110,11 @@ export function DeleteAccountButton() {
               autoCorrect={false}
               placeholder="Masukkan kata sandi Anda"
               editable={!deleting}
+              returnKeyType="done"
+              keyboardScrollOffset={84}
+              onSubmitEditing={() => {
+                if (password && !deleting) void handleDelete();
+              }}
             />
 
             {error ? (
@@ -146,12 +153,6 @@ export function DeleteAccountButton() {
 }
 
 const styles = StyleSheet.create({
-  scrim: {
-    flex: 1,
-    padding: space[4],
-    backgroundColor: "rgba(33,33,33,0.58)",
-    justifyContent: "center",
-  },
   card: {
     borderWidth: 1,
     borderRadius: radius.sheet,

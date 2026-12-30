@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, TouchableOpacity, View, type GestureResponderEvent } from "react-native";
+import { Alert, Image, Keyboard, Pressable, StyleSheet, Text, TouchableOpacity, View, type GestureResponderEvent } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions, type FocusMode } from "expo-camera";
@@ -163,6 +163,7 @@ export function ScanCameraScreen() {
 
   async function takeNativePhoto() {
     if (capturing || uploading) return;
+    Keyboard.dismiss();
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
       Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk memotret bagian belakang HP.");
@@ -225,6 +226,7 @@ export function ScanCameraScreen() {
   }
 
   async function openCamera() {
+    Keyboard.dismiss();
     if (!permission?.granted) {
       const result = await requestPermission();
       if (!result.granted) {
@@ -261,6 +263,7 @@ export function ScanCameraScreen() {
   }
 
   async function gallery() {
+    Keyboard.dismiss();
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.88,
@@ -285,6 +288,7 @@ export function ScanCameraScreen() {
     brandChoice: string | null,
   ) {
     if (uploading) return;
+    Keyboard.dismiss();
     setUploading(true);
     try {
       const brandHint = brandChoice && brandChoice !== "Tidak tahu" ? brandChoice : null;
@@ -321,6 +325,7 @@ export function ScanCameraScreen() {
   async function lookupCode() {
     const cleaned = codeInput.trim();
     if (cleaned.length < 2 || lookingUp) return;
+    Keyboard.dismiss();
     setLookingUp(true);
     try {
       const data = await logixApi.lookupScanCode(cleaned);
@@ -580,6 +585,8 @@ export function ScanCameraScreen() {
               value={modelHintInput}
               onChangeText={setModelHintInput}
               placeholder="Contoh: A57 2022, Redmi Note 11, CPH2387"
+              returnKeyType="done"
+              keyboardScrollOffset={96}
             />
             <Button
               label={
@@ -666,6 +673,8 @@ export function ScanCameraScreen() {
           onChangeText={setCodeInput}
           placeholder="Contoh: SM-A125F"
           autoCapitalize="characters"
+          returnKeyType="search"
+          keyboardScrollOffset={96}
           onSubmitEditing={() => void lookupCode()}
         />
         <Button
@@ -1048,13 +1057,31 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             {showCorrection ? (
               <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
                 <Text style={[styles.questionTitle, { color: palette.text }]}>Pilih tipe HP yang benar</Text>
-                <Field label="Cari merek, model, atau kode" value={correctionSearch} onChangeText={setCorrectionSearch} placeholder="Contoh: OPPO A57, Redmi Note 11, SM-A125F" />
-                <Field label="Kode model tercetak (opsional)" value={correctCodeInput} onChangeText={setCorrectCodeInput} placeholder="Contoh: CPH2387" autoCapitalize="characters" />
+                <Field
+                  label="Cari merek, model, atau kode"
+                  value={correctionSearch}
+                  onChangeText={setCorrectionSearch}
+                  placeholder="Contoh: OPPO A57, Redmi Note 11, SM-A125F"
+                  returnKeyType="search"
+                  keyboardScrollOffset={170}
+                />
+                <Field
+                  label="Kode model tercetak (opsional)"
+                  value={correctCodeInput}
+                  onChangeText={setCorrectCodeInput}
+                  placeholder="Contoh: CPH2387"
+                  autoCapitalize="characters"
+                  returnKeyType="done"
+                  keyboardScrollOffset={140}
+                />
                 {filteredModels.map((model) => (
                   <Pressable
                     key={model.id}
                     accessibilityRole="button"
-                    onPress={() => void applyCorrection(model.id, model.brand, model.model_name, model.model_codes?.split(",")[0] ?? "")}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      void applyCorrection(model.id, model.brand, model.model_name, model.model_codes?.split(",")[0] ?? "");
+                    }}
                     style={[styles.manualResult, { borderBottomColor: palette.border }]}
                   >
                     <View style={{ flex: 1 }}>
