@@ -1,7 +1,7 @@
 import * as XLSX from "@e965/xlsx";
 import { Hono } from "hono";
 import { z } from "zod";
-import { requireAuth, requireTrustedOrigin } from "../lib/auth";
+import { requireAuth, requireTrustedOrigin, shopIdOf } from "../lib/auth";
 import { extractCompatibilityFromName } from "../lib/compatibility";
 import { fail, id, now, parseJson } from "../lib/http";
 import type { AppEnv } from "../types";
@@ -128,7 +128,7 @@ function supplierCode(name: string) {
 function toPart(row: PartRow) {
   return {
     id: row.id,
-    shop: row.shop ?? "Kyy",
+    shop: row.shop ?? "",
     sku: row.sku,
     name: row.name,
     category: row.category,
@@ -226,15 +226,17 @@ function parseImportRow(row: Record<string, unknown>, defaultShop: string): Impo
   };
 }
 
-async function existingSkus(db: D1Database, skus: string[]) {
+async function existingSkus(db: D1Database, shopId: string, skus: string[]) {
   const found = new Map<string, { id: string; sku: string; stockQty: number }>();
   const upperSkus = [...new Set(skus.map((sku) => sku.trim().toUpperCase()).filter(Boolean))];
   for (let offset = 0; offset < upperSkus.length; offset += 900) {
     const chunk = upperSkus.slice(offset, offset + 900);
     if (!chunk.length) continue;
     const rows = await db
-      .prepare(`SELECT id,sku,stock_qty FROM spareparts WHERE UPPER(sku) IN (${chunk.map((_, index) => `?${index + 1}`).join(",")})`)
-      .bind(...chunk)
+      .prepare(
+        `SELECT id,sku,stock_qty FROM spareparts WHERE shop_id=?1 AND UPPER(sku) IN (${chunk.map((_, index) => `?${index + 2}`).join(",")})`,
+      )
+      .bind(shopId, ...chunk)
       .all<{ id: string; sku: string; stock_qty: number }>();
     rows.results.forEach((row) => found.set(row.sku.toUpperCase(), { id: row.id, sku: row.sku, stockQty: row.stock_qty }));
   }
@@ -252,15 +254,16 @@ async function spreadsheetRows(file: File) {
   return parseCsv(new TextDecoder("utf-8").decode(bytes));
 }
 
-async function defaultShopName(db: D1Database) {
-  const row = await db.prepare("SELECT shop_name FROM app_settings ORDER BY rowid LIMIT 1").first<{ shop_name: string }>();
-  return row?.shop_name ?? "Kyy";
+async function defaultShopName(db: D1Database, shopId: string, fallbackName: string) {
+  const row = await db.prepare("SELECT shop_name FROM app_settings WHERE id=?1").bind(shopId).first<{ shop_name: string }>();
+  return row?.shop_name ?? fallbackName;
 }
 
 export const inventoryRoutes = new Hono<AppEnv>();
 inventoryRoutes.use("*", requireAuth);
 
 inventoryRoutes.get("/spareparts", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const url = new URL(c.req.url);
   const query = (url.searchParams.get("q") ?? "").trim();
   const category = url.searchParams.get("category") ?? "";
@@ -269,8 +272,8 @@ inventoryRoutes.get("/spareparts", async (c) => {
   const modelId = url.searchParams.get("modelId") ?? "";
   const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 100));
   const offset = Math.min(1_000_000, Math.max(0, Number(url.searchParams.get("offset")) || 0));
-  const clauses = ["is_active=1"];
-  const args: (string | number)[] = [];
+  const clauses = ["shop_id=?1", "is_active=1"];
+  const args: (string | number)[] = [shopId];
   const add = (sql: string, value: string | number) => {
     args.push(value);
     clauses.push(sql.replace("?", `?${args.length}`));
@@ -304,9 +307,12 @@ inventoryRoutes.get("/spareparts", async (c) => {
 });
 
 inventoryRoutes.get("/spareparts/import/batches", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const rows = await c.env.DB.prepare(
-    "SELECT b.*, u.name AS imported_by FROM sparepart_import_batches b JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC LIMIT 30",
-  ).all();
+    "SELECT b.*, u.name AS imported_by FROM sparepart_import_batches b JOIN users u ON u.id=b.user_id WHERE b.shop_id=?1 ORDER BY b.created_at DESC LIMIT 30",
+  )
+    .bind(shopId)
+    .all();
   return c.json({ data: rows.results });
 });
 
@@ -315,15 +321,18 @@ inventoryRoutes.get("/spareparts/import/preview", (c) =>
 );
 
 inventoryRoutes.post("/spareparts/import/preview", requireTrustedOrigin, async (c) => {
+  const user = c.get("user");
+  const shopId = shopIdOf(user);
   const form = await c.req.raw.formData();
   const file = form.get("file");
   if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih file CSV atau Excel terlebih dulu.");
   if (file.size > 5 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran file impor maksimal 5 MB.");
   const parsed = await spreadsheetRows(file);
-  const shop = await defaultShopName(c.env.DB);
+  const shop = await defaultShopName(c.env.DB, shopId, user.name);
   const rows = parsed.map((row) => parseImportRow(row, shop));
   const existing = await existingSkus(
     c.env.DB,
+    shopId,
     rows.map((row) => row.sku),
   );
   const seen = new Set<string>();
@@ -363,8 +372,10 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
   const timestamp = now();
   const batchId = id();
   const user = c.get("user");
+  const shopId = shopIdOf(user);
   const existing = await existingSkus(
     c.env.DB,
+    shopId,
     input.rows.map((row) => row.sku),
   );
   const uniqueSkus = new Set<string>();
@@ -389,7 +400,7 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
       updated++;
       statements.push(
         c.env.DB.prepare(
-          "UPDATE spareparts SET shop=?1,name=?2,category=?3,phone_brands=?4,part_brand=?5,supplier_code=?6,cost_price=?7,sell_price=?8,margin=?9,stock_qty=?10,low_stock_threshold=?11,safe_stock_threshold=?12,stock_status=?13,is_active=1,updated_at=?14 WHERE id=?15",
+          "UPDATE spareparts SET shop=?1,name=?2,category=?3,phone_brands=?4,part_brand=?5,supplier_code=?6,cost_price=?7,sell_price=?8,margin=?9,stock_qty=?10,low_stock_threshold=?11,safe_stock_threshold=?12,stock_status=?13,is_active=1,updated_at=?14 WHERE id=?15 AND shop_id=?16",
         ).bind(
           row.shop ?? null,
           row.name,
@@ -406,14 +417,16 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
           status,
           timestamp,
           existingEntry.id,
+          shopId,
         ),
       );
       if (existingEntry.stockQty !== row.stockQty) {
         statements.push(
           c.env.DB.prepare(
-            "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,'adjust',?3,?4,?5,'adjustment',?6,?7,?8)",
+            "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,?3,'adjust',?4,?5,?6,'adjustment',?7,?8,?9)",
           ).bind(
             id(),
+            shopId,
             existingEntry.id,
             Math.abs(row.stockQty - existingEntry.stockQty),
             row.costPrice,
@@ -429,9 +442,10 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
       const partId = id();
       statements.push(
         c.env.DB.prepare(
-          "INSERT INTO spareparts (id,shop,sku,name,category,phone_brands,part_brand,supplier_code,cost_price,sell_price,margin,stock_qty,low_stock_threshold,safe_stock_threshold,stock_status,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,1,?16,?16)",
+          "INSERT INTO spareparts (id,shop_id,shop,sku,name,category,phone_brands,part_brand,supplier_code,cost_price,sell_price,margin,stock_qty,low_stock_threshold,safe_stock_threshold,stock_status,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1,?17,?17)",
         ).bind(
           partId,
+          shopId,
           row.shop ?? null,
           row.sku,
           row.name,
@@ -452,8 +466,8 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
       if (row.stockQty > 0) {
         statements.push(
           c.env.DB.prepare(
-            "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,'in',?3,?4,'Stok awal impor','manual',?5,?6,?7)",
-          ).bind(id(), partId, row.stockQty, row.costPrice, batchId, user.id, timestamp),
+            "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,?3,'in',?4,?5,'Stok awal impor','manual',?6,?7,?8)",
+          ).bind(id(), shopId, partId, row.stockQty, row.costPrice, batchId, user.id, timestamp),
         );
       }
     }
@@ -462,9 +476,9 @@ inventoryRoutes.post("/spareparts/import/commit", requireTrustedOrigin, async (c
     await c.env.DB.batch(statements.slice(index, index + 80));
   }
   await c.env.DB.prepare(
-    "INSERT INTO sparepart_import_batches (id,file_name,total_rows,created_count,updated_count,skipped_count,error_summary,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,NULL,?7,?8)",
+    "INSERT INTO sparepart_import_batches (id,shop_id,file_name,total_rows,created_count,updated_count,skipped_count,error_summary,user_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9)",
   )
-    .bind(batchId, input.fileName, input.rows.length, created, updated, skipped, user.id, timestamp)
+    .bind(batchId, shopId, input.fileName, input.rows.length, created, updated, skipped, user.id, timestamp)
     .run();
   return c.json(
     { data: { batchId, totalRows: input.rows.length, createdCount: created, updatedCount: updated, skippedCount: skipped } },
@@ -497,27 +511,34 @@ inventoryRoutes.post("/spareparts/extract-compatibility", requireTrustedOrigin, 
     });
   }
 
+  const shopId = shopIdOf(c.get("user"));
   let parts: { id: string; sku: string; name: string; phone_brands: string | null }[] = [];
   if (input.sparepartIds?.length) {
-    const placeholders = input.sparepartIds.map((_, index) => `?${index + 1}`).join(",");
+    const placeholders = input.sparepartIds.map((_, index) => `?${index + 2}`).join(",");
     const rows = await c.env.DB.prepare(
-      `SELECT id,sku,name,phone_brands FROM spareparts WHERE is_active=1 AND id IN (${placeholders})`,
+      `SELECT id,sku,name,phone_brands FROM spareparts WHERE shop_id=?1 AND is_active=1 AND id IN (${placeholders})`,
     )
-      .bind(...input.sparepartIds)
+      .bind(shopId, ...input.sparepartIds)
       .all<{ id: string; sku: string; name: string; phone_brands: string | null }>();
     parts = rows.results;
   } else {
     const sql = input.allUnmapped
-      ? "SELECT id,sku,name,phone_brands FROM spareparts WHERE is_active=1 AND NOT EXISTS (SELECT 1 FROM sparepart_compatibility sc WHERE sc.sparepart_id=spareparts.id) ORDER BY name LIMIT 200"
-      : "SELECT id,sku,name,phone_brands FROM spareparts WHERE is_active=1 ORDER BY name LIMIT 200";
-    const rows = await c.env.DB.prepare(sql).all<{ id: string; sku: string; name: string; phone_brands: string | null }>();
+      ? "SELECT id,sku,name,phone_brands FROM spareparts WHERE shop_id=?1 AND is_active=1 AND NOT EXISTS (SELECT 1 FROM sparepart_compatibility sc WHERE sc.sparepart_id=spareparts.id) ORDER BY name LIMIT 200"
+      : "SELECT id,sku,name,phone_brands FROM spareparts WHERE shop_id=?1 AND is_active=1 ORDER BY name LIMIT 200";
+    const rows = await c.env.DB.prepare(sql)
+      .bind(shopId)
+      .all<{ id: string; sku: string; name: string; phone_brands: string | null }>();
     parts = rows.results;
   }
 
-  const existingLinks = await c.env.DB.prepare("SELECT sparepart_id, phone_model_id FROM sparepart_compatibility").all<{
-    sparepart_id: string;
-    phone_model_id: string;
-  }>();
+  const existingLinks = await c.env.DB.prepare(
+    "SELECT sc.sparepart_id, sc.phone_model_id FROM sparepart_compatibility sc JOIN spareparts p ON p.id=sc.sparepart_id WHERE p.shop_id=?1",
+  )
+    .bind(shopId)
+    .all<{
+      sparepart_id: string;
+      phone_model_id: string;
+    }>();
   const linkedByPart = new Map<string, Set<string>>();
   for (const link of existingLinks.results) {
     let set = linkedByPart.get(link.sparepart_id);
@@ -544,6 +565,17 @@ inventoryRoutes.post("/spareparts/extract-compatibility", requireTrustedOrigin, 
 
 inventoryRoutes.post("/spareparts/compatibility/batch", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, batchCompatibilitySchema);
+  const shopId = shopIdOf(c.get("user"));
+  const requestedIds = [...new Set(input.entries.map((entry) => entry.sparepartId))];
+  const ownedRes = await c.env.DB.prepare(
+    `SELECT id FROM spareparts WHERE shop_id=?1 AND is_active=1 AND id IN (${requestedIds.map((_, i) => `?${i + 2}`).join(",")})`,
+  )
+    .bind(shopId, ...requestedIds)
+    .all<{ id: string }>();
+  const ownedIds = new Set(ownedRes.results.map((row) => row.id));
+  if (ownedIds.size !== requestedIds.length) {
+    fail(404, "NOT_FOUND", "Sebagian sparepart tidak ditemukan di toko ini.");
+  }
   const timestamp = now();
   const statements: D1PreparedStatement[] = [];
   let linksAdded = 0;
@@ -564,13 +596,14 @@ inventoryRoutes.post("/spareparts/compatibility/batch", requireTrustedOrigin, as
 });
 
 inventoryRoutes.get("/spareparts/:id/movements", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const url = new URL(c.req.url);
   const type = url.searchParams.get("type") ?? "";
   const from = url.searchParams.get("from") ?? "";
   const to = url.searchParams.get("to") ?? "";
   const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 100));
-  const clauses = ["m.sparepart_id=?1"];
-  const args: (string | number)[] = [c.req.param("id")];
+  const clauses = ["m.sparepart_id=?1", "m.shop_id=?2"];
+  const args: (string | number)[] = [c.req.param("id"), shopId];
   if (["in", "out", "adjust", "return"].includes(type)) {
     args.push(type);
     clauses.push(`m.movement_type=?${args.length}`);
@@ -592,6 +625,7 @@ inventoryRoutes.get("/spareparts/:id/movements", async (c) => {
 });
 
 inventoryRoutes.get("/stock/movements", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const url = new URL(c.req.url);
   const sparepartId = url.searchParams.get("sparepartId") ?? "";
   const type = url.searchParams.get("type") ?? "";
@@ -599,8 +633,8 @@ inventoryRoutes.get("/stock/movements", async (c) => {
   const to = url.searchParams.get("to") ?? "";
   const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 100));
   const offset = Math.min(1_000_000, Math.max(0, Number(url.searchParams.get("offset")) || 0));
-  const clauses = ["1=1"];
-  const args: (string | number)[] = [];
+  const clauses = ["m.shop_id=?1", "p.shop_id=?1"];
+  const args: (string | number)[] = [shopId];
   if (sparepartId) {
     args.push(sparepartId);
     clauses.push(`m.sparepart_id=?${args.length}`);
@@ -627,8 +661,11 @@ inventoryRoutes.get("/stock/movements", async (c) => {
 
 inventoryRoutes.post("/spareparts/:id/compatibility", requireTrustedOrigin, async (c) => {
   const partId = c.req.param("id");
+  const shopId = shopIdOf(c.get("user"));
   const input = await parseJson(c, compatibilitySchema);
-  const current = await c.env.DB.prepare("SELECT id FROM spareparts WHERE id=?1 AND is_active=1").bind(partId).first();
+  const current = await c.env.DB.prepare("SELECT id FROM spareparts WHERE id=?1 AND shop_id=?2 AND is_active=1")
+    .bind(partId, shopId)
+    .first();
   if (!current) fail(404, "NOT_FOUND", "Sparepart tidak ditemukan.");
   const timestamp = now();
   const statements: D1PreparedStatement[] = [
@@ -647,7 +684,10 @@ inventoryRoutes.post("/spareparts/:id/compatibility", requireTrustedOrigin, asyn
 
 inventoryRoutes.get("/spareparts/:id", async (c) => {
   const partId = c.req.param("id");
-  const row = await c.env.DB.prepare("SELECT * FROM spareparts WHERE id=?1 AND is_active=1").bind(partId).first<PartRow>();
+  const shopId = shopIdOf(c.get("user"));
+  const row = await c.env.DB.prepare("SELECT * FROM spareparts WHERE id=?1 AND shop_id=?2 AND is_active=1")
+    .bind(partId, shopId)
+    .first<PartRow>();
   if (!row) fail(404, "NOT_FOUND", "Sparepart tidak ditemukan.");
   const compat = await c.env.DB.prepare(
     "SELECT m.id,m.brand,m.model_name,sc.note,GROUP_CONCAT(pc.code) AS codes FROM sparepart_compatibility sc JOIN phone_models m ON m.id=sc.phone_model_id LEFT JOIN phone_model_codes pc ON pc.phone_model_id=m.id WHERE sc.sparepart_id=?1 GROUP BY m.id ORDER BY m.brand,m.model_name",
@@ -672,15 +712,17 @@ inventoryRoutes.post("/spareparts", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, partSchema);
   const timestamp = now();
   const partId = id();
-  const userId = c.get("user").id;
-  const shop = input.shop ?? (await defaultShopName(c.env.DB));
+  const user = c.get("user");
+  const shopId = shopIdOf(user);
+  const shop = input.shop ?? (await defaultShopName(c.env.DB, shopId, user.name));
   const status = statusFor(input.stockQty, input.lowStockThreshold, input.safeStockThreshold);
   try {
     await c.env.DB.batch([
       c.env.DB.prepare(
-        "INSERT INTO spareparts (id,shop,sku,name,category,phone_brands,part_brand,supplier_code,cost_price,sell_price,margin,stock_qty,low_stock_threshold,safe_stock_threshold,stock_status,shelf_location,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1,?17,?17)",
+        "INSERT INTO spareparts (id,shop_id,shop,sku,name,category,phone_brands,part_brand,supplier_code,cost_price,sell_price,margin,stock_qty,low_stock_threshold,safe_stock_threshold,stock_status,shelf_location,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,1,?18,?18)",
       ).bind(
         partId,
+        shopId,
         shop,
         input.sku,
         input.name,
@@ -701,8 +743,8 @@ inventoryRoutes.post("/spareparts", requireTrustedOrigin, async (c) => {
       ...(input.stockQty > 0
         ? [
             c.env.DB.prepare(
-              "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,user_id,created_at) VALUES (?1,?2,'in',?3,?4,'Stok awal','manual',?5,?6)",
-            ).bind(id(), partId, input.stockQty, input.costPrice, userId, timestamp),
+              "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,user_id,created_at) VALUES (?1,?2,?3,'in',?4,?5,'Stok awal','manual',?6,?7)",
+            ).bind(id(), shopId, partId, input.stockQty, input.costPrice, user.id, timestamp),
           ]
         : []),
     ]);
@@ -728,7 +770,11 @@ inventoryRoutes.post("/spareparts", requireTrustedOrigin, async (c) => {
 inventoryRoutes.patch("/spareparts/:id", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, patchPartSchema);
   const partId = c.req.param("id");
-  const current = await c.env.DB.prepare("SELECT * FROM spareparts WHERE id=?1 AND is_active=1").bind(partId).first<PartRow>();
+  const user = c.get("user");
+  const shopId = shopIdOf(user);
+  const current = await c.env.DB.prepare("SELECT * FROM spareparts WHERE id=?1 AND shop_id=?2 AND is_active=1")
+    .bind(partId, shopId)
+    .first<PartRow>();
   if (!current) fail(404, "NOT_FOUND", "Sparepart tidak ditemukan.");
   const merged = {
     shop: input.shop !== undefined ? input.shop : current.shop,
@@ -748,7 +794,7 @@ inventoryRoutes.patch("/spareparts/:id", requireTrustedOrigin, async (c) => {
   const nextStatus = statusFor(merged.stockQty, merged.low, merged.safe);
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      "UPDATE spareparts SET shop=?1,sku=?2,name=?3,category=?4,phone_brands=?5,part_brand=?6,supplier_code=?7,cost_price=?8,sell_price=?9,margin=?10,stock_qty=?11,low_stock_threshold=?12,safe_stock_threshold=?13,stock_status=?14,shelf_location=?15,updated_at=?16 WHERE id=?17",
+      "UPDATE spareparts SET shop=?1,sku=?2,name=?3,category=?4,phone_brands=?5,part_brand=?6,supplier_code=?7,cost_price=?8,sell_price=?9,margin=?10,stock_qty=?11,low_stock_threshold=?12,safe_stock_threshold=?13,stock_status=?14,shelf_location=?15,updated_at=?16 WHERE id=?17 AND shop_id=?18",
     ).bind(
       merged.shop,
       merged.sku,
@@ -767,19 +813,21 @@ inventoryRoutes.patch("/spareparts/:id", requireTrustedOrigin, async (c) => {
       merged.shelf,
       timestamp,
       partId,
+      shopId,
     ),
   ];
   if (merged.stockQty !== current.stock_qty) {
     statements.push(
       c.env.DB.prepare(
-        "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,user_id,created_at) VALUES (?1,?2,'adjust',?3,?4,?5,'adjustment',?6,?7)",
+        "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,user_id,created_at) VALUES (?1,?2,?3,'adjust',?4,?5,?6,'adjustment',?7,?8)",
       ).bind(
         id(),
+        shopId,
         partId,
         Math.abs(merged.stockQty - current.stock_qty),
         merged.costPrice,
         `Penyesuaian stok manual ${current.stock_qty} ke ${merged.stockQty}`,
-        c.get("user").id,
+        user.id,
         timestamp,
       ),
     );
@@ -792,7 +840,7 @@ inventoryRoutes.patch("/spareparts/:id", requireTrustedOrigin, async (c) => {
   return c.json({
     data: {
       id: partId,
-      shop: merged.shop ?? "Kyy",
+      shop: merged.shop ?? "",
       sku: merged.sku,
       name: merged.name,
       category: merged.category,
@@ -814,8 +862,11 @@ inventoryRoutes.patch("/spareparts/:id", requireTrustedOrigin, async (c) => {
 
 inventoryRoutes.delete("/spareparts/:id", requireTrustedOrigin, async (c) => {
   const partId = c.req.param("id");
-  const result = await c.env.DB.prepare("UPDATE spareparts SET is_active=0,updated_at=?1 WHERE id=?2 AND is_active=1")
-    .bind(now(), partId)
+  const shopId = shopIdOf(c.get("user"));
+  const result = await c.env.DB.prepare(
+    "UPDATE spareparts SET is_active=0,updated_at=?1 WHERE id=?2 AND shop_id=?3 AND is_active=1",
+  )
+    .bind(now(), partId, shopId)
     .run();
   if (!result.meta.changes) fail(404, "NOT_FOUND", "Sparepart tidak ditemukan.");
   return c.json({ data: { id: partId, archived: true } });
@@ -826,13 +877,15 @@ inventoryRoutes.post("/stock/movements", requireTrustedOrigin, async (c) => {
   if (input.movementType !== "adjust" && input.qty < 1) {
     fail(422, "INVALID_QTY", "Jumlah barang minimal 1.");
   }
-  const userId = c.get("user").id;
+  const user = c.get("user");
+  const userId = user.id;
+  const shopId = shopIdOf(user);
   const timestamp = now();
   const movementId = id();
   const part = await c.env.DB.prepare(
-    "SELECT id,sku,stock_qty,cost_price,sell_price,low_stock_threshold,safe_stock_threshold FROM spareparts WHERE id=?1 AND is_active=1",
+    "SELECT id,sku,stock_qty,cost_price,sell_price,low_stock_threshold,safe_stock_threshold FROM spareparts WHERE id=?1 AND shop_id=?2 AND is_active=1",
   )
-    .bind(input.sparepartId)
+    .bind(input.sparepartId, shopId)
     .first<{
       id: string;
       sku: string;
@@ -864,9 +917,10 @@ inventoryRoutes.post("/stock/movements", requireTrustedOrigin, async (c) => {
   const reason = reasonParts.length ? reasonParts.join(" · ") : null;
 
   const insertMovement = c.env.DB.prepare(
-    "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,user_id,note,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+    "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,reason,reference_type,user_id,note,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
   ).bind(
     movementId,
+    shopId,
     part.id,
     input.movementType,
     movementQty,
@@ -882,18 +936,19 @@ inventoryRoutes.post("/stock/movements", requireTrustedOrigin, async (c) => {
   // and UPDATE applies stock_qty - qty directly so spareparts_stock_guard + CHECK(stock_qty >= 0) abort races atomically.
   const updateStock = isOut
     ? c.env.DB.prepare(
-        "UPDATE spareparts SET stock_qty=stock_qty-?1,stock_status=CASE WHEN stock_qty-?1<=0 THEN 'habis' WHEN stock_qty-?1<=low_stock_threshold OR stock_qty-?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?2 WHERE id=?3",
-      ).bind(input.qty, timestamp, part.id)
+        "UPDATE spareparts SET stock_qty=stock_qty-?1,stock_status=CASE WHEN stock_qty-?1<=0 THEN 'habis' WHEN stock_qty-?1<=low_stock_threshold OR stock_qty-?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?2 WHERE id=?3 AND shop_id=?4",
+      ).bind(input.qty, timestamp, part.id, shopId)
     : isAdjust
-      ? c.env.DB.prepare("UPDATE spareparts SET stock_qty=?1,stock_status=?2,updated_at=?3 WHERE id=?4").bind(
+      ? c.env.DB.prepare("UPDATE spareparts SET stock_qty=?1,stock_status=?2,updated_at=?3 WHERE id=?4 AND shop_id=?5").bind(
           nextStock,
           statusFor(nextStock, part.low_stock_threshold, part.safe_stock_threshold),
           timestamp,
           part.id,
+          shopId,
         )
       : c.env.DB.prepare(
-          "UPDATE spareparts SET stock_qty=stock_qty+?1,cost_price=?2,margin=sell_price-?2,stock_status=CASE WHEN stock_qty+?1<=0 THEN 'habis' WHEN stock_qty+?1<=low_stock_threshold OR stock_qty+?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?3 WHERE id=?4",
-        ).bind(input.qty, nextCost, timestamp, part.id);
+          "UPDATE spareparts SET stock_qty=stock_qty+?1,cost_price=?2,margin=sell_price-?2,stock_status=CASE WHEN stock_qty+?1<=0 THEN 'habis' WHEN stock_qty+?1<=low_stock_threshold OR stock_qty+?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?3 WHERE id=?4 AND shop_id=?5",
+        ).bind(input.qty, nextCost, timestamp, part.id, shopId);
 
   try {
     await c.env.DB.batch(isOut ? [insertMovement, updateStock] : [updateStock, insertMovement]);
@@ -901,8 +956,8 @@ inventoryRoutes.post("/stock/movements", requireTrustedOrigin, async (c) => {
     fail(409, "INSUFFICIENT_STOCK", `Stok ${part.sku} tidak cukup untuk mutasi ini.`);
   }
 
-  const updatedPart = await c.env.DB.prepare("SELECT stock_qty, stock_status FROM spareparts WHERE id=?1")
-    .bind(part.id)
+  const updatedPart = await c.env.DB.prepare("SELECT stock_qty, stock_status FROM spareparts WHERE id=?1 AND shop_id=?2")
+    .bind(part.id, shopId)
     .first<{ stock_qty: number; stock_status: string }>();
 
   return c.json(

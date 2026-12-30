@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import { POPULAR_PHONE_MODELS } from "../data/popular-models";
-import { requireAuth, requireOwner, requireTrustedOrigin } from "../lib/auth";
+import { requireAuth, requireOwner, requireTrustedOrigin, shopIdOf } from "../lib/auth";
 import { base64ToBytes, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
@@ -104,16 +104,16 @@ async function readPhoto(c: Context<AppEnv>) {
   };
 }
 
-export async function listCompatibleSpareparts(db: D1Database, modelId: string) {
+export async function listCompatibleSpareparts(db: D1Database, modelId: string, shopId: string) {
   const rows = await db
     .prepare(
-      "SELECT p.id,p.shop,p.sku,p.name,p.category,p.phone_brands,p.part_brand,p.supplier_code,p.cost_price,p.sell_price,p.margin,p.stock_qty,p.low_stock_threshold,p.safe_stock_threshold,p.stock_status,p.shelf_location,sc.note AS compatibility_note FROM sparepart_compatibility sc JOIN spareparts p ON p.id=sc.sparepart_id WHERE sc.phone_model_id=?1 AND p.is_active=1 ORDER BY CASE WHEN p.stock_qty > 0 THEN 0 ELSE 1 END, p.stock_qty DESC, p.category, p.name",
+      "SELECT p.id,p.shop,p.sku,p.name,p.category,p.phone_brands,p.part_brand,p.supplier_code,p.cost_price,p.sell_price,p.margin,p.stock_qty,p.low_stock_threshold,p.safe_stock_threshold,p.stock_status,p.shelf_location,sc.note AS compatibility_note FROM sparepart_compatibility sc JOIN spareparts p ON p.id=sc.sparepart_id WHERE sc.phone_model_id=?1 AND p.shop_id=?2 AND p.is_active=1 ORDER BY CASE WHEN p.stock_qty > 0 THEN 0 ELSE 1 END, p.stock_qty DESC, p.category, p.name",
     )
-    .bind(modelId)
+    .bind(modelId, shopId)
     .all<Record<string, unknown>>();
   return rows.results.map((row) => ({
     id: String(row.id),
-    shop: String(row.shop ?? "Kyy"),
+    shop: String(row.shop ?? ""),
     sku: String(row.sku),
     name: String(row.name),
     category: String(row.category),
@@ -157,22 +157,26 @@ catalogRoutes.get("/phone-models", async (c) => {
     clauses.push(`m.brand=?${args.length}`);
   }
   if (popularOnly) clauses.push("m.is_popular_id=1");
+  const shopId = shopIdOf(c.get("user"));
   const where = clauses.join(" AND ");
+  const shopParam = `?${args.length + 1}`;
+  const limitParam = `?${args.length + 2}`;
+  const offsetParam = `?${args.length + 3}`;
   const [countRow, rows] = await Promise.all([
     c.env.DB.prepare(`SELECT COUNT(*) AS total FROM phone_models m WHERE ${where}`).bind(...args).first<{ total: number }>(),
     c.env.DB.prepare(
       `SELECT m.*, GROUP_CONCAT(DISTINCT c.code) AS model_codes,
         (SELECT COUNT(*) FROM phone_model_photos p WHERE p.phone_model_id=m.id) AS photo_count,
         (SELECT p.image_key FROM phone_model_photos p WHERE p.phone_model_id=m.id ORDER BY p.is_primary DESC, p.created_at DESC LIMIT 1) AS primary_photo_key,
-        (SELECT COUNT(*) FROM sparepart_compatibility sc JOIN spareparts sp ON sp.id=sc.sparepart_id WHERE sc.phone_model_id=m.id AND sp.is_active=1) AS sparepart_count
+        (SELECT COUNT(*) FROM sparepart_compatibility sc JOIN spareparts sp ON sp.id=sc.sparepart_id WHERE sc.phone_model_id=m.id AND sp.shop_id=${shopParam} AND sp.is_active=1) AS sparepart_count
       FROM phone_models m
       LEFT JOIN phone_model_codes c ON c.phone_model_id=m.id
       WHERE ${where}
       GROUP BY m.id
       ORDER BY m.is_popular_id DESC, m.brand, m.model_name
-      LIMIT ?${args.length + 1} OFFSET ?${args.length + 2}`,
+      LIMIT ${limitParam} OFFSET ${offsetParam}`,
     )
-      .bind(...args, limit, offset)
+      .bind(...args, shopId, limit, offset)
       .all<Record<string, unknown>>(),
   ]);
   const data = await Promise.all(
@@ -291,12 +295,13 @@ catalogRoutes.get("/phone-models/:id/spareparts", async (c) => {
   const modelId = c.req.param("id");
   const model = await c.env.DB.prepare("SELECT id FROM phone_models WHERE id=?1").bind(modelId).first();
   if (!model) fail(404, "NOT_FOUND", "Tipe HP tidak ditemukan.");
-  const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, modelId);
+  const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, modelId, shopIdOf(c.get("user")));
   return c.json({ data: compatibleSpareparts });
 });
 
 catalogRoutes.get("/phone-models/:id", async (c) => {
   const modelId = c.req.param("id");
+  const shopId = shopIdOf(c.get("user"));
   const model = await c.env.DB.prepare("SELECT * FROM phone_models WHERE id=?1").bind(modelId).first<Record<string, unknown>>();
   if (!model) fail(404, "NOT_FOUND", "Tipe HP tidak ditemukan.");
   const [codes, photos, compatibleSpareparts, confirmations] = await Promise.all([
@@ -308,7 +313,7 @@ catalogRoutes.get("/phone-models/:id", async (c) => {
     )
       .bind(modelId)
       .all<Record<string, unknown>>(),
-    listCompatibleSpareparts(c.env.DB, modelId),
+    listCompatibleSpareparts(c.env.DB, modelId, shopId),
     c.env.DB.prepare(
       "SELECT attribute_key,value,confirmed_count,disputed_count,last_confirmed_at FROM catalog_attribute_confirmations WHERE phone_model_id=?1 ORDER BY confirmed_count DESC",
     )
@@ -533,21 +538,25 @@ catalogRoutes.delete("/phone-models/:id/photos/:photoId", requireTrustedOrigin, 
 });
 
 catalogRoutes.get("/services", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const includeInactive = new URL(c.req.url).searchParams.get("includeInactive") === "1";
   const rows = await c.env.DB.prepare(
-    `SELECT id,name,default_price,estimated_minutes,is_active FROM service_catalog ${includeInactive ? "" : "WHERE is_active=1 "}ORDER BY name`,
-  ).all();
+    `SELECT id,name,default_price,estimated_minutes,is_active FROM service_catalog WHERE shop_id=?1 ${includeInactive ? "" : "AND is_active=1 "}ORDER BY name`,
+  )
+    .bind(shopId)
+    .all();
   return c.json({ data: rows.results });
 });
 
 catalogRoutes.post("/services", requireOwner, requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, serviceSchema);
   const serviceId = id();
+  const shopId = shopIdOf(c.get("user"));
   const timestamp = now();
   await c.env.DB.prepare(
-    "INSERT INTO service_catalog (id,name,default_price,estimated_minutes,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,1,?5,?5)",
+    "INSERT INTO service_catalog (id,shop_id,name,default_price,estimated_minutes,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,1,?6,?6)",
   )
-    .bind(serviceId, input.name, input.defaultPrice, input.estimatedMinutes ?? null, timestamp)
+    .bind(serviceId, shopId, input.name, input.defaultPrice, input.estimatedMinutes ?? null, timestamp)
     .run();
   return c.json({ data: { id: serviceId, ...input, isActive: true } }, 201);
 });
@@ -555,6 +564,7 @@ catalogRoutes.post("/services", requireOwner, requireTrustedOrigin, async (c) =>
 catalogRoutes.patch("/services/:id", requireOwner, requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, servicePatchSchema);
   const idValue = c.req.param("id");
+  const shopId = shopIdOf(c.get("user"));
   const columns: Record<string, string> = {
     name: "name",
     defaultPrice: "default_price",
@@ -571,8 +581,9 @@ catalogRoutes.patch("/services/:id", requireOwner, requireTrustedOrigin, async (
   setters.push(`updated_at=?${values.length + 1}`);
   values.push(now());
   values.push(idValue);
+  values.push(shopId);
   const result = await c.env.DB.prepare(
-    `UPDATE service_catalog SET ${setters.join(",")} WHERE id=?${values.length} AND is_active=1`,
+    `UPDATE service_catalog SET ${setters.join(",")} WHERE id=?${values.length - 1} AND shop_id=?${values.length} AND is_active=1`,
   )
     .bind(...values)
     .run();
@@ -582,8 +593,11 @@ catalogRoutes.patch("/services/:id", requireOwner, requireTrustedOrigin, async (
 
 catalogRoutes.delete("/services/:id", requireOwner, requireTrustedOrigin, async (c) => {
   const idValue = c.req.param("id");
-  const result = await c.env.DB.prepare("UPDATE service_catalog SET is_active=0,updated_at=?1 WHERE id=?2 AND is_active=1")
-    .bind(now(), idValue)
+  const shopId = shopIdOf(c.get("user"));
+  const result = await c.env.DB.prepare(
+    "UPDATE service_catalog SET is_active=0,updated_at=?1 WHERE id=?2 AND shop_id=?3 AND is_active=1",
+  )
+    .bind(now(), idValue, shopId)
     .run();
   if (!result.meta.changes) fail(404, "NOT_FOUND", "Jasa tidak ditemukan.");
   return c.json({ data: { id: idValue, archived: true } });

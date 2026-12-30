@@ -144,12 +144,30 @@ test("Full Logix Worker API end-to-end flows", async () => {
 
   const reg = await api<{ token: string; user: { id: string; username: string; role: string } }>("/api/auth/register", {
     method: "POST",
-    body: { name: "Kyy Owner", username: "kyy_owner", password: "Password123!", phone: "081200001111" },
+    body: { name: "Toko Owner Satu", username: "kyy_owner", password: "Password123!", phone: "081200001111" },
   });
   assert.equal(reg.status, 201);
   const ownerToken = (reg.body as { data: { token: string } }).data.token;
   assert.ok(ownerToken);
   assert.equal((reg.body as { data: { user: { username: string } } }).data.user.username, "kyy_owner");
+
+  // Clean empty start verification: fresh account starts with zero shop stock, services, transactions, customers, history, movements.
+  const [initParts, initSvcs, initTx, initCust, initScanHist, initMov, initSettings] = await Promise.all([
+    api<unknown[]>("/api/spareparts", { token: ownerToken }),
+    api<unknown[]>("/api/services", { token: ownerToken }),
+    api<unknown[]>("/api/transactions", { token: ownerToken }),
+    api<unknown[]>("/api/customers", { token: ownerToken }),
+    api<unknown[]>("/api/scans/history", { token: ownerToken }),
+    api<unknown[]>("/api/stock/movements", { token: ownerToken }),
+    api<{ shop_name: string }>("/api/settings", { token: ownerToken }),
+  ]);
+  assert.equal((initParts.body as { data: unknown[] }).data.length, 0, "Fresh install must start with 0 spareparts");
+  assert.equal((initSvcs.body as { data: unknown[] }).data.length, 0, "Fresh install must start with 0 services");
+  assert.equal((initTx.body as { data: unknown[] }).data.length, 0, "Fresh install must start with 0 transactions");
+  assert.equal((initCust.body as { data: unknown[] }).data.length, 0, "Fresh install must start with 0 customers");
+  assert.equal((initScanHist.body as { data: unknown[] }).data.length, 0, "Fresh install must start with 0 scan history");
+  assert.equal((initMov.body as { data: unknown[] }).data.length, 0, "Fresh install must start with 0 stock movements");
+  assert.equal((initSettings.body as { data: { shop_name: string } }).data.shop_name, "Toko Owner Satu");
 
   const regDup = await api("/api/auth/register", {
     method: "POST",
@@ -332,6 +350,14 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((preview.body as { data: { newCount: number } }).data.newCount, 1);
   assert.equal((preview.body as { data: { missingPriceCount: number } }).data.missingPriceCount, 1);
 
+  const lcdServiceCreate = await api<{ id: string }>("/api/services", {
+    method: "POST",
+    token: ownerToken,
+    body: { name: "Ganti LCD", defaultPrice: 150000, estimatedMinutes: 90 },
+  });
+  assert.equal(lcdServiceCreate.status, 201);
+  const lcdServiceId = (lcdServiceCreate.body as { data: { id: string } }).data.id;
+
   const clientUuid = crypto.randomUUID();
   const txCreate = await api<{ id: string; invoice_no: string; status: string; total: number }>("/api/transactions", {
     method: "POST",
@@ -344,7 +370,7 @@ test("Full Logix Worker API end-to-end flows", async () => {
       discount: 20000,
       items: [
         { itemType: "sparepart", sparepartId: partId, qty: 1 },
-        { itemType: "service", serviceCatalogId: "svc-lcd", qty: 1 },
+        { itemType: "service", serviceCatalogId: lcdServiceId, qty: 1 },
       ],
     },
   });
@@ -767,21 +793,121 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(techSharedLogin.status, 200);
   const tokenTech = (techSharedLogin.body as { data: { token: string } }).data.token;
 
+  // Per-shop operational data isolation: Account A's stock/services/customers/technicians are visible to its own Technician C,
+  // but completely isolated from separate Owner Account B (who starts empty and can even reuse the same SKU!).
+  const partA = await api<{ id: string }>("/api/spareparts", {
+    method: "POST",
+    token: tokenA,
+    body: {
+      sku: "SKU-ISO-01",
+      name: "LCD Khusus Toko A",
+      category: "LCD",
+      costPrice: 100000,
+      sellPrice: 200000,
+      stockQty: 4,
+      lowStockThreshold: 1,
+      safeStockThreshold: 2,
+    },
+  });
+  assert.equal(partA.status, 201);
+  const svcA = await api<{ id: string }>("/api/services", {
+    method: "POST",
+    token: tokenA,
+    body: { name: "Servis Khusus Toko A", defaultPrice: 90000 },
+  });
+  assert.equal(svcA.status, 201);
+  const custA = await api<{ id: string }>("/api/customers", {
+    method: "POST",
+    token: tokenA,
+    body: { name: "Pelanggan Toko A", phoneNumber: "081999888777" },
+  });
+  assert.equal(custA.status, 201);
+
+  const techCParts = await api<{ sku: string }[]>("/api/spareparts", { token: tokenTech });
+  assert.equal((techCParts.body as { data: { sku: string }[] }).data.length, 1);
+  assert.equal((techCParts.body as { data: { sku: string }[] }).data[0].sku, "SKU-ISO-01");
+
+  const [bParts, bSvcs, bCusts, bTx, bTechs, bDash] = await Promise.all([
+    api<unknown[]>("/api/spareparts", { token: tokenB }),
+    api<unknown[]>("/api/services", { token: tokenB }),
+    api<unknown[]>("/api/customers", { token: tokenB }),
+    api<unknown[]>("/api/transactions", { token: tokenB }),
+    api<unknown[]>("/api/technicians", { token: tokenB }),
+    api<{ sales: number; transactions: number }>("/api/dashboard/summary?period=7d", { token: tokenB }),
+  ]);
+  assert.equal((bParts.body as { data: unknown[] }).data.length, 0, "Account B must not see Account A spareparts");
+  assert.equal((bSvcs.body as { data: unknown[] }).data.length, 0, "Account B must not see Account A services");
+  assert.equal((bCusts.body as { data: unknown[] }).data.length, 0, "Account B must not see Account A customers");
+  assert.equal((bTx.body as { data: unknown[] }).data.length, 0, "Account B must not see Account A transactions");
+  assert.equal((bTechs.body as { data: unknown[] }).data.length, 1, "Account B must only see its own shop accounts");
+  assert.equal((bDash.body as { data: { sales: number } }).data.sales, 0);
+
+  // Account B can independently create a sparepart with the exact same SKU without conflict.
+  const partB = await api<{ id: string }>("/api/spareparts", {
+    method: "POST",
+    token: tokenB,
+    body: {
+      sku: "SKU-ISO-01",
+      name: "LCD Khusus Toko B",
+      category: "LCD",
+      costPrice: 120000,
+      sellPrice: 230000,
+      stockQty: 2,
+      lowStockThreshold: 1,
+      safeStockThreshold: 2,
+    },
+  });
+  assert.equal(partB.status, 201, `Shop B should be able to use SKU-ISO-01 independently: ${JSON.stringify(partB.body)}`);
+
   const capModelId = (newModel.body as { data: { id: string } }).data.id;
 
-  // Account A uploads photo #1 (JSON base64) to capModelId; duplicate upload must deduplicate cleanly.
+  // Pressing "Konfirmasi benar" automatically saves the scanned photo into the shared Cloudflare AI DB (photo #1),
+  // and immediately improves recognition for every other account!
   const photo1Bytes = makeDistinctPng(101);
-  const up1 = await api<{ id: string; imageUrl: string; photoCount: number; maxPhotosPerModel: number; deduplicated: boolean }>(
-    `/api/phone-models/${capModelId}/photos`,
-    {
-      method: "POST",
-      token: tokenA,
-      body: { imageBase64: Buffer.from(photo1Bytes).toString("base64"), mimeType: "image/png", caption: "Foto 1 oleh A" },
-    },
-  );
-  assert.equal(up1.status, 201);
-  assert.equal((up1.body as { data: { photoCount: number } }).data.photoCount, 1);
-  assert.equal((up1.body as { data: { maxPhotosPerModel: number } }).data.maxPhotosPerModel, 10);
+  const scanA1 = await api<{ scanLogId: string }>("/api/scans", {
+    method: "POST",
+    token: tokenA,
+    body: { imageBase64: Buffer.from(photo1Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scanA1.status, 201);
+  const confirmA1 = await api<{
+    photoSaved: boolean;
+    photoDeduplicated: boolean;
+    photoLimitReached: boolean;
+    photoCount: number;
+    maxPhotosPerModel: number;
+    message: string;
+  }>(`/api/scans/${(scanA1.body as { data: { scanLogId: string } }).data.scanLogId}/confirm`, {
+    method: "POST",
+    token: tokenA,
+    body: { modelId: capModelId },
+  });
+  assert.equal(confirmA1.status, 200);
+  const confirmA1Data = (confirmA1.body as {
+    data: {
+      photoSaved: boolean;
+      photoDeduplicated: boolean;
+      photoCount: number;
+      maxPhotosPerModel: number;
+      message: string;
+    };
+  }).data;
+  assert.equal(confirmA1Data.photoSaved, true);
+  assert.equal(confirmA1Data.photoDeduplicated, false);
+  assert.equal(confirmA1Data.photoCount, 1);
+  assert.equal(confirmA1Data.maxPhotosPerModel, 10);
+  assert.ok(confirmA1Data.message.includes("otomatis disimpan"));
+
+  // Account B immediately matches Account A's confirmed photo from the shared AI DB,
+  // and re-uploading the exact same photo deduplicates cleanly without consuming another slot.
+  const scanBMatchesA1 = await api<{ reused: boolean; candidates: { id: string; score: number }[] }>("/api/scans", {
+    method: "POST",
+    token: tokenB,
+    body: { imageBase64: Buffer.from(photo1Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scanBMatchesA1.status, 200);
+  assert.equal((scanBMatchesA1.body as { data: { reused: boolean } }).data.reused, true);
+  assert.equal((scanBMatchesA1.body as { data: { candidates: { id: string }[] } }).data.candidates[0].id, capModelId);
 
   const up1Dup = await api<{ deduplicated: boolean; photoCount: number }>(`/api/phone-models/${capModelId}/photos`, {
     method: "POST",

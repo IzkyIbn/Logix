@@ -11,7 +11,7 @@ import {
   runStage2Verifier,
   type VisionImageInput,
 } from "../lib/ai-skills/vision-ensemble-skill";
-import { requireAuth, requireTrustedOrigin } from "../lib/auth";
+import { requireAuth, requireTrustedOrigin, shopIdOf } from "../lib/auth";
 import { base64ToBytes, bytesToBase64, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
@@ -395,8 +395,9 @@ scanRoutes.get("/scans/lookup-code", async (c) => {
   )
     .bind(code)
     .first<{ id: string; brand: string; model_name: string; code: string }>();
+  const shopId = shopIdOf(c.get("user"));
   if (exact) {
-    const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, exact.id);
+    const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, exact.id, shopId);
     return c.json({
       data: {
         code,
@@ -421,7 +422,7 @@ scanRoutes.get("/scans/lookup-code", async (c) => {
     code: item.code,
     score: 0.78,
   }));
-  const compatibleSpareparts = candidates[0] ? await listCompatibleSpareparts(c.env.DB, candidates[0].id) : [];
+  const compatibleSpareparts = candidates[0] ? await listCompatibleSpareparts(c.env.DB, candidates[0].id, shopId) : [];
 
   return c.json({
     data: {
@@ -486,6 +487,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   }
 
   const user = c.get("user");
+  const shopId = shopIdOf(user);
   const rawPhotoHash = await sha256(bytes);
   const hintBytes = new TextEncoder().encode(`|v9|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
   const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
@@ -509,7 +511,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       c.env.DB.prepare("SELECT MIN(code) AS primary_code FROM phone_model_codes WHERE phone_model_id=?1")
         .bind(confirmedId)
         .first<{ primary_code: string | null }>(),
-      listCompatibleSpareparts(c.env.DB, confirmedId),
+      listCompatibleSpareparts(c.env.DB, confirmedId, shopId),
     ]);
     if (confirmedModel) {
       if (!confirmedMatch.raw_photo_hash) {
@@ -604,7 +606,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       c.env.DB.prepare("SELECT MIN(code) AS primary_code FROM phone_model_codes WHERE phone_model_id=?1")
         .bind(refPhotoMatch.phone_model_id)
         .first<{ primary_code: string | null }>(),
-      listCompatibleSpareparts(c.env.DB, refPhotoMatch.phone_model_id),
+      listCompatibleSpareparts(c.env.DB, refPhotoMatch.phone_model_id, shopId),
     ]);
     if (matchedModel) {
       const reason = "Cocok dengan foto belakang yang tersimpan di database bersama Cloudflare.";
@@ -680,7 +682,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     const topModelId = String(duplicate.predicted_model_id ?? candidates[0]?.id ?? "");
     const storedFeatures = duplicate.camera_features ? (JSON.parse(String(duplicate.camera_features)) as Partial<Features>) : null;
     const [compatibleSpareparts, pendingQuestions] = await Promise.all([
-      topModelId ? listCompatibleSpareparts(c.env.DB, topModelId) : Promise.resolve([]),
+      topModelId ? listCompatibleSpareparts(c.env.DB, topModelId, shopId) : Promise.resolve([]),
       c.env.DB.prepare("SELECT id,question_key,question_text,options FROM scan_clarifications WHERE scan_log_id=?1 AND answer IS NULL")
         .bind(duplicate.id)
         .all<{ id: string; question_key: string; question_text: string; options: string }>(),
@@ -1278,7 +1280,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   await c.env.DB.batch(statements);
 
   const certainty = determineScanCertainty(codeMatch, candidates, features, modelById);
-  const compatibleSpareparts = best ? await listCompatibleSpareparts(c.env.DB, best.id) : [];
+  const compatibleSpareparts = best ? await listCompatibleSpareparts(c.env.DB, best.id, shopId) : [];
   const baseReason =
     features.visualReasoning ||
     (codeMatch === "exact"
@@ -1381,7 +1383,12 @@ scanRoutes.post("/scans/:id/confirm", requireTrustedOrigin, async (c) => {
     caption: "Dikonfirmasi dari hasil pindai",
     source: "scan",
   });
-  const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, model.id);
+  const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, model.id, shopIdOf(c.get("user")));
+  const message = photoRes.limitReached
+    ? `Terkonfirmasi benar. Kuota foto belakang untuk model ini sudah penuh (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`
+    : photoRes.deduplicated
+      ? `Terkonfirmasi benar. Foto yang sama sudah tersimpan di database AI bersama (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`
+      : `Terkonfirmasi benar. Foto otomatis disimpan ke database AI bersama (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`;
   return c.json({
     data: {
       scanLogId: scanId,
@@ -1393,6 +1400,7 @@ scanRoutes.post("/scans/:id/confirm", requireTrustedOrigin, async (c) => {
       photoLimitReached: photoRes.limitReached,
       photoCount: photoRes.photoCount,
       maxPhotosPerModel: photoRes.maxPhotosPerModel,
+      message,
       compatibleSpareparts,
     },
   });
@@ -1552,7 +1560,7 @@ scanRoutes.post("/scans/:id/clarifications/:clarificationId", requireTrustedOrig
   const filteredCandidates =
     input.answer === null ? candidates : candidates.filter((candidate) => remaining.includes(candidate.id));
   const targetModelId = decidedModelId ?? filteredCandidates[0]?.id ?? null;
-  const compatibleSpareparts = targetModelId ? await listCompatibleSpareparts(c.env.DB, targetModelId) : [];
+  const compatibleSpareparts = targetModelId ? await listCompatibleSpareparts(c.env.DB, targetModelId, shopIdOf(c.get("user"))) : [];
 
   return c.json({
     data: {
@@ -1566,6 +1574,7 @@ scanRoutes.post("/scans/:id/clarifications/:clarificationId", requireTrustedOrig
 scanRoutes.post("/scans/:id/correction", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, correctionSchema);
   const user = c.get("user");
+  const shopId = shopIdOf(user);
   const scanId = c.req.param("id");
   const timestamp = now();
   const scan = await c.env.DB.prepare("SELECT * FROM scan_logs WHERE id=?1 AND user_id=?2")
@@ -1653,10 +1662,12 @@ scanRoutes.post("/scans/:id/correction", requireTrustedOrigin, async (c) => {
     caption: "Dikoreksi dari hasil pindai",
     source: "correction",
   });
-  const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, input.correctModelId);
+  const compatibleSpareparts = await listCompatibleSpareparts(c.env.DB, input.correctModelId, shopId);
   const message = photoRes.limitReached
-    ? `Koreksi tersimpan ke database bersama. Kuota foto belakang untuk model ini sudah penuh (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`
-    : `Koreksi tersimpan ke database bersama (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto untuk model ini).`;
+    ? `Koreksi tersimpan ke database AI bersama. Kuota foto belakang untuk model ini sudah penuh (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`
+    : photoRes.deduplicated
+      ? `Koreksi tersimpan ke database AI bersama. Foto yang sama sudah ada (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`
+      : `Koreksi tersimpan. Foto otomatis ditambahkan ke database AI bersama (${photoRes.photoCount}/${photoRes.maxPhotosPerModel} foto).`;
   return c.json({
     data: {
       scanLogId: scanId,

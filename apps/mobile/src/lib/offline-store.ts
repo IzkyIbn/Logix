@@ -119,7 +119,19 @@ export async function removeOfflineTransaction(clientUuid: string) {
 }
 
 export async function clearOfflineStoreForSignOut() {
-  updateSnapshot({ lastSyncedAt: null });
+  memoryFallback.clear();
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const logixKeys = allKeys.filter(
+      (key) => key.startsWith(CACHE_PREFIX) || key === QUEUE_KEY || key === LAST_SYNC_KEY,
+    );
+    if (logixKeys.length > 0) {
+      await AsyncStorage.multiRemove(logixKeys);
+    }
+  } catch {
+    // Ignore storage cleanup errors when AsyncStorage is unavailable.
+  }
+  updateSnapshot({ queue: [], syncing: false, lastSyncedAt: null });
 }
 
 export async function syncOfflineQueue(queryClient?: QueryClient): Promise<{ synced: number; failed: number }> {

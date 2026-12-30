@@ -704,7 +704,7 @@ export function ShopInfoScreen() {
   const [lowStockDraft, setLowStockDraft] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const shopName = shopNameDraft ?? settingsQuery.data?.shop_name ?? "Kyy";
+  const shopName = shopNameDraft ?? settingsQuery.data?.shop_name ?? session?.user.name ?? "";
   const phone = phoneDraft ?? settingsQuery.data?.shop_phone ?? "";
   const address = addressDraft ?? settingsQuery.data?.shop_address ?? "";
   const footer = footerDraft ?? settingsQuery.data?.receipt_footer ?? "";

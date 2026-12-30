@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { requireAuth, requireTrustedOrigin } from "../lib/auth";
+import { requireAuth, requireTrustedOrigin, shopIdOf } from "../lib/auth";
 import { fail, id, now, parseJson } from "../lib/http";
 import type { AppEnv } from "../types";
 
@@ -70,17 +70,17 @@ type Line = {
   line_total: number;
 };
 
-async function transactionDetail(db: D1Database, idValue: string) {
+async function transactionDetail(db: D1Database, shopId: string, idValue: string) {
   const transaction = await db
     .prepare(
-      "SELECT t.*,c.name AS customer_name,c.phone_number AS customer_phone,u.name AS technician_name,m.brand AS phone_brand,m.model_name AS phone_model FROM transactions t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN users u ON u.id=t.technician_id LEFT JOIN phone_models m ON m.id=t.phone_model_id WHERE t.id=?1 OR t.invoice_no=?1",
+      "SELECT t.*,c.name AS customer_name,c.phone_number AS customer_phone,u.name AS technician_name,m.brand AS phone_brand,m.model_name AS phone_model FROM transactions t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN users u ON u.id=t.technician_id LEFT JOIN phone_models m ON m.id=t.phone_model_id WHERE t.shop_id=?1 AND (t.id=?2 OR t.invoice_no=?2)",
     )
-    .bind(idValue)
+    .bind(shopId, idValue)
     .first<Record<string, unknown>>();
   if (!transaction) return null;
   const [items, shop] = await Promise.all([
     db.prepare("SELECT * FROM transaction_items WHERE transaction_id=?1 ORDER BY rowid").bind(transaction.id).all<Line>(),
-    db.prepare("SELECT shop_name,shop_address,shop_phone,receipt_footer FROM app_settings ORDER BY rowid LIMIT 1").first(),
+    db.prepare("SELECT shop_name,shop_address,shop_phone,receipt_footer FROM app_settings WHERE id=?1").bind(shopId).first(),
   ]);
   return { ...transaction, items: items.results, shop };
 }
@@ -89,6 +89,7 @@ export const transactionRoutes = new Hono<AppEnv>();
 transactionRoutes.use("*", requireAuth);
 
 transactionRoutes.get("/transactions", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const url = new URL(c.req.url);
   const q = (url.searchParams.get("q") ?? "").trim();
   const status = url.searchParams.get("status") ?? "";
@@ -96,8 +97,8 @@ transactionRoutes.get("/transactions", async (c) => {
   const to = url.searchParams.get("to") ?? "";
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 50));
   const offset = Math.min(1_000_000, Math.max(0, Number(url.searchParams.get("offset")) || 0));
-  const clauses = ["1=1"];
-  const args: (string | number)[] = [];
+  const clauses = ["t.shop_id=?1"];
+  const args: (string | number)[] = [shopId];
   if (q) {
     args.push(`%${q}%`);
     const p = `?${args.length}`;
@@ -137,21 +138,24 @@ transactionRoutes.get("/transactions", async (c) => {
 transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, createSchema);
   const user = c.get("user");
+  const shopId = shopIdOf(user);
   const timestamp = now();
-  const prior = await c.env.DB.prepare("SELECT id,invoice_no FROM transactions WHERE client_uuid=?1")
-    .bind(input.clientUuid)
+  const prior = await c.env.DB.prepare("SELECT id,invoice_no FROM transactions WHERE client_uuid=?1 AND shop_id=?2")
+    .bind(input.clientUuid, shopId)
     .first<{ id: string; invoice_no: string }>();
-  if (prior) return c.json({ data: await transactionDetail(c.env.DB, prior.id), duplicate: true });
+  if (prior) return c.json({ data: await transactionDetail(c.env.DB, shopId, prior.id), duplicate: true });
 
   let customerId = input.customerId;
   let createCustomerRow = false;
   if (input.customerId) {
-    const customer = await c.env.DB.prepare("SELECT id FROM customers WHERE id=?1").bind(input.customerId).first();
+    const customer = await c.env.DB.prepare("SELECT id FROM customers WHERE id=?1 AND shop_id=?2")
+      .bind(input.customerId, shopId)
+      .first();
     if (!customer) fail(404, "CUSTOMER_NOT_FOUND", "Pelanggan tidak ditemukan.");
   } else if (input.customer) {
     if (input.customer.phoneNumber) {
-      const existing = await c.env.DB.prepare("SELECT id FROM customers WHERE phone_number=?1 LIMIT 1")
-        .bind(input.customer.phoneNumber)
+      const existing = await c.env.DB.prepare("SELECT id FROM customers WHERE shop_id=?1 AND phone_number=?2 LIMIT 1")
+        .bind(shopId, input.customer.phoneNumber)
         .first<{ id: string }>();
       customerId = existing?.id;
     }
@@ -170,9 +174,9 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
   for (const item of input.items) {
     if (item.itemType === "sparepart") {
       const part = await c.env.DB.prepare(
-        "SELECT id,name,sku,sell_price,cost_price,stock_qty FROM spareparts WHERE id=?1 AND is_active=1",
+        "SELECT id,name,sku,sell_price,cost_price,stock_qty FROM spareparts WHERE id=?1 AND shop_id=?2 AND is_active=1",
       )
-        .bind(item.sparepartId)
+        .bind(item.sparepartId, shopId)
         .first<{ id: string; name: string; sku: string; sell_price: number; cost_price: number; stock_qty: number }>();
       if (!part) fail(404, "SPAREPART_NOT_FOUND", "Sparepart tidak ditemukan.");
       const price = item.unitPrice ?? part.sell_price;
@@ -190,8 +194,10 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
         line_total: item.qty * price,
       });
     } else {
-      const service = await c.env.DB.prepare("SELECT id,name,default_price FROM service_catalog WHERE id=?1 AND is_active=1")
-        .bind(item.serviceCatalogId)
+      const service = await c.env.DB.prepare(
+        "SELECT id,name,default_price FROM service_catalog WHERE id=?1 AND shop_id=?2 AND is_active=1",
+      )
+        .bind(item.serviceCatalogId, shopId)
         .first<{ id: string; name: string; default_price: number }>();
       if (!service) fail(404, "SERVICE_NOT_FOUND", "Jasa servis tidak ditemukan.");
       const price = item.unitPrice ?? service.default_price;
@@ -210,8 +216,8 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
   }
 
   for (const [partId, qty] of quantities) {
-    const part = await c.env.DB.prepare("SELECT sku,stock_qty FROM spareparts WHERE id=?1")
-      .bind(partId)
+    const part = await c.env.DB.prepare("SELECT sku,stock_qty FROM spareparts WHERE id=?1 AND shop_id=?2")
+      .bind(partId, shopId)
       .first<{ sku: string; stock_qty: number }>();
     if (!part || part.stock_qty < qty) {
       fail(409, "INSUFFICIENT_STOCK", `Unit tidak cukup untuk ${part?.sku ?? "sparepart"}; stok tersedia ${part?.stock_qty ?? 0}.`);
@@ -233,19 +239,17 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
   const statements: D1PreparedStatement[] = [];
   if (createCustomerRow && input.customer && customerId) {
     statements.push(
-      c.env.DB.prepare("INSERT OR IGNORE INTO customers (id,name,phone_number,created_at,updated_at) VALUES (?1,?2,?3,?4,?4)").bind(
-        customerId,
-        input.customer.name,
-        input.customer.phoneNumber ?? null,
-        timestamp,
-      ),
+      c.env.DB.prepare(
+        "INSERT OR IGNORE INTO customers (id,shop_id,name,phone_number,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?5)",
+      ).bind(customerId, shopId, input.customer.name, input.customer.phoneNumber ?? null, timestamp),
     );
   }
   statements.push(
     c.env.DB.prepare(
-      "INSERT INTO transactions (id,invoice_no,client_uuid,customer_id,technician_id,phone_model_id,device_identifier,complaint,status,subtotal_parts,subtotal_services,discount,total,payment_method,paid_amount,change_amount,scan_log_id,note,created_at,paid_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+      "INSERT INTO transactions (id,shop_id,invoice_no,client_uuid,customer_id,technician_id,phone_model_id,device_identifier,complaint,status,subtotal_parts,subtotal_services,discount,total,payment_method,paid_amount,change_amount,scan_log_id,note,created_at,paid_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
     ).bind(
       transactionId,
+      shopId,
       invoice,
       input.clientUuid,
       customerId ?? null,
@@ -289,13 +293,13 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
       // and UPDATE relies on spareparts_stock_guard + CHECK(stock_qty >= 0) to abort the batch atomically on races.
       statements.push(
         c.env.DB.prepare(
-          "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,unit_price,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,'out',?3,?4,?5,'Keluar karena servis','transaction',?6,?7,?8)",
-        ).bind(id(), line.sparepart_id, line.qty, line.unit_cost, line.unit_price, transactionId, user.id, timestamp),
+          "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,unit_price,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,?3,'out',?4,?5,?6,'Keluar karena servis','transaction',?7,?8,?9)",
+        ).bind(id(), shopId, line.sparepart_id, line.qty, line.unit_cost, line.unit_price, transactionId, user.id, timestamp),
       );
       statements.push(
         c.env.DB.prepare(
-          "UPDATE spareparts SET stock_qty=stock_qty-?1,stock_status=CASE WHEN stock_qty-?1<=0 THEN 'habis' WHEN stock_qty-?1<=low_stock_threshold OR stock_qty-?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?2 WHERE id=?3",
-        ).bind(line.qty, timestamp, line.sparepart_id),
+          "UPDATE spareparts SET stock_qty=stock_qty-?1,stock_status=CASE WHEN stock_qty-?1<=0 THEN 'habis' WHEN stock_qty-?1<=low_stock_threshold OR stock_qty-?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?2 WHERE id=?3 AND shop_id=?4",
+        ).bind(line.qty, timestamp, line.sparepart_id, shopId),
       );
     }
   }
@@ -308,11 +312,11 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
       "Transaksi tidak tersimpan karena stok berubah atau nomor transaksi sudah dipakai. Muat ulang lalu coba lagi.",
     );
   }
-  return c.json({ data: await transactionDetail(c.env.DB, transactionId) }, 201);
+  return c.json({ data: await transactionDetail(c.env.DB, shopId, transactionId) }, 201);
 });
 
 transactionRoutes.get("/transactions/:id", async (c) => {
-  const result = await transactionDetail(c.env.DB, c.req.param("id"));
+  const result = await transactionDetail(c.env.DB, shopIdOf(c.get("user")), c.req.param("id"));
   if (!result) fail(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
   return c.json({ data: result });
 });
@@ -320,8 +324,11 @@ transactionRoutes.get("/transactions/:id", async (c) => {
 transactionRoutes.post("/transactions/:id/pay", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, paySchema);
   const transactionId = c.req.param("id");
-  const transaction = await c.env.DB.prepare("SELECT id,status,total FROM transactions WHERE id=?1 OR invoice_no=?1")
-    .bind(transactionId)
+  const shopId = shopIdOf(c.get("user"));
+  const transaction = await c.env.DB.prepare(
+    "SELECT id,status,total FROM transactions WHERE shop_id=?1 AND (id=?2 OR invoice_no=?2)",
+  )
+    .bind(shopId, transactionId)
     .first<{ id: string; status: string; total: number }>();
   if (!transaction) fail(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
   if (transaction.status === "cancelled") fail(409, "ALREADY_CANCELLED", "Transaksi yang dibatalkan tidak dapat dibayar.");
@@ -332,20 +339,23 @@ transactionRoutes.post("/transactions/:id/pay", requireTrustedOrigin, async (c) 
   const timestamp = now();
   const changeAmount = Math.max(0, input.paidAmount - transaction.total);
   await c.env.DB.prepare(
-    "UPDATE transactions SET status='paid',payment_method=?1,paid_amount=?2,change_amount=?3,paid_at=?4 WHERE id=?5 AND status='unpaid'",
+    "UPDATE transactions SET status='paid',payment_method=?1,paid_amount=?2,change_amount=?3,paid_at=?4 WHERE id=?5 AND shop_id=?6 AND status='unpaid'",
   )
-    .bind(input.paymentMethod, input.paidAmount, changeAmount, timestamp, transaction.id)
+    .bind(input.paymentMethod, input.paidAmount, changeAmount, timestamp, transaction.id, shopId)
     .run();
-  return c.json({ data: await transactionDetail(c.env.DB, transaction.id) });
+  return c.json({ data: await transactionDetail(c.env.DB, shopId, transaction.id) });
 });
 
 transactionRoutes.post("/transactions/:id/cancel", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, cancelSchema);
   const transactionId = c.req.param("id");
   const user = c.get("user");
+  const shopId = shopIdOf(user);
   const timestamp = now();
-  const transaction = await c.env.DB.prepare("SELECT id,status FROM transactions WHERE id=?1 OR invoice_no=?1")
-    .bind(transactionId)
+  const transaction = await c.env.DB.prepare(
+    "SELECT id,status FROM transactions WHERE shop_id=?1 AND (id=?2 OR invoice_no=?2)",
+  )
+    .bind(shopId, transactionId)
     .first<{ id: string; status: string }>();
   if (!transaction) fail(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
   if (transaction.status === "cancelled") fail(409, "ALREADY_CANCELLED", "Transaksi sudah dibatalkan.");
@@ -359,20 +369,24 @@ transactionRoutes.post("/transactions/:id/cancel", requireTrustedOrigin, async (
       input.reason ?? null,
       timestamp,
     ),
-    c.env.DB.prepare("UPDATE transactions SET status='cancelled' WHERE id=?1 AND status!='cancelled'").bind(transaction.id),
+    c.env.DB.prepare("UPDATE transactions SET status='cancelled' WHERE id=?1 AND shop_id=?2 AND status!='cancelled'").bind(
+      transaction.id,
+      shopId,
+    ),
   ];
   for (const item of items.results) {
     if (item.sparepart_id) {
       statements.push(
         c.env.DB.prepare(
-          "UPDATE spareparts SET stock_qty=stock_qty+?1,stock_status=CASE WHEN stock_qty+?1<=0 THEN 'habis' WHEN stock_qty+?1<=low_stock_threshold OR stock_qty+?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?2 WHERE id=?3",
-        ).bind(item.qty, timestamp, item.sparepart_id),
+          "UPDATE spareparts SET stock_qty=stock_qty+?1,stock_status=CASE WHEN stock_qty+?1<=0 THEN 'habis' WHEN stock_qty+?1<=low_stock_threshold OR stock_qty+?1<safe_stock_threshold THEN 'menipis' ELSE 'aman' END,updated_at=?2 WHERE id=?3 AND shop_id=?4",
+        ).bind(item.qty, timestamp, item.sparepart_id, shopId),
       );
       statements.push(
         c.env.DB.prepare(
-          "INSERT INTO stock_movements (id,sparepart_id,movement_type,qty,unit_cost,unit_price,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,'return',?3,?4,?5,?6,'transaction',?7,?8,?9)",
+          "INSERT INTO stock_movements (id,shop_id,sparepart_id,movement_type,qty,unit_cost,unit_price,reason,reference_type,reference_id,user_id,created_at) VALUES (?1,?2,?3,'return',?4,?5,?6,?7,'transaction',?8,?9,?10)",
         ).bind(
           id(),
+          shopId,
           item.sparepart_id,
           item.qty,
           item.unit_cost,

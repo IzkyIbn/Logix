@@ -307,6 +307,7 @@ export const logixApi = {
         photoLimitReached?: boolean;
         photoCount?: number;
         maxPhotosPerModel?: number;
+        message?: string;
         compatibleSpareparts: SparepartDto[];
       };
     }>(`/api/scans/${encodeURIComponent(scanId)}/confirm`, { method: "POST", body: { modelId } }).then((r) => r.data);

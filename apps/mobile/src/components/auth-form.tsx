@@ -237,7 +237,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   autoCorrect={false}
                   autoComplete="username"
                   textContentType="username"
-                  placeholder="contoh: kyy_servis"
+                  placeholder="contoh: servis_jaya"
                   maxLength={32}
                   editable={!pending}
                   returnKeyType="next"

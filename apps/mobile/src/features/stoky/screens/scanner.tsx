@@ -832,7 +832,8 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   const [correctionSearch, setCorrectionSearch] = useState("");
   const [correctCodeInput, setCorrectCodeInput] = useState("");
   const [busyAction, setBusyAction] = useState(false);
-  const [confirmedLabel, setConfirmedLabel] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedNotice, setConfirmedNotice] = useState<{ title: string; message: string } | null>(null);
 
   const result = useMemo<(ScanResultDto & { localPhotoUri?: string }) | null>(() => {
     if (resultOverride) return resultOverride;
@@ -848,11 +849,6 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }, [resultOverride, modelQuery.data]);
 
   const topCandidate = result?.candidates[0];
-  const topModelDetailQuery = usePhoneModel(topCandidate?.id);
-  const sharedPhotoCount = topModelDetailQuery.data?.photoCount ?? topModelDetailQuery.data?.photos?.length ?? 0;
-  const maxPhotosPerModel = topModelDetailQuery.data?.maxPhotosPerModel ?? 10;
-  const photoQuotaFull = sharedPhotoCount >= maxPhotosPerModel;
-  const [addingRefPhoto, setAddingRefPhoto] = useState(false);
 
   const allModels = useMemo(() => allModelsQuery.data?.data ?? [], [allModelsQuery.data]);
   const filteredModels = useMemo(() => {
@@ -885,7 +881,11 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
         manualRequired: res.candidates.length === 0,
       });
       if (res.decidedModelId) {
-        setConfirmedLabel("Tipe HP dipastikan dari jawaban ciri punggung.");
+        setConfirmed(true);
+        setConfirmedNotice({
+          title: "Tipe HP dipastikan",
+          message: "Foto otomatis disimpan ke database AI bersama untuk meningkatkan akurasi.",
+        });
       }
     } catch (error) {
       Alert.alert("Gagal mengirim jawaban", errorMessage(error));
@@ -895,25 +895,46 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }
 
   async function confirmTop() {
-    if (!result || !topCandidate || busyAction) return;
+    if (!result || !topCandidate || busyAction || confirmed) return;
     if (!result.scanLogId) {
-      setConfirmedLabel(`Dipilih: ${topCandidate.brand} ${topCandidate.modelName}`);
+      setConfirmed(true);
+      setConfirmedNotice({
+        title: `Dipilih: ${topCandidate.brand} ${topCandidate.modelName}`,
+        message: "Tipe HP siap dipakai langsung di kasir.",
+      });
       return;
     }
     setBusyAction(true);
     try {
       const res = await logixApi.confirmScan(result.scanLogId, topCandidate.id);
-      setResultOverride({ ...result, compatibleSpareparts: res.compatibleSpareparts });
-      const quotaNote =
+      const nextCandidates = result.candidates.map((cand, idx) =>
+        idx === 0 ? { ...cand, score: 1 } : cand,
+      );
+      setResultOverride({
+        ...result,
+        candidates: nextCandidates,
+        questions: [],
+        certainty: "confident",
+        manualRequired: false,
+        compatibleSpareparts: res.compatibleSpareparts,
+      });
+      setConfirmed(true);
+      const fallbackMessage =
         res.photoLimitReached && res.maxPhotosPerModel
-          ? ` (kuota ${res.photoCount}/${res.maxPhotosPerModel} foto penuh)`
-          : res.photoCount !== undefined && res.maxPhotosPerModel
-            ? ` (${res.photoCount}/${res.maxPhotosPerModel} foto bersama)`
-            : "";
-      setConfirmedLabel(`Terkonfirmasi: ${res.brand} ${res.modelName}${quotaNote}`);
+          ? `Kuota foto belakang untuk model ini sudah penuh (${res.photoCount}/${res.maxPhotosPerModel} foto).`
+          : res.photoDeduplicated && res.maxPhotosPerModel
+            ? `Foto yang sama sudah tersimpan di database AI bersama (${res.photoCount}/${res.maxPhotosPerModel} foto).`
+            : res.photoCount !== undefined && res.maxPhotosPerModel
+              ? `Foto otomatis disimpan ke database AI bersama (${res.photoCount}/${res.maxPhotosPerModel} foto).`
+              : "Foto otomatis disimpan ke database AI bersama.";
+      setConfirmedNotice({
+        title: `Terkonfirmasi benar: ${res.brand} ${res.modelName}`,
+        message: res.message || fallbackMessage,
+      });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["scan-history"] }),
         queryClient.invalidateQueries({ queryKey: ["phone-model", topCandidate.id] }),
+        queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
         queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
       ]);
     } catch (error) {
@@ -923,76 +944,19 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
     }
   }
 
-  async function uploadRefPhoto(source: "camera" | "gallery") {
-    if (!topCandidate || addingRefPhoto || photoQuotaFull) return;
-    if (source === "camera") {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk mengambil foto referensi.");
-        return;
-      }
-    }
-    const picked =
-      source === "camera"
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.85, base64: true })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85, base64: true });
-    if (picked.canceled || !picked.assets[0]) return;
-    setAddingRefPhoto(true);
-    try {
-      const asset = picked.assets[0];
-      const res = await logixApi.uploadPhoneModelPhoto(
-        topCandidate.id,
-        { uri: asset.uri, mimeType: asset.mimeType ?? "image/jpeg", base64: asset.base64 },
-        "Foto punggung referensi",
-      );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["phone-model", topCandidate.id] }),
-        queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
-        queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
-      ]);
-      Alert.alert(
-        res.deduplicated ? "Foto sudah tersimpan" : "Foto tersimpan ke database bersama",
-        res.deduplicated
-          ? `Foto yang sama sudah ada untuk ${topCandidate.brand} ${topCandidate.modelName} (${res.photoCount}/${res.maxPhotosPerModel} foto).`
-          : `Foto punggung ${topCandidate.brand} ${topCandidate.modelName} tersimpan (${res.photoCount}/${res.maxPhotosPerModel} foto).`,
-      );
-    } catch (error) {
-      Alert.alert("Gagal menambah foto referensi", errorMessage(error));
-    } finally {
-      setAddingRefPhoto(false);
-    }
-  }
-
-  function promptAddRefPhoto() {
-    if (!topCandidate || addingRefPhoto) return;
-    if (photoQuotaFull) {
-      Alert.alert(
-        "Kuota foto penuh",
-        `Model ${topCandidate.brand} ${topCandidate.modelName} sudah memiliki ${sharedPhotoCount}/${maxPhotosPerModel} foto.`,
-      );
-      return;
-    }
-    Alert.alert(
-      "Tambah foto referensi bersama",
-      `Foto akan disimpan ke katalog bersama (${sharedPhotoCount}/${maxPhotosPerModel} foto terisi).`,
-      [
-        { text: "Batal", style: "cancel" },
-        { text: "Dari galeri", onPress: () => void uploadRefPhoto("gallery") },
-        { text: "Ambil foto", onPress: () => void uploadRefPhoto("camera") },
-      ],
-    );
-  }
-
   async function applyCorrection(targetId: string, targetBrand: string, targetName: string, targetCode: string) {
     if (!result || busyAction) return;
     setBusyAction(true);
     try {
+      let noticeMessage = "Tipe HP diperbarui.";
       if (result.scanLogId) {
         const res = await logixApi.correctScan(result.scanLogId, targetId, correctCodeInput.trim() || undefined);
+        noticeMessage = res.message;
         setResultOverride({
           ...result,
           candidates: [{ id: targetId, brand: targetBrand, modelName: targetName, code: correctCodeInput.trim() || targetCode, score: 1 }],
           questions: [],
+          certainty: "confident",
           compatibleSpareparts: res.compatibleSpareparts,
           manualRequired: false,
           reason: res.message,
@@ -1003,13 +967,16 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
           queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
           queryClient.invalidateQueries({ queryKey: ["phone-model", targetId] }),
         ]);
-        Alert.alert("Koreksi tersimpan", res.message);
       } else {
         const parts = await logixApi.getPhoneModelSpareparts(targetId);
         setResultOverride(makeSyntheticScanResult({ id: targetId, brand: targetBrand, modelName: targetName, code: targetCode, compatibleSpareparts: parts }));
       }
       setShowCorrection(false);
-      setConfirmedLabel(`Dikoreksi ke ${targetBrand} ${targetName}`);
+      setConfirmed(true);
+      setConfirmedNotice({
+        title: `Dikoreksi ke ${targetBrand} ${targetName}`,
+        message: noticeMessage,
+      });
     } catch (error) {
       Alert.alert("Koreksi gagal disimpan", errorMessage(error));
     } finally {
@@ -1110,9 +1077,15 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
               />
             ) : null}
 
-            {result.reason ? (
+            {confirmedNotice ? (
               <Callout
-                title={confirmedLabel ?? (isUncertain ? "Belum pasti, perlu konfirmasi" : "Hasil pemeriksaan foto")}
+                title={confirmedNotice.title}
+                message={confirmedNotice.message}
+                tone="success"
+              />
+            ) : result.reason ? (
+              <Callout
+                title={isUncertain ? "Belum pasti, perlu konfirmasi" : "Hasil pemeriksaan foto"}
                 message={
                   result.ocrText
                     ? `${result.reason}\nTeks terbaca: "${result.ocrText}"`
@@ -1201,25 +1174,17 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
 
             <View style={styles.actions}>
               {topCandidate ? (
-                <Button label="Konfirmasi benar" icon={Check} compact pill loading={busyAction} onPress={() => void confirmTop()} />
-              ) : null}
-              <Button label="Bukan ini" variant="secondary" compact pill onPress={() => setShowCorrection((v) => !v)} />
-              {topCandidate ? (
                 <Button
-                  label={
-                    photoQuotaFull
-                      ? `Foto penuh (${sharedPhotoCount}/${maxPhotosPerModel})`
-                      : `Tambah foto (${sharedPhotoCount}/${maxPhotosPerModel})`
-                  }
-                  icon={ImagePlus}
-                  variant="secondary"
+                  label={confirmed ? "Terkonfirmasi" : "Konfirmasi benar"}
+                  icon={Check}
                   compact
                   pill
-                  loading={addingRefPhoto}
-                  disabled={photoQuotaFull}
-                  onPress={promptAddRefPhoto}
+                  loading={busyAction}
+                  disabled={confirmed}
+                  onPress={() => void confirmTop()}
                 />
               ) : null}
+              <Button label="Bukan ini" variant="secondary" compact pill onPress={() => setShowCorrection((v) => !v)} />
               {topCandidate ? (
                 <Button label="Buka di kasir" icon={ShoppingBag} variant="ghost" compact pill onPress={() => addToCashier()} />
               ) : null}

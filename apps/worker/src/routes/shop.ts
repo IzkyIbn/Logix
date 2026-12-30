@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { requireAuth, requireOwner, requireTrustedOrigin } from "../lib/auth";
+import { requireAuth, requireOwner, requireTrustedOrigin, shopIdOf } from "../lib/auth";
 import { base64ToBytes } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { deletePhoto, putPhoto } from "../lib/photo-storage";
@@ -38,25 +38,29 @@ export const shopRoutes = new Hono<AppEnv>();
 shopRoutes.use("*", requireAuth);
 
 shopRoutes.get("/settings", async (c) => {
-  let row = await c.env.DB.prepare("SELECT * FROM app_settings ORDER BY rowid LIMIT 1").first<Record<string, unknown>>();
+  const user = c.get("user");
+  const shopId = shopIdOf(user);
+  let row = await c.env.DB.prepare("SELECT * FROM app_settings WHERE id=?1").bind(shopId).first<Record<string, unknown>>();
   if (!row) {
-    await c.env.DB.prepare("INSERT INTO app_settings (id,shop_name,updated_at) VALUES ('shop-default','Kyy',?1)")
-      .bind(now())
+    const defaultName = user.name.trim() || "Toko Servis";
+    await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO app_settings (id,shop_name,shop_phone,receipt_footer,updated_at) VALUES (?1,?2,?3,?4,?5)",
+    )
+      .bind(shopId, defaultName, user.phone ?? null, "Terima kasih telah mempercayakan perangkat Anda kepada kami.", now())
       .run();
-    row = await c.env.DB.prepare("SELECT * FROM app_settings WHERE id='shop-default'").first<Record<string, unknown>>();
+    row = await c.env.DB.prepare("SELECT * FROM app_settings WHERE id=?1").bind(shopId).first<Record<string, unknown>>();
   }
   return c.json({ data: row });
 });
 
 shopRoutes.patch("/settings", requireOwner, requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, settingsSchema);
-  const current = await c.env.DB.prepare("SELECT id FROM app_settings ORDER BY rowid LIMIT 1").first<{ id: string }>();
-  const rowId = current?.id ?? "shop-default";
+  const shopId = shopIdOf(c.get("user"));
   await c.env.DB.prepare(
     "INSERT INTO app_settings (id,shop_name,shop_address,shop_phone,receipt_footer,low_stock_reminder,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET shop_name=excluded.shop_name,shop_address=excluded.shop_address,shop_phone=excluded.shop_phone,receipt_footer=excluded.receipt_footer,low_stock_reminder=excluded.low_stock_reminder,updated_at=excluded.updated_at",
   )
     .bind(
-      rowId,
+      shopId,
       input.shopName,
       input.shopAddress ?? null,
       input.shopPhone ?? null,
@@ -69,36 +73,44 @@ shopRoutes.patch("/settings", requireOwner, requireTrustedOrigin, async (c) => {
 });
 
 shopRoutes.get("/customers", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const url = new URL(c.req.url);
   const q = (url.searchParams.get("q") ?? "").trim();
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 50));
   const baseQuery =
-    "SELECT c.*, COUNT(t.id) AS visit_count, MAX(t.created_at) AS last_visit_at FROM customers c LEFT JOIN transactions t ON t.customer_id=c.id";
+    "SELECT c.*, COUNT(t.id) AS visit_count, MAX(t.created_at) AS last_visit_at FROM customers c LEFT JOIN transactions t ON t.customer_id=c.id AND t.shop_id=c.shop_id";
   const rows = q
-    ? await c.env.DB.prepare(`${baseQuery} WHERE c.name LIKE ?1 OR c.phone_number LIKE ?1 GROUP BY c.id ORDER BY c.updated_at DESC LIMIT ?2`)
-        .bind(`%${q}%`, limit)
+    ? await c.env.DB.prepare(
+        `${baseQuery} WHERE c.shop_id=?1 AND (c.name LIKE ?2 OR c.phone_number LIKE ?2) GROUP BY c.id ORDER BY c.updated_at DESC LIMIT ?3`,
+      )
+        .bind(shopId, `%${q}%`, limit)
         .all()
-    : await c.env.DB.prepare(`${baseQuery} GROUP BY c.id ORDER BY c.updated_at DESC LIMIT ?1`).bind(limit).all();
+    : await c.env.DB.prepare(`${baseQuery} WHERE c.shop_id=?1 GROUP BY c.id ORDER BY c.updated_at DESC LIMIT ?2`)
+        .bind(shopId, limit)
+        .all();
   return c.json({ data: rows.results });
 });
 
 shopRoutes.post("/customers", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, customerSchema);
+  const shopId = shopIdOf(c.get("user"));
   const timestamp = now();
   if (input.phoneNumber) {
-    const prior = await c.env.DB.prepare("SELECT id FROM customers WHERE phone_number=?1 LIMIT 1")
-      .bind(input.phoneNumber)
+    const prior = await c.env.DB.prepare("SELECT id FROM customers WHERE shop_id=?1 AND phone_number=?2 LIMIT 1")
+      .bind(shopId, input.phoneNumber)
       .first<{ id: string }>();
     if (prior) {
-      await c.env.DB.prepare("UPDATE customers SET name=?1,note=?2,updated_at=?3 WHERE id=?4")
-        .bind(input.name, input.note ?? null, timestamp, prior.id)
+      await c.env.DB.prepare("UPDATE customers SET name=?1,note=?2,updated_at=?3 WHERE id=?4 AND shop_id=?5")
+        .bind(input.name, input.note ?? null, timestamp, prior.id, shopId)
         .run();
       return c.json({ data: { id: prior.id, ...input }, existing: true });
     }
   }
   const customerId = id();
-  await c.env.DB.prepare("INSERT INTO customers (id,name,phone_number,note,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?5)")
-    .bind(customerId, input.name, input.phoneNumber ?? null, input.note ?? null, timestamp)
+  await c.env.DB.prepare(
+    "INSERT INTO customers (id,shop_id,name,phone_number,note,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
+  )
+    .bind(customerId, shopId, input.name, input.phoneNumber ?? null, input.note ?? null, timestamp)
     .run();
   return c.json({ data: { id: customerId, ...input } }, 201);
 });
@@ -106,6 +118,7 @@ shopRoutes.post("/customers", requireTrustedOrigin, async (c) => {
 shopRoutes.patch("/customers/:id", requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, customerPatchSchema);
   const customerId = c.req.param("id");
+  const shopId = shopIdOf(c.get("user"));
   const columns: Record<string, string> = { name: "name", phoneNumber: "phone_number", note: "note" };
   const setters: string[] = [];
   const values: (string | null)[] = [];
@@ -118,7 +131,10 @@ shopRoutes.patch("/customers/:id", requireTrustedOrigin, async (c) => {
   setters.push(`updated_at=?${values.length + 1}`);
   values.push(now());
   values.push(customerId);
-  const result = await c.env.DB.prepare(`UPDATE customers SET ${setters.join(",")} WHERE id=?${values.length}`)
+  values.push(shopId);
+  const result = await c.env.DB.prepare(
+    `UPDATE customers SET ${setters.join(",")} WHERE id=?${values.length - 1} AND shop_id=?${values.length}`,
+  )
     .bind(...values)
     .run();
   if (!result.meta.changes) fail(404, "NOT_FOUND", "Pelanggan tidak ditemukan.");
@@ -126,10 +142,11 @@ shopRoutes.patch("/customers/:id", requireTrustedOrigin, async (c) => {
 });
 
 shopRoutes.get("/customers/:id/transactions", async (c) => {
+  const shopId = shopIdOf(c.get("user"));
   const rows = await c.env.DB.prepare(
-    "SELECT t.id,t.invoice_no,t.status,t.total,t.complaint,t.created_at,t.phone_model_id,m.brand AS phone_brand,m.model_name AS phone_model FROM transactions t LEFT JOIN phone_models m ON m.id=t.phone_model_id WHERE t.customer_id=?1 ORDER BY t.created_at DESC LIMIT 100",
+    "SELECT t.id,t.invoice_no,t.status,t.total,t.complaint,t.created_at,t.phone_model_id,m.brand AS phone_brand,m.model_name AS phone_model FROM transactions t LEFT JOIN phone_models m ON m.id=t.phone_model_id WHERE t.customer_id=?1 AND t.shop_id=?2 ORDER BY t.created_at DESC LIMIT 100",
   )
-    .bind(c.req.param("id"))
+    .bind(c.req.param("id"), shopId)
     .all();
   return c.json({ data: rows.results });
 });

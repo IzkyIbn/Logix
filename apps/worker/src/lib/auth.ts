@@ -6,7 +6,11 @@ import { hashPassword, signToken, verifyPassword, verifyToken } from "./crypto";
 import { deletePhoto } from "./photo-storage";
 import type { AppEnv, SessionUser } from "../types";
 
-const safeUser = "u.id, u.name, u.username, u.email, u.role, u.phone, u.avatar_key, u.is_active";
+const safeUser = "u.id, u.shop_id, u.name, u.username, u.email, u.role, u.phone, u.avatar_key, u.is_active";
+
+export function shopIdOf(user: Pick<SessionUser, "id" | "shop_id">) {
+  return user.shop_id?.trim() || user.id;
+}
 
 const usernameValueSchema = z
   .string()
@@ -223,7 +227,7 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     const passwordHash = await hashPassword(input.password);
     try {
       await c.env.DB.prepare(
-        "INSERT INTO users (id,name,username,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,'owner',?6,1,?7,?7)",
+        "INSERT INTO users (id,shop_id,name,username,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?1,?2,?3,?4,?5,'owner',?6,1,?7,?7)",
       )
         .bind(userId, input.name, username, email, passwordHash, input.phone ?? null, timestamp)
         .run();
@@ -271,29 +275,38 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
       fail(422, "CURRENT_PASSWORD_INVALID", "Kata sandi tidak cocok. Masukkan kata sandi akun Anda untuk menghapus.");
     }
 
+    const shopId = shopIdOf(currentUser);
     const fallbackUser = await c.env.DB.prepare(
-      "SELECT id FROM users WHERE id!=?1 ORDER BY is_active DESC, role ASC, created_at ASC LIMIT 1",
+      "SELECT id FROM users WHERE id!=?1 AND COALESCE(shop_id, id)=?2 ORDER BY is_active DESC, role ASC, created_at ASC LIMIT 1",
     )
-      .bind(currentUser.id)
+      .bind(currentUser.id, shopId)
       .first<{ id: string }>();
 
     const statements: D1PreparedStatement[] = [
-      c.env.DB.prepare("UPDATE transactions SET technician_id=NULL WHERE technician_id=?1").bind(currentUser.id),
       c.env.DB.prepare("UPDATE scan_corrections SET user_id=NULL WHERE user_id=?1").bind(currentUser.id),
       c.env.DB.prepare("UPDATE scan_logs SET user_id=NULL WHERE user_id=?1").bind(currentUser.id),
     ];
 
     if (fallbackUser) {
       statements.push(
+        c.env.DB.prepare("UPDATE transactions SET technician_id=NULL WHERE technician_id=?1").bind(currentUser.id),
         c.env.DB.prepare("UPDATE stock_movements SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),
         c.env.DB.prepare("UPDATE sparepart_import_batches SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),
         c.env.DB.prepare("UPDATE transaction_cancellations SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),
       );
     } else {
       statements.push(
-        c.env.DB.prepare("DELETE FROM stock_movements WHERE user_id=?1").bind(currentUser.id),
-        c.env.DB.prepare("DELETE FROM sparepart_import_batches WHERE user_id=?1").bind(currentUser.id),
-        c.env.DB.prepare("DELETE FROM transaction_cancellations WHERE user_id=?1").bind(currentUser.id),
+        c.env.DB.prepare(
+          "DELETE FROM transaction_cancellations WHERE user_id=?1 OR transaction_id IN (SELECT id FROM transactions WHERE shop_id=?2)",
+        ).bind(currentUser.id, shopId),
+        c.env.DB.prepare("DELETE FROM transactions WHERE shop_id=?1").bind(shopId),
+        c.env.DB.prepare("DELETE FROM stock_movements WHERE shop_id=?1 OR user_id=?2").bind(shopId, currentUser.id),
+        c.env.DB.prepare("DELETE FROM sparepart_import_batches WHERE shop_id=?1 OR user_id=?2").bind(shopId, currentUser.id),
+        c.env.DB.prepare("DELETE FROM sparepart_compatibility WHERE sparepart_id IN (SELECT id FROM spareparts WHERE shop_id=?1)").bind(shopId),
+        c.env.DB.prepare("DELETE FROM spareparts WHERE shop_id=?1").bind(shopId),
+        c.env.DB.prepare("DELETE FROM service_catalog WHERE shop_id=?1").bind(shopId),
+        c.env.DB.prepare("DELETE FROM customers WHERE shop_id=?1").bind(shopId),
+        c.env.DB.prepare("DELETE FROM app_settings WHERE id=?1").bind(shopId),
       );
     }
 
@@ -369,9 +382,12 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
   });
 
   app.get("/api/technicians", requireAuth, requireOwner, async (c) => {
-    const rows = await c.env.DB.prepare(`SELECT ${safeUser}, u.created_at FROM users u ORDER BY u.role,u.name`).all<
-      SessionUser & { created_at: string }
-    >();
+    const shopId = shopIdOf(c.get("user"));
+    const rows = await c.env.DB.prepare(
+      `SELECT ${safeUser}, u.created_at FROM users u WHERE COALESCE(u.shop_id, u.id)=?1 ORDER BY u.role,u.name`,
+    )
+      .bind(shopId)
+      .all<SessionUser & { created_at: string }>();
     const formatted = await Promise.all(
       rows.results.map(async (row) => ({ ...(await formatUser(row, c.env.JWT_SECRET)), createdAt: row.created_at })),
     );
@@ -382,12 +398,13 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     const input = await parseJson(c, technicianSchema);
     const timestamp = now();
     const userId = id();
+    const shopId = shopIdOf(c.get("user"));
     const { username, email } = resolveUsernameInput(input);
     try {
       await c.env.DB.prepare(
-        "INSERT INTO users (id,name,username,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,'technician',?6,1,?7,?7)",
+        "INSERT INTO users (id,shop_id,name,username,email,password_hash,role,phone,is_active,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,'technician',?7,1,?8,?8)",
       )
-        .bind(userId, input.name, username, email, await hashPassword(input.password), input.phone ?? null, timestamp)
+        .bind(userId, shopId, input.name, username, email, await hashPassword(input.password), input.phone ?? null, timestamp)
         .run();
     } catch {
       fail(409, "USERNAME_IN_USE", "Username tersebut sudah terdaftar.");
@@ -413,9 +430,12 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
   app.patch("/api/technicians/:id", requireAuth, requireOwner, requireTrustedOrigin, async (c) => {
     const input = await parseJson(c, activeSchema);
     const targetId = c.req.param("id");
+    const shopId = shopIdOf(c.get("user"));
     if (targetId === c.get("user").id) fail(422, "CANNOT_DISABLE_SELF", "Pemilik tidak dapat menonaktifkan akunnya sendiri.");
-    const result = await c.env.DB.prepare("UPDATE users SET is_active=?1,updated_at=?2 WHERE id=?3 AND role='technician'")
-      .bind(input.isActive ? 1 : 0, now(), targetId)
+    const result = await c.env.DB.prepare(
+      "UPDATE users SET is_active=?1,updated_at=?2 WHERE id=?3 AND role='technician' AND COALESCE(shop_id, id)=?4",
+    )
+      .bind(input.isActive ? 1 : 0, now(), targetId, shopId)
       .run();
     if (!result.meta.changes) fail(404, "NOT_FOUND", "Akun teknisi tidak ditemukan.");
     if (!input.isActive) {

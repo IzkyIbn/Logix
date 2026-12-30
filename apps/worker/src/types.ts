@@ -9,6 +9,7 @@ export type Bindings = Omit<Cloudflare.Env, "APP_ORIGIN" | "ENVIRONMENT" | "TOKE
 
 export type SessionUser = {
   id: string;
+  shop_id: string | null;
   name: string;
   username: string | null;
   email: string;

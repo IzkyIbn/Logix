@@ -5,10 +5,13 @@ import { ChevronRight, LogOut, Trash2 } from "lucide-react-native";
 import { Button, Field, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
+import { consumeCashierPrefill, setLastScanResult } from "@/features/logix/cashier-draft";
+import { clearOfflineStoreForSignOut } from "@/lib/offline-store";
 import { radius, space } from "@/theme/tokens";
 
 export function SignOutButton({ row = false }: { row?: boolean }) {
   const palette = useThemeColors();
+  const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
 
   async function runSignOut() {
@@ -16,6 +19,10 @@ export function SignOutButton({ row = false }: { row?: boolean }) {
     setPending(true);
     try {
       await authClient.signOut();
+      setLastScanResult(null);
+      consumeCashierPrefill();
+      await clearOfflineStoreForSignOut();
+      queryClient.clear();
     } finally {
       setPending(false);
     }
@@ -91,6 +98,9 @@ export function DeleteAccountButton({ row = false }: { row?: boolean }) {
       }
       setOpen(false);
       setPassword("");
+      setLastScanResult(null);
+      consumeCashierPrefill();
+      await clearOfflineStoreForSignOut();
       queryClient.clear();
       Alert.alert("Akun dihapus", "Akun Anda telah dihapus permanen. Anda bisa membuat akun baru kapan saja.");
     } catch {

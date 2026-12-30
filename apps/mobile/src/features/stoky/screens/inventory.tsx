@@ -1499,9 +1499,12 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
   const router = useRouter();
   const queryClient = useQueryClient();
   const palette = useThemeColors();
+  const { data: session } = authClient.useSession();
+  const settingsQuery = useShopSettings();
+  const defaultShop = settingsQuery.data?.shop_name || session?.user.name || "";
   const editing = Boolean(partId);
 
-  const [shop, setShop] = useState(existing?.shop || "Kyy");
+  const [shop, setShop] = useState(existing?.shop ?? defaultShop);
   const [name, setName] = useState(existing?.name ?? "");
   const [sku, setSku] = useState(existing?.sku ?? "");
   const [category, setCategory] = useState<string>(existing?.category ?? "LCD");
@@ -1547,7 +1550,7 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
     setSaving(true);
     try {
       const payload = {
-        shop: shop.trim() || "Kyy",
+        shop: shop.trim() || defaultShop || null,
         sku: sku.trim(),
         name: name.trim(),
         category: category.trim() || "Lain",
@@ -1645,7 +1648,7 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
             label="Toko / cabang"
             value={shop}
             onChangeText={setShop}
-            placeholder="Kyy"
+            placeholder="Nama toko"
             returnKeyType="next"
           />
         </View>
@@ -2330,6 +2333,9 @@ export function ImportScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const palette = useThemeColors();
+  const { data: session } = authClient.useSession();
+  const settingsQuery = useShopSettings();
+  const defaultShop = settingsQuery.data?.shop_name || session?.user.name || "";
   const [pickedFile, setPickedFile] = useState<{ uri: string; name: string; mimeType?: string | null } | null>(null);
   const [preview, setPreview] = useState<ImportPreviewDto | null>(null);
   const [mode, setMode] = useState<"skip" | "update">("update");
@@ -2373,7 +2379,7 @@ export function ImportScreen() {
     const validRows = preview.rows
       .filter((row) => row.errors.length === 0)
       .map((row) => ({
-        shop: row.shop ?? "Kyy",
+        shop: row.shop || defaultShop || null,
         sku: row.sku,
         name: row.name,
         category: row.category,
