@@ -1,25 +1,25 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { getBrandFieldGuide } from "../lib/ai-skills/brand-field-guide";
+import { extractCodesFromText } from "../lib/ai-skills/ocr-camera-text-skill";
+import { buildShopMemoryBriefing } from "../lib/ai-skills/shop-memory-skill";
+import {
+  normalizeVerdict,
+  parseJsonObject,
+  runDualBrainStage1,
+  runStage2Verifier,
+} from "../lib/ai-skills/vision-ensemble-skill";
 import { requireAuth, requireTrustedOrigin } from "../lib/auth";
 import { base64ToBytes, bytesToBase64, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import {
   deriveHardwareProfile,
   evaluateModelPhysics,
-  normalizeCameraStyle,
   normalizeCode,
-  normalizeFingerprint,
-  normalizeFlash,
-  normalizeFrameEdge,
-  normalizeLayout,
-  normalizePosition,
-  normalizeShape,
   rankVisualCandidates,
   type AiCandidateGuess,
   type Features,
-  type FreeModelGuess,
   type ModelRow,
-  type VerifierVerdict,
 } from "../lib/scan-scoring";
 import { listCompatibleSpareparts } from "./catalog";
 import type { AppEnv } from "../types";
@@ -65,15 +65,6 @@ function modelNameScore(model: ModelRow, hint: string): number {
   return 0;
 }
 
-function extractCodesFromText(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  const upper = raw.toUpperCase();
-  const regex =
-    /\b(?:SM-[A-Z0-9]{4,9}|CPH\d{4}|RMX\d{4}|P[A-Z]{2}M\d{2}|V\d{4}[A-Z]?|PD\d{4}[A-Z]?|M\d{4}[A-Z0-9]{3,7}|2\d{5,6}[A-Z0-9]{2,4}|X\d{3,4}[A-Z]{0,2}|A\d{4}|TA-\d{4}|XT\d{4}-?\d?|CG\d[A-Z]?|BG\d[A-Z]?|KG\d[A-Z]?|KI\d[A-Z]?|BF\d[A-Z]?|LG\d[A-Z]?|ZB\d{3}[A-Z]{1,2}|ZS\d{3}[A-Z]{1,2})\b/g;
-  const found = upper.match(regex) ?? [];
-  return [...new Set(found)];
-}
-
 function buildRichShortlistBlock(models: ModelRow[], codeByModel: Map<string, string>): string {
   return models
     .map((m) => {
@@ -82,79 +73,6 @@ function buildRichShortlistBlock(models: ModelRow[], codeByModel: Map<string, st
       return `${hw.summaryId} | kode:${code}`;
     })
     .join("\n");
-}
-
-function extractAiTextResponse(raw: unknown): string {
-  if (typeof raw === "string") return raw;
-  if (!raw || typeof raw !== "object") return "";
-  const obj = raw as Record<string, unknown>;
-  if (typeof obj.response === "string") return obj.response;
-  if (typeof obj.result === "string") return obj.result;
-  if (obj.response && typeof obj.response === "object") return JSON.stringify(obj.response);
-  const choices = obj.choices as { message?: { content?: unknown } }[] | undefined;
-  const firstContent = choices?.[0]?.message?.content;
-  if (typeof firstContent === "string") return firstContent;
-  if (Array.isArray(firstContent)) {
-    return firstContent
-      .map((part) => (part && typeof part === "object" && "text" in part ? String((part as { text?: unknown }).text ?? "") : ""))
-      .join("\n");
-  }
-  return JSON.stringify(raw);
-}
-
-async function runSmartVision(
-  ai: AppEnv["Bindings"]["AI"],
-  dataUri: string,
-  systemPrompt: string,
-  userPrompt: string,
-  timeoutMs = 20_000,
-): Promise<{ text: string; modelTag: string }> {
-  const models: { id: keyof AiModels; tag: string; jsonMode: boolean }[] = [
-    { id: "@cf/meta/llama-4-scout-17b-16e-instruct", tag: "llama-4-scout", jsonMode: true },
-    { id: "@cf/google/gemma-3-12b-it", tag: "gemma-3-12b", jsonMode: false },
-    { id: "@cf/meta/llama-3.2-11b-vision-instruct", tag: "llama-3.2-vision", jsonMode: false },
-  ];
-
-  let lastError: unknown = null;
-  for (const entry of models) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const payload: Record<string, unknown> = {
-        messages: [
-          { role: "system", content: systemPrompt },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: userPrompt },
-              { type: "image_url", image_url: { url: dataUri } },
-            ],
-          },
-        ],
-        max_tokens: 512,
-        temperature: 0.1,
-      };
-      if (entry.jsonMode) {
-        payload.response_format = { type: "json_object" };
-      }
-      const result = await Promise.race([
-        ai.run(entry.id, payload as never),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`AI_TIMEOUT_${entry.tag}`)), timeoutMs);
-        }),
-      ]);
-      const text = extractAiTextResponse(result);
-      if (text && text.includes("{")) {
-        return { text, modelTag: entry.tag };
-      }
-      lastError = new Error(`EMPTY_JSON_${entry.tag}`);
-    } catch (err) {
-      lastError = err;
-      console.warn(`[Logix AI] ${entry.tag} failed:`, err instanceof Error ? err.message : String(err));
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
-  throw lastError ?? new Error("ALL_VISION_MODELS_FAILED");
 }
 
 type CandidateOut = {
@@ -192,111 +110,6 @@ const clarificationSchema = z
     answer: z.string().trim().max(160).nullable(),
   })
   .strict();
-
-function parseJsonObject(value: unknown): Record<string, unknown> {
-  const raw = typeof value === "string" ? value : JSON.stringify(value ?? "");
-  try {
-    const direct = JSON.parse(raw);
-    if (direct && typeof direct === "object") return direct as Record<string, unknown>;
-  } catch {
-    // Fall through to bracket extraction.
-  }
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start >= 0 && end > start) {
-    try {
-      const sliced = JSON.parse(raw.slice(start, end + 1));
-      if (sliced && typeof sliced === "object") return sliced as Record<string, unknown>;
-    } catch {
-      return {};
-    }
-  }
-  return {};
-}
-
-function normalizeVerdict(value: unknown): VerifierVerdict | undefined {
-  const clean = String(value ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-  if (clean === "strong_match" || clean === "strong" || clean === "match") return "strong_match";
-  if (clean === "possible" || clean === "partial" || clean === "maybe") return "possible";
-  if (clean === "mismatch" || clean === "reject" || clean === "rejected" || clean === "no_match") return "mismatch";
-  return undefined;
-}
-
-function parseVisionOutput(value: unknown): Features {
-  const parsed = parseJsonObject(value);
-  const count = Number(parsed.cameraCount ?? parsed.camera_count);
-  const ratio = Number(parsed.cameraModuleWidthRatio ?? parsed.camera_module_width_ratio ?? parsed.moduleWidthRatio);
-  const cameraVisibleRaw = parsed.cameraVisible ?? parsed.camera_visible;
-  const cameraVisible = typeof cameraVisibleRaw === "boolean" ? cameraVisibleRaw : null;
-  const detectedBrandRaw = normalizeBrandHint(parsed.detectedBrand ?? parsed.detected_brand ?? parsed.brand);
-  const detectedModelNameRaw = String(parsed.detectedModelName ?? parsed.detected_model_name ?? parsed.modelName ?? "").trim();
-  const ocrTextRaw = String(parsed.ocrText ?? parsed.ocr_text ?? parsed.stickerText ?? "").trim();
-  const reasoningRaw = String(parsed.visualReasoning ?? parsed.visual_reasoning ?? parsed.reasoning ?? "").trim();
-  const backDesignRaw = String(parsed.backDesign ?? parsed.back_design ?? "").trim();
-
-  const rawFree = Array.isArray(parsed.freeModelGuesses ?? parsed.free_model_guesses ?? parsed.likelyModels)
-    ? ((parsed.freeModelGuesses ?? parsed.free_model_guesses ?? parsed.likelyModels) as unknown[])
-    : [];
-  const freeModelGuesses: FreeModelGuess[] = [];
-  for (const item of rawFree.slice(0, 5)) {
-    if (typeof item === "string" && item.trim()) {
-      freeModelGuesses.push({ name: item.trim().slice(0, 60), confidence: 0.65 });
-      continue;
-    }
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    const nameVal = String(rec.name ?? rec.model ?? rec.modelName ?? "").trim();
-    if (!nameVal) continue;
-    const conf = Number(rec.confidence ?? rec.score ?? 0.62);
-    freeModelGuesses.push({
-      name: nameVal.slice(0, 60),
-      confidence: Number.isFinite(conf) ? Math.max(0.1, Math.min(0.95, conf)) : 0.62,
-      reason: rec.reason ? String(rec.reason).trim().slice(0, 140) : undefined,
-    });
-  }
-
-  const rawRanked = Array.isArray(parsed.rankedCandidates ?? parsed.ranked_candidates ?? parsed.candidates)
-    ? ((parsed.rankedCandidates ?? parsed.ranked_candidates ?? parsed.candidates) as unknown[])
-    : [];
-  const rankedCandidates: AiCandidateGuess[] = [];
-  for (const item of rawRanked.slice(0, 5)) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    const idVal = String(rec.id ?? rec.modelId ?? "").trim();
-    if (!idVal) continue;
-    const conf = Number(rec.confidence ?? rec.score ?? 0.65);
-    rankedCandidates.push({
-      id: idVal,
-      confidence: Number.isFinite(conf) ? Math.max(0.05, Math.min(0.99, conf)) : 0.65,
-      verdict: normalizeVerdict(rec.verdict),
-      reason: rec.reason ? String(rec.reason).trim().slice(0, 140) : undefined,
-    });
-  }
-
-  const directCode = normalizeCode(parsed.detectedCode ?? parsed.detected_code ?? parsed.modelCode);
-  const ocrCodes = extractCodesFromText(`${ocrTextRaw} ${detectedModelNameRaw}`);
-
-  return {
-    cameraVisible,
-    cameraCount: Number.isFinite(count) && count >= 0 && count <= 10 ? Math.round(count) : null,
-    cameraLayout: normalizeLayout(parsed.cameraLayout ?? parsed.camera_layout),
-    cameraShape: normalizeShape(parsed.cameraShape ?? parsed.camera_shape),
-    cameraStyle: normalizeCameraStyle(parsed.cameraStyle ?? parsed.camera_style),
-    cameraPosition: normalizePosition(parsed.cameraPosition ?? parsed.camera_position),
-    cameraModuleWidthRatio: Number.isFinite(ratio) && ratio > 0 && ratio <= 1 ? Number(ratio.toFixed(2)) : null,
-    flashPosition: normalizeFlash(parsed.flashPosition ?? parsed.flash_position),
-    fingerprintPosition: normalizeFingerprint(parsed.fingerprintPosition ?? parsed.fingerprint_position),
-    frameEdge: normalizeFrameEdge(parsed.frameEdge ?? parsed.frame_edge),
-    backDesign: backDesignRaw ? backDesignRaw.slice(0, 140) : null,
-    detectedBrand: detectedBrandRaw,
-    detectedCode: directCode ?? ocrCodes[0] ?? null,
-    detectedModelName: detectedModelNameRaw ? detectedModelNameRaw.slice(0, 80) : null,
-    ocrText: ocrTextRaw ? ocrTextRaw.slice(0, 240) : null,
-    visualReasoning: reasoningRaw ? reasoningRaw.slice(0, 280) : null,
-    freeModelGuesses,
-    rankedCandidates,
-  };
-}
 
 function parseVerificationOutput(
   value: unknown,
@@ -516,7 +329,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   }
 
   const user = c.get("user");
-  const hintBytes = new TextEncoder().encode(`|v4|${brandHint ?? ""}|${modelHint ?? ""}`);
+  const hintBytes = new TextEncoder().encode(`|v5|${brandHint ?? ""}|${modelHint ?? ""}`);
   const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
   combined.set(bytes, 0);
   combined.set(hintBytes, bytes.byteLength);
@@ -622,37 +435,49 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   };
   let aiAvailable = true;
   let aiModelTag = "offline-d1";
+  let ensembleDisagreements: string[] = [];
+  const activeSkills: string[] = ["panduan-fisik-merek", "ocr-stiker-kamera"];
   const dataUri = `data:${mimeType};base64,${bytesToBase64(bytes)}`;
 
+  const brandGuide = getBrandFieldGuide(brandHint);
+  const shopMemory = buildShopMemoryBriefing(confusionsRes.results, modelById, brandHint);
+  if (shopMemory) activeSkills.push("memori-koreksi-toko");
+
   try {
-    // STAGE 1: Blind forensic physical + OCR inspection (NO catalog list so the model never anchors or hallucinates features!).
+    // STAGE 1: Dual-Brain Parallel Forensic Analysis (Google Gemma 4 26B + Meta Llama 4 Scout 17B) armed with Indonesian Brand Field Guide & Shop Memory!
     const stage1System = [
       "You are a master Indonesian smartphone repair technician performing forensic hardware inspection from a rear-side smartphone photo.",
       "Examine the ACTUAL PIXELS carefully without guessing:",
-      "1) OCR & STICKERS: Read EVERY legible character on Postel/KOMINFO white stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22xxxxxx', '23xxxxxx', '24xxxxxx', 'Mxxxx', 'Xxxx'), laser engravings, camera text, and brand logos. Put all text in ocrText, exact model code in detectedCode (null if unreadable), exact printed model name in detectedModelName (null if unreadable).",
-      "2) CAMERA MODULE FORENSICS: First set cameraVisible (true if camera module is clearly shown, false if cropped/hidden). If visible, carefully distinguish REAL black optical camera lenses from LED flash circles or dummy decorative circles -> set exact cameraCount.",
-      "   Choose the EXACT cameraStyle from: 'two_big_rings' (2 large vertical circular lens rings, e.g. OPPO A17/A18/A38/A57/A58/A78/A77s/A60, Realme C55/C67, Vivo Y17s/Y27), 'slim_pill_horizontal' (narrow horizontal pill module top-left, e.g. OPPO A3s/A5s/A12/F9), 'slim_pill_vertical' (narrow vertical pill bump, e.g. OPPO A31/F11, Vivo Y12/Y15/Y17/Y91, Samsung A10s/A20), 'frameless_rings' (individual lenses protruding directly from flat back with NO raised island, e.g. Samsung A04/A05/A14/A15/A16/A54, Redmi 12/13), 'square_island' (square boba-style island, e.g. iPhone 11-15, OPPO A15/A15s, Realme C11/C12/C15/C21/C51/C53, Infinix Smart 8/Hot 40, Tecno Spark 10/20, Samsung A12/A22), 'rectangular_island' (wide vertical rectangular bump, e.g. OPPO A16/A53/A54/A55/Reno 4-8, Vivo Y20/Y21/Y33s, Redmi Note 10/11/12), 'center_circle' (large centered circular camera ring, e.g. Redmi A3/14C, POCO X3, Honor X9b), 'wide_visor' (full-width black camera bar, e.g. POCO M3/M4/M5/X5/C40).",
+      "1) OCR & STICKERS: Read EVERY legible character on Postel/KOMINFO white stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22xxxxxx', '23xxxxxx', '24xxxxxx', 'Mxxxx', 'Xxxx'), camera-module text ('50MP', 'AI TRIPLE CAMERA', 'QUAD CAMERA', 'INNOVATIVE AI CAMERA'), laser engravings, and brand logos. Put all legible text in ocrText, exact model code in detectedCode (null if unreadable), exact printed model name in detectedModelName (null if unreadable).",
+      "2) CAMERA MODULE FORENSICS: Set cameraVisible (true if camera module is clearly shown, false if cropped/hidden). Count ONLY REAL dark optical camera lenses (NOT LED flash, NOT decorative dummy rings) -> cameraCount.",
+      "   Choose EXACT cameraStyle from: 'two_big_rings', 'slim_pill_horizontal', 'slim_pill_vertical', 'frameless_rings', 'square_island', 'rectangular_island', 'center_circle', 'wide_visor'.",
       "   Also set cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), cameraLayout ('1-tunggal', '2-vertikal', '2-horizontal', '2-diagonal', '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), cameraModuleWidthRatio (0.10-0.90), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
-      "3) BODY & FRAME SHAPE: Look at the phone edges and back contour. Set frameEdge to 'flat' (boxy flat/sharp edges typical of 2022-2025 phones) or 'curved' (rounded 3D curved back edges typical of 2017-2021 phones), or null if unclear. Describe finish/color/texture concisely in backDesign.",
-      "4) REAR FINGERPRINT CHECK: Inspect upper-middle back and camera island. Set fingerprintPosition to 'tengah_atas' (circular/oval pad on back), 'dalam_modul_kamera' (pad inside camera island), 'samping_modul', 'tidak_ada' (clearly smooth back with NO rear fingerprint sensor), or null ONLY if that area is cropped or covered by hand.",
-      "5) FREE RECALL: Based strictly on the real phone hardware you see (camera shape + body frame + fingerprint + finish), list up to 4 most likely Indonesian smartphone models in freeModelGuesses: [{ name, confidence (0.1-0.92), reason }].",
+      "3) BODY & FRAME SHAPE: Inspect the phone frame edge and back contour. Set frameEdge to 'flat' (boxy flat edges, 2022-2025) or 'curved' (rounded 3D curved back, 2017-2021), or null if unclear. Describe finish/color/texture in backDesign.",
+      "4) REAR FINGERPRINT CHECK: Inspect upper-middle back and camera island. Set fingerprintPosition to 'tengah_atas', 'dalam_modul_kamera', 'samping_modul', 'tidak_ada' (clearly smooth back with NO rear fingerprint sensor), or null ONLY if cropped/obscured.",
+      "5) FREE RECALL: Using the Indonesian brand hardware field guide below + your real-world hardware knowledge, list up to 4 most likely Indonesian smartphone models in freeModelGuesses: [{ name, confidence (0.1-0.92), reason }].",
       "6) Write a crisp 1-2 sentence Indonesian visualReasoning describing camera shape, lens layout, body frame edge, and rear fingerprint.",
       "Return ONLY valid JSON with keys: detectedBrand, detectedCode, detectedModelName, ocrText, cameraVisible, cameraCount, cameraStyle, cameraShape, cameraLayout, cameraPosition, cameraModuleWidthRatio, flashPosition, frameEdge, backDesign, fingerprintPosition, freeModelGuesses, visualReasoning.",
     ].join(" ");
 
     const stage1User = [
       brandHint
-        ? `Teknisi memberi tahu merek HP ini: "${brandHint}". Fokus identifikasi desain kamera, bodi, dan stiker pada merek ini.`
+        ? `Teknisi memberi tahu merek HP ini: "${brandHint}".`
         : "Merek HP belum dipilih teknisi. Deteksi merek dari logo, stiker, atau desain kamera & bodi.",
       modelHint ? `Catatan tambahan dari teknisi: "${modelHint}".` : "",
+      brandGuide,
+      shopMemory,
       "Analisis foto secara objektif dan kembalikan HANYA objek JSON valid tanpa markdown.",
     ]
       .filter(Boolean)
-      .join("\n");
+      .join("\n\n");
 
-    const vision = await runSmartVision(c.env.AI, dataUri, stage1System, stage1User, 20_000);
-    aiModelTag = vision.modelTag;
-    features = parseVisionOutput(vision.text);
+    const ensemble = await runDualBrainStage1(c.env.AI, dataUri, stage1System, stage1User, 22_000);
+    aiModelTag = ensemble.modelTag;
+    features = ensemble.features;
+    ensembleDisagreements = ensemble.disagreements;
+    if (ensemble.modelsUsed.length >= 2) {
+      activeSkills.push("konsensus-2-ai");
+    }
   } catch {
     aiAvailable = false;
   }
@@ -815,19 +640,27 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
           "Return ONLY valid JSON with keys: verifiedMatches ([{ id, verdict, confidence, reason }]), rejectedIds ([{ id, reason }]), noneMatch (boolean), mismatchExplanation (string or null), visualSummary (1 Indonesian sentence).",
         ].join(" ");
 
+        const stage2BrandGuide = getBrandFieldGuide(effectiveBrand);
+        const stage2Memory = buildShopMemoryBriefing(confusionsRes.results, modelById, effectiveBrand);
         const stage2User = [
           `Ringkasan inspeksi awal: ${features.visualReasoning ?? "-"}`,
           `Ciri terdeteksi: ${features.cameraCount ?? "?"} lensa, gaya ${features.cameraStyle ?? "-"}, bentuk ${features.cameraShape ?? "-"}, susunan ${features.cameraLayout ?? "-"}, bodi ${features.frameEdge ?? "-"}, sidik jari ${features.fingerprintPosition ?? "tidak terlihat"}.`,
+          ensembleDisagreements.length ? `Perbedaan observasi antar-AI yang wajib dipastikan dari foto: ${ensembleDisagreements.join(", ")}.` : "",
+          stage2BrandGuide,
+          stage2Memory,
           "Kandidat katalog untuk diverifikasi terhadap foto:",
           shortlistText,
           "Kembalikan HANYA objek JSON valid tanpa markdown.",
-        ].join("\n");
+        ]
+          .filter(Boolean)
+          .join("\n\n");
 
-        const verification = await runSmartVision(c.env.AI, dataUri, stage2System, stage2User, 16_000);
+        const verification = await runStage2Verifier(c.env.AI, dataUri, stage2System, stage2User, 18_000);
         const parsedVer = parseVerificationOutput(verification.text, shortlistIds);
         features.verifierRan = true;
         features.verifierRejectedAll = parsedVer.rejectedAll;
         features.mismatchExplanation = parsedVer.mismatchExplanation;
+        activeSkills.push("verifikasi-visual-2-tahap");
         if (parsedVer.verifierReasoning && !features.visualReasoning) {
           features.visualReasoning = parsedVer.verifierReasoning;
         }
@@ -991,6 +824,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         brandHint: effectiveBrand,
         aiModel: aiModelTag,
         aiUsed: aiAvailable,
+        activeSkills,
         detectedCode: features.detectedCode,
         ocrText: features.ocrText,
         visualReasoning: features.visualReasoning,

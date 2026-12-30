@@ -245,6 +245,7 @@ export type ScanResultDto = {
   brandHint?: string | null;
   aiModel?: string;
   aiUsed?: boolean;
+  activeSkills?: string[];
   detectedCode: string | null;
   ocrText?: string | null;
   visualReasoning?: string | null;

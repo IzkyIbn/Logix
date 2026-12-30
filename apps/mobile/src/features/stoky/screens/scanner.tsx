@@ -657,15 +657,20 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
               {result.aiUsed ? (
                 <Chip
                   label={
-                    result.aiModel?.includes("+verified")
-                      ? "AI Llama 4 (Terverifikasi)"
-                      : result.aiModel === "llama-4-scout"
-                        ? "AI Llama 4 Vision"
-                        : "Workers AI"
+                    result.aiModel?.includes("gemma-4") && result.aiModel?.includes("llama-4")
+                      ? "Gemma 4 + Llama 4"
+                      : result.aiModel?.includes("gemma-4")
+                        ? "AI Gemma 4 (26B)"
+                        : result.aiModel?.includes("llama-4")
+                          ? "AI Llama 4 Vision"
+                          : "Workers AI"
                   }
                   tone="purple"
                   small
                 />
+              ) : null}
+              {result.aiModel?.includes("+verified") ? (
+                <Chip label="Terverifikasi 2 Tahap" tone="success" small />
               ) : null}
             </View>
 
