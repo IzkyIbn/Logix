@@ -74,10 +74,8 @@ Bagian ini dibuat khusus sebagai acuan saat merancang atau memperbarui logo **Lo
    - Aksen opsional (maksimal satu titik kecil, mis. titik pad sirkuit atau indikator pindai): Oranye `#F5682A` atau Putih `#FFFFFF`.
    - Alasan: kontras sangat kuat di layar beranda HP, langsung cocok dengan bilah kuning di halaman masuk dan tombol pindai.
 
-2. **Varian Terang (Splash Screen & Latar Kuning)**
-   - Latar: Kuning Hangat `#FDC953` (sudah terpasang di `app.config.ts` sebagai warna splash).
-   - Simbol utama: Hitam Arang `#212121` (atau `#1C1C1C`).
-   - Aksen opsional: Putih `#FFFFFF` pada bagian dalam simbol bila diperlukan.
+2. **Varian Splash Screen (Aktif di `app.config.ts`)**
+   - Latar: Hitam Arang `#212121` agar simbol huruf **L** kuning `#FFC13C` dan jalur sirkuit oranye `#E85722` tampil kontras sejak layar pembuka tanpa jeda warna dari ikon launcher.
 
 3. **Varian Monokrom (Struk Kertas Putih & Android Monochrome Icon)**
    - Latar: Transparan atau Putih `#FFFFFF`.
@@ -107,9 +105,9 @@ Setelah logo baru selesai dibuat, simpan ke path berikut di `apps/mobile/assets/
 | `android-icon-foreground.png` | `1024 x 1024 px` PNG transparan (simbol di tengah 66%) | Layer depan Android Adaptive Icon |
 | `android-icon-background.png` | `1024 x 1024 px` PNG warna solid `#212121` | Layer belakang Android Adaptive Icon |
 | `android-icon-monochrome.png` | `1024 x 1024 px` PNG satu warna putih transparan | Ikon bertema Android 13+ |
-| `splash-icon.png` | `512 x 512 px` PNG transparan (simbol `#212121`) | Logo di atas splash screen `#FDC953` |
+| `splash-icon.png` | `512 x 512 px` PNG transparan (simbol **L** kuning + sirkuit oranye) | Logo di atas splash screen `#212121` |
 
-Catatan: untuk Android Adaptive Icon, ubah juga `android.adaptiveIcon.backgroundColor` di `apps/mobile/app.config.ts` ke `#212121` (atau `#FDC953` jika memilih varian terang) agar cocok dengan latar logo baru.
+Catatan: `android.adaptiveIcon.backgroundColor` dan `expo-splash-screen` di `apps/mobile/app.config.ts` sudah disetel ke `#212121` agar serasi dengan latar ikon utama.
 
 ## 4. Tipografi, Spasi, Radius, & Bayangan
 

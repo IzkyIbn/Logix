@@ -189,14 +189,22 @@ export function AppShell({
   }
 
   const headerTitle = (title || eyebrow).toUpperCase();
+  const navMaxHeight = keyboard.navCollapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 132],
+  });
+  const navTranslateY = keyboard.progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 26],
+  });
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: topBg }]}>
-      <View
+      <Animated.View
         onLayout={keyboard.onLayout}
         style={[
           styles.bodyStage,
-          { backgroundColor: palette.bg, paddingBottom: keyboard.inset },
+          { backgroundColor: palette.bg, paddingBottom: keyboard.animatedInset },
         ]}
       >
         <KeyboardAvoidingView
@@ -387,14 +395,22 @@ export function AppShell({
         </ScrollView>
         </KeyboardAvoidingView>
 
-        {!keyboard.visible ? (
-          <View
+        <Animated.View
+          pointerEvents={keyboard.visible ? "none" : "auto"}
+          style={{
+            maxHeight: navMaxHeight,
+            opacity: keyboard.navCollapse,
+            overflow: keyboard.visible ? "hidden" : "visible",
+          }}
+        >
+          <Animated.View
             style={[
               styles.navBar,
               {
                 backgroundColor: palette.surface,
                 borderTopColor: highContrast ? palette.borderStrong : palette.border,
                 paddingBottom: Math.max(insets.bottom, 8),
+                transform: [{ translateY: navTranslateY }],
               },
             ]}
           >
@@ -461,9 +477,9 @@ export function AppShell({
                 onPress={() => router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } })}
               />
             </View>
-          </View>
-        ) : null}
-      </View>
+          </Animated.View>
+        </Animated.View>
+      </Animated.View>
     </SafeAreaView>
   );
 }

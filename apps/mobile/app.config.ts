@@ -43,7 +43,7 @@ export default (): ExpoConfig => ({
     package: appId,
     softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
-      backgroundColor: "#060A14",
+      backgroundColor: "#212121",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -57,10 +57,10 @@ export default (): ExpoConfig => ({
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#FDC953",
+        backgroundColor: "#212121",
         image: "./assets/images/splash-icon.png",
-        imageWidth: 120,
-        dark: { backgroundColor: "#FDC953" },
+        imageWidth: 160,
+        dark: { backgroundColor: "#212121" },
       },
     ],
   ],

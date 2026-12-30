@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -85,20 +86,28 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     (isSignUp ? password.length < 8 : password.length < 1) ||
     (isSignUp && !name.trim());
 
+  const cardLift = keyboard.progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -10],
+  });
+
   return (
     <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: palette.yellow }]}>
-      <KeyboardAvoidingView
+      <Animated.View
         onLayout={keyboard.onLayout}
-        style={[styles.stage, { backgroundColor: palette.bg, paddingBottom: keyboard.inset }]}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={[styles.stage, { backgroundColor: palette.bg, paddingBottom: keyboard.animatedInset }]}
       >
-        <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboard.visible ? 44 : 28 }]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
+        <KeyboardAvoidingView
+          style={styles.stage}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <View style={styles.heroWrap}>
+          <ScrollView
+            contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboard.visible ? 44 : 28 }]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+          >
+            <Animated.View style={[styles.heroWrap, { transform: [{ translateY: cardLift }] }]}>
             <View style={[styles.yellowCanopy, { backgroundColor: palette.yellow }]} />
 
             <View style={styles.brandRow}>
@@ -313,9 +322,10 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   : "Belum punya akun? Ketuk tab Daftar Baru di atas untuk membuat akun baru."}
               </Text>
             </Card>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            </Animated.View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Animated.View>
     </SafeAreaView>
   );
 }

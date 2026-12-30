@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -505,20 +506,30 @@ export function SmallTextInput({ accessibilityLabel, style, ...props }: TextInpu
 
 export function ModalKeyboardFrame({ children }: { children: ReactNode }) {
   const keyboard = useKeyboardInset();
+  const modalLift = keyboard.progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -8],
+  });
   return (
-    <KeyboardAvoidingView
+    <Animated.View
       onLayout={keyboard.onLayout}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.modalKeyboardRoot, { paddingBottom: keyboard.inset }]}
+      style={[styles.modalKeyboardRoot, { paddingBottom: keyboard.animatedInset }]}
     >
-      <ScrollView
-        contentContainerStyle={styles.modalKeyboardScroll}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.modalKeyboardFlex}
       >
-        {children}
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <ScrollView
+          contentContainerStyle={styles.modalKeyboardScroll}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <Animated.View style={{ transform: [{ translateY: modalLift }] }}>
+            {children}
+          </Animated.View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Animated.View>
   );
 }
 
@@ -526,6 +537,9 @@ const styles = StyleSheet.create({
   modalKeyboardRoot: {
     flex: 1,
     backgroundColor: "rgba(33,33,33,0.58)",
+  },
+  modalKeyboardFlex: {
+    flex: 1,
   },
   modalKeyboardScroll: {
     flexGrow: 1,
