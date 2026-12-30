@@ -3,7 +3,9 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { POPULAR_PHONE_MODELS } from "../data/popular-models";
 import { requireAuth, requireOwner, requireTrustedOrigin } from "../lib/auth";
+import { base64ToBytes, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
+import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
 import type { AppEnv } from "../types";
 
 const codeItemSchema = z
@@ -48,6 +50,15 @@ const servicePatchSchema = serviceSchema
   .partial()
   .refine((value) => Object.keys(value).length > 0, "Isi minimal satu kolom.");
 
+const photoJsonSchema = z
+  .object({
+    imageBase64: z.string().min(20),
+    mimeType: z.string().trim().max(40).optional(),
+    caption: z.string().trim().max(240).optional(),
+    isPrimary: z.boolean().optional(),
+  })
+  .strict();
+
 function extensionFor(mime: string) {
   if (/png/i.test(mime)) return "png";
   if (/webp/i.test(mime)) return "webp";
@@ -59,13 +70,34 @@ function slug(value: string) {
 }
 
 async function readPhoto(c: Context<AppEnv>) {
+  const contentType = c.req.header("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    const input = await parseJson(c, photoJsonSchema);
+    const mimeType =
+      input.mimeType && /^image\/(jpeg|png|webp)$/i.test(input.mimeType) ? input.mimeType : "image/jpeg";
+    let bytes: Uint8Array;
+    try {
+      bytes = base64ToBytes(input.imageBase64);
+    } catch {
+      fail(422, "INVALID_IMAGE", "Data foto tidak valid. Ambil foto ulang lalu coba lagi.");
+    }
+    if (bytes.byteLength === 0) fail(422, "FILE_REQUIRED", "Pilih foto terlebih dulu.");
+    if (bytes.byteLength > 10 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 10 MB.");
+    return {
+      bytes,
+      mimeType,
+      caption: input.caption ?? "",
+      isPrimary: Boolean(input.isPrimary),
+    };
+  }
   const form = await c.req.raw.formData();
   const file = form.get("file");
   if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto terlebih dulu.");
   if (file.size > 10 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 10 MB.");
   if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
   return {
-    file,
+    bytes: new Uint8Array(await file.arrayBuffer()),
+    mimeType: file.type,
     caption: String(form.get("caption") ?? "").trim(),
     isPrimary: String(form.get("isPrimary") ?? "").toLowerCase() === "true",
   };
@@ -153,7 +185,13 @@ catalogRoutes.get("/phone-models", async (c) => {
   );
   return c.json({
     data,
-    meta: { limit, offset, total: countRow?.total ?? 0, hasMore: offset + data.length < (countRow?.total ?? 0) },
+    meta: {
+      limit,
+      offset,
+      total: countRow?.total ?? 0,
+      hasMore: offset + data.length < (countRow?.total ?? 0),
+      maxPhotosPerModel: MAX_PHOTOS_PER_MODEL,
+    },
   });
 });
 
@@ -287,6 +325,9 @@ catalogRoutes.get("/phone-models/:id", async (c) => {
       ...model,
       codes: codes.results,
       photos: signedPhotos,
+      photoCount: signedPhotos.length,
+      maxPhotosPerModel: MAX_PHOTOS_PER_MODEL,
+      remainingPhotoSlots: Math.max(0, MAX_PHOTOS_PER_MODEL - signedPhotos.length),
       compatibleSpareparts,
       confirmedAttributes: confirmations.results,
     },
@@ -401,57 +442,100 @@ catalogRoutes.post("/phone-models/:id/photos", requireTrustedOrigin, async (c) =
   const modelId = c.req.param("id");
   const model = await c.env.DB.prepare("SELECT id FROM phone_models WHERE id=?1").bind(modelId).first();
   if (!model) fail(404, "NOT_FOUND", "Tipe HP tidak ditemukan.");
-  const { file, caption, isPrimary } = await readPhoto(c);
-  const photoId = id();
-  const key = `model_${modelId}_${photoId}.${extensionFor(file.type)}`;
-  await c.env.PHOTOS.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type },
-    customMetadata: { modelId, uploadedBy: c.get("user").id },
+  const { bytes, mimeType, caption, isPrimary } = await readPhoto(c);
+  const photoHash = await sha256(bytes);
+  const key = `model_${modelId}_${id()}.${extensionFor(mimeType)}`;
+
+  const result = await saveSharedModelPhoto(c.env.DB, {
+    modelId,
+    imageKey: key,
+    photoHash,
+    caption: caption || "Foto referensi punggung",
+    source: "manual",
+    isPrimary,
+    uploadToR2: async () => {
+      await c.env.PHOTOS.put(key, bytes, {
+        httpMetadata: { contentType: mimeType },
+        customMetadata: { modelId, sharedCatalog: "1" },
+      });
+    },
   });
-  const existingPrimary = await c.env.DB.prepare(
-    "SELECT id FROM phone_model_photos WHERE phone_model_id=?1 AND is_primary=1 LIMIT 1",
-  )
-    .bind(modelId)
-    .first();
-  const makePrimary = isPrimary || !existingPrimary;
-  const statements: D1PreparedStatement[] = [];
-  if (makePrimary) {
-    statements.push(c.env.DB.prepare("UPDATE phone_model_photos SET is_primary=0 WHERE phone_model_id=?1").bind(modelId));
+
+  if (result.limitReached) {
+    fail(
+      409,
+      "PHOTO_LIMIT_REACHED",
+      `Batas maksimal ${MAX_PHOTOS_PER_MODEL} foto belakang untuk model HP ini sudah penuh (${result.photoCount}/${MAX_PHOTOS_PER_MODEL}). Hapus salah satu foto lama jika ingin mengganti.`,
+      { photoCount: result.photoCount, maxPhotosPerModel: MAX_PHOTOS_PER_MODEL },
+    );
   }
-  statements.push(
-    c.env.DB.prepare(
-      "INSERT INTO phone_model_photos (id,phone_model_id,image_key,caption,is_primary,source,width,height,created_at) VALUES (?1,?2,?3,?4,?5,'manual',NULL,NULL,?6)",
-    ).bind(photoId, modelId, key, caption || null, makePrimary ? 1 : 0, now()),
-  );
-  await c.env.DB.batch(statements);
+
   return c.json(
     {
       data: {
-        id: photoId,
+        id: result.photoId,
         modelId,
-        imageKey: key,
-        imageUrl: await signedFileUrl(key, c.env.JWT_SECRET),
-        isPrimary: makePrimary,
+        imageKey: result.imageKey,
+        imageUrl: await signedFileUrl(result.imageKey, c.env.JWT_SECRET),
+        isPrimary: result.isPrimary,
+        deduplicated: result.deduplicated,
+        photoCount: result.photoCount,
+        maxPhotosPerModel: result.maxPhotosPerModel,
       },
     },
-    201,
+    result.deduplicated ? 200 : 201,
   );
 });
 
 catalogRoutes.delete("/phone-models/:id/photos/:photoId", requireTrustedOrigin, async (c) => {
   const modelId = c.req.param("id");
   const photoId = c.req.param("photoId");
-  const photo = await c.env.DB.prepare("SELECT id,image_key FROM phone_model_photos WHERE id=?1 AND phone_model_id=?2")
+  const photo = await c.env.DB.prepare("SELECT id,image_key,is_primary FROM phone_model_photos WHERE id=?1 AND phone_model_id=?2")
     .bind(photoId, modelId)
-    .first<{ id: string; image_key: string }>();
+    .first<{ id: string; image_key: string; is_primary: number }>();
   if (!photo) fail(404, "NOT_FOUND", "Foto referensi tidak ditemukan.");
-  await c.env.DB.prepare("DELETE FROM phone_model_photos WHERE id=?1").bind(photoId).run();
-  try {
-    await c.env.PHOTOS.delete(photo.image_key);
-  } catch {
-    // Best-effort R2 cleanup.
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE scan_logs SET matched_photo_id=NULL WHERE matched_photo_id=?1").bind(photoId),
+    c.env.DB.prepare("DELETE FROM phone_model_photos WHERE id=?1").bind(photoId),
+  ]);
+
+  if (Number(photo.is_primary) === 1) {
+    const replacement = await c.env.DB.prepare(
+      "SELECT id FROM phone_model_photos WHERE phone_model_id=?1 ORDER BY created_at DESC LIMIT 1",
+    )
+      .bind(modelId)
+      .first<{ id: string }>();
+    if (replacement) {
+      await c.env.DB.prepare("UPDATE phone_model_photos SET is_primary=1 WHERE id=?1").bind(replacement.id).run();
+    }
   }
-  return c.json({ data: { id: photoId, deleted: true } });
+
+  const remainingRefs = await c.env.DB.prepare(
+    "SELECT (SELECT COUNT(*) FROM phone_model_photos WHERE image_key=?1) + (SELECT COUNT(*) FROM scan_logs WHERE image_key=?1) AS ref_count",
+  )
+    .bind(photo.image_key)
+    .first<{ ref_count: number }>();
+  if (!remainingRefs?.ref_count) {
+    try {
+      await c.env.PHOTOS.delete(photo.image_key);
+    } catch {
+      // Best-effort R2 cleanup when no shared records reference this key.
+    }
+  }
+
+  const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS total FROM phone_model_photos WHERE phone_model_id=?1")
+    .bind(modelId)
+    .first<{ total: number }>();
+
+  return c.json({
+    data: {
+      id: photoId,
+      deleted: true,
+      photoCount: Number(countRow?.total ?? 0),
+      maxPhotosPerModel: MAX_PHOTOS_PER_MODEL,
+    },
+  });
 });
 
 catalogRoutes.get("/services", async (c) => {

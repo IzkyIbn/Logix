@@ -877,6 +877,12 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }, [resultOverride, modelQuery.data]);
 
   const topCandidate = result?.candidates[0];
+  const topModelDetailQuery = usePhoneModel(topCandidate?.id);
+  const sharedPhotoCount = topModelDetailQuery.data?.photoCount ?? topModelDetailQuery.data?.photos?.length ?? 0;
+  const maxPhotosPerModel = topModelDetailQuery.data?.maxPhotosPerModel ?? 10;
+  const photoQuotaFull = sharedPhotoCount >= maxPhotosPerModel;
+  const [addingRefPhoto, setAddingRefPhoto] = useState(false);
+
   const allModels = useMemo(() => allModelsQuery.data?.data ?? [], [allModelsQuery.data]);
   const filteredModels = useMemo(() => {
     const q = correctionSearch.trim().toLowerCase();
@@ -925,13 +931,83 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
     try {
       const res = await logixApi.confirmScan(result.scanLogId, topCandidate.id);
       setResultOverride({ ...result, compatibleSpareparts: res.compatibleSpareparts });
-      setConfirmedLabel(`Terkonfirmasi: ${res.brand} ${res.modelName}`);
-      await queryClient.invalidateQueries({ queryKey: ["scan-history"] });
+      const quotaNote =
+        res.photoLimitReached && res.maxPhotosPerModel
+          ? ` (kuota ${res.photoCount}/${res.maxPhotosPerModel} foto penuh)`
+          : res.photoCount !== undefined && res.maxPhotosPerModel
+            ? ` (${res.photoCount}/${res.maxPhotosPerModel} foto bersama)`
+            : "";
+      setConfirmedLabel(`Terkonfirmasi: ${res.brand} ${res.modelName}${quotaNote}`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["scan-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["phone-model", topCandidate.id] }),
+        queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
+      ]);
     } catch (error) {
       Alert.alert("Konfirmasi gagal", errorMessage(error));
     } finally {
       setBusyAction(false);
     }
+  }
+
+  async function uploadRefPhoto(source: "camera" | "gallery") {
+    if (!topCandidate || addingRefPhoto || photoQuotaFull) return;
+    if (source === "camera") {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk mengambil foto referensi punggung.");
+        return;
+      }
+    }
+    const picked =
+      source === "camera"
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.85, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85, base64: true });
+    if (picked.canceled || !picked.assets[0]) return;
+    setAddingRefPhoto(true);
+    try {
+      const asset = picked.assets[0];
+      const res = await logixApi.uploadPhoneModelPhoto(
+        topCandidate.id,
+        { uri: asset.uri, mimeType: asset.mimeType ?? "image/jpeg", base64: asset.base64 },
+        "Foto punggung referensi",
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["phone-model", topCandidate.id] }),
+        queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
+        queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
+      ]);
+      Alert.alert(
+        res.deduplicated ? "Foto sudah tersimpan" : "Foto tersimpan ke database bersama",
+        res.deduplicated
+          ? `Foto yang sama sudah ada untuk ${topCandidate.brand} ${topCandidate.modelName} (${res.photoCount}/${res.maxPhotosPerModel} foto).`
+          : `Foto punggung ${topCandidate.brand} ${topCandidate.modelName} sekarang bisa dipakai semua akun (${res.photoCount}/${res.maxPhotosPerModel} foto).`,
+      );
+    } catch (error) {
+      Alert.alert("Gagal menambah foto referensi", errorMessage(error));
+    } finally {
+      setAddingRefPhoto(false);
+    }
+  }
+
+  function promptAddRefPhoto() {
+    if (!topCandidate || addingRefPhoto) return;
+    if (photoQuotaFull) {
+      Alert.alert(
+        "Kuota foto penuh",
+        `Model ${topCandidate.brand} ${topCandidate.modelName} sudah memiliki ${sharedPhotoCount}/${maxPhotosPerModel} foto di database bersama.`,
+      );
+      return;
+    }
+    Alert.alert(
+      "Tambah foto belakang ke database bersama",
+      `Foto akan bergabung ke database Cloudflare untuk semua akun (${sharedPhotoCount}/${maxPhotosPerModel} foto terisi).`,
+      [
+        { text: "Batal", style: "cancel" },
+        { text: "Dari galeri", onPress: () => void uploadRefPhoto("gallery") },
+        { text: "Ambil foto", onPress: () => void uploadRefPhoto("camera") },
+      ],
+    );
   }
 
   async function applyCorrection(targetId: string, targetBrand: string, targetName: string, targetCode: string) {
@@ -952,8 +1028,9 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
           queryClient.invalidateQueries({ queryKey: ["scan-history"] }),
           queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
           queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
+          queryClient.invalidateQueries({ queryKey: ["phone-model", targetId] }),
         ]);
-        Alert.alert("Koreksi tersimpan", "Foto dan pasangan model tersimpan untuk meningkatkan pindaian berikutnya.");
+        Alert.alert("Koreksi tersimpan", res.message);
       } else {
         const parts = await logixApi.getPhoneModelSpareparts(targetId);
         setResultOverride(makeSyntheticScanResult({ id: targetId, brand: targetBrand, modelName: targetName, code: targetCode, compatibleSpareparts: parts }));
@@ -1162,6 +1239,21 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                 <Button label="Konfirmasi benar" icon={Check} compact loading={busyAction} onPress={() => void confirmTop()} />
               ) : null}
               <Button label="Bukan ini" variant="secondary" compact onPress={() => setShowCorrection((v) => !v)} />
+              {topCandidate ? (
+                <Button
+                  label={
+                    photoQuotaFull
+                      ? `Foto penuh (${sharedPhotoCount}/${maxPhotosPerModel})`
+                      : `Tambah foto (${sharedPhotoCount}/${maxPhotosPerModel})`
+                  }
+                  icon={ImagePlus}
+                  variant="secondary"
+                  compact
+                  loading={addingRefPhoto}
+                  disabled={photoQuotaFull}
+                  onPress={promptAddRefPhoto}
+                />
+              ) : null}
               {topCandidate ? (
                 <Button label="Buka di kasir" icon={ShoppingBag} variant="ghost" compact onPress={() => addToCashier()} />
               ) : null}
@@ -1372,12 +1464,14 @@ export function LearningSummaryScreen() {
   const summaryQuery = useLearningSummary();
   const data = summaryQuery.data;
 
+  const maxPhotos = data?.maxPhotosPerModel ?? 10;
+
   return (
     <AppShell
       screen="learning-summary"
       eyebrow="Catatan koreksi"
       title="Catatan koreksi"
-      description="Setiap koreksi dan jawaban ciri fisik disimpan untuk memperbaiki pindaian berikutnya."
+      description={`Database bersama Cloudflare untuk semua akun (maks. ${maxPhotos} foto punggung per model HP).`}
       refreshing={summaryQuery.isRefetching}
       onRefresh={() => void summaryQuery.refetch()}
     >
@@ -1394,7 +1488,11 @@ export function LearningSummaryScreen() {
               note={`${data.confirmedCount ?? 0} dari ${data.totalScans ?? 0} pindai`}
               tone="success"
             />
-            <StatCard label="Total koreksi" value={String(data.correctionCount)} note={`${data.confirmedAttributesCount} ciri terkonfirmasi`} />
+            <StatCard
+              label="Foto & koreksi bersama"
+              value={String(data.totalReferencePhotos ?? 0)}
+              note={`${data.correctionCount} koreksi · maks ${maxPhotos} foto/model`}
+            />
           </View>
 
           <Card>
@@ -1411,7 +1509,7 @@ export function LearningSummaryScreen() {
                       {item.brand} {item.model_name}
                     </Text>
                     <Text style={[styles.sub, { color: palette.caption }]}>
-                      {item.correction_count} koreksi · {item.photo_count} foto tersimpan
+                      {item.correction_count} koreksi · {item.photo_count}/{maxPhotos} foto bersama
                     </Text>
                   </View>
                   <Chip label={`${item.correction_count}x`} tone="warning" small />

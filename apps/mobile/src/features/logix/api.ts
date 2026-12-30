@@ -145,15 +145,46 @@ export const logixApi = {
   updatePhoneModel(id: string, body: Record<string, unknown>) {
     return apiFetch<{ data: { id: string } }>(`/api/phone-models/${encodeURIComponent(id)}`, { method: "PATCH", body }).then((r) => r.data);
   },
-  uploadPhoneModelPhoto(modelId: string, file: { uri: string; mimeType?: string | null }, caption?: string, isPrimary?: boolean) {
+  uploadPhoneModelPhoto(
+    modelId: string,
+    file: { uri: string; mimeType?: string | null; base64?: string | null },
+    caption?: string,
+    isPrimary?: boolean,
+  ) {
+    if (file.base64) {
+      return apiFetch<{
+        data: {
+          id: string;
+          imageKey: string;
+          imageUrl: string | null;
+          deduplicated?: boolean;
+          photoCount: number;
+          maxPhotosPerModel: number;
+        };
+      }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, {
+        method: "POST",
+        body: {
+          imageBase64: file.base64,
+          mimeType: file.mimeType ?? "image/jpeg",
+          ...(caption ? { caption } : {}),
+          ...(isPrimary ? { isPrimary } : {}),
+        },
+      }).then((r) => r.data);
+    }
     const form = new FormData();
     form.append("file", photoFilePart(file.uri, "model-ref", file.mimeType));
     if (caption) form.append("caption", caption);
     if (isPrimary) form.append("isPrimary", "true");
-    return apiFetch<{ data: { id: string; imageKey: string; imageUrl: string | null } }>(
-      `/api/phone-models/${encodeURIComponent(modelId)}/photos`,
-      { method: "POST", formData: form },
-    ).then((r) => r.data);
+    return apiFetch<{
+      data: {
+        id: string;
+        imageKey: string;
+        imageUrl: string | null;
+        deduplicated?: boolean;
+        photoCount: number;
+        maxPhotosPerModel: number;
+      };
+    }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, { method: "POST", formData: form }).then((r) => r.data);
   },
   deletePhoneModelPhoto(modelId: string, photoId: string) {
     return apiFetch<{ data: { id: string; deleted: boolean } }>(
@@ -266,10 +297,19 @@ export const logixApi = {
     }>("/api/scans/lookup-code", { query: { code } }).then((r) => r.data);
   },
   confirmScan(scanId: string, modelId: string) {
-    return apiFetch<{ data: { confirmedModelId: string; brand: string; modelName: string; compatibleSpareparts: SparepartDto[] } }>(
-      `/api/scans/${encodeURIComponent(scanId)}/confirm`,
-      { method: "POST", body: { modelId } },
-    ).then((r) => r.data);
+    return apiFetch<{
+      data: {
+        confirmedModelId: string;
+        brand: string;
+        modelName: string;
+        photoSaved?: boolean;
+        photoDeduplicated?: boolean;
+        photoLimitReached?: boolean;
+        photoCount?: number;
+        maxPhotosPerModel?: number;
+        compatibleSpareparts: SparepartDto[];
+      };
+    }>(`/api/scans/${encodeURIComponent(scanId)}/confirm`, { method: "POST", body: { modelId } }).then((r) => r.data);
   },
   answerClarification(scanId: string, clarificationId: string, answer: string | null) {
     return apiFetch<{
@@ -291,6 +331,11 @@ export const logixApi = {
         brand: string;
         modelName: string;
         learned: boolean;
+        photoSaved?: boolean;
+        photoDeduplicated?: boolean;
+        photoLimitReached?: boolean;
+        photoCount?: number;
+        maxPhotosPerModel?: number;
         message: string;
         compatibleSpareparts: SparepartDto[];
       };

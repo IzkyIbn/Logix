@@ -23,6 +23,21 @@ const TINY_PNG = Uint8Array.from([
   0, 73, 69, 78, 68, 174, 66, 96, 130,
 ]);
 
+function makeDistinctPng(seed: number): Uint8Array {
+  // Append deterministic trailing marker bytes so SHA-256 differs per photo while keeping a valid PNG header.
+  const out = new Uint8Array(TINY_PNG.length + 8);
+  out.set(TINY_PNG, 0);
+  out[TINY_PNG.length] = (seed >> 24) & 0xff;
+  out[TINY_PNG.length + 1] = (seed >> 16) & 0xff;
+  out[TINY_PNG.length + 2] = (seed >> 8) & 0xff;
+  out[TINY_PNG.length + 3] = seed & 0xff;
+  out[TINY_PNG.length + 4] = 0x4c;
+  out[TINY_PNG.length + 5] = 0x47;
+  out[TINY_PNG.length + 6] = 0x58;
+  out[TINY_PNG.length + 7] = seed % 251;
+  return out;
+}
+
 function wranglerBin() {
   return process.platform === "win32"
     ? resolve(workerDir, "node_modules/.bin/wrangler.cmd")
@@ -722,4 +737,228 @@ test("Full Logix Worker API end-to-end flows", async () => {
   });
   assert.equal(delOwner.status, 200);
   assert.equal((delOwner.body as { data: { deleted: boolean } }).data.deleted, true);
+
+  // Shared AI camera database across all accounts, survival after account deletion, and per-model 10-photo cap.
+  const accA = await api<{ token: string }>("/api/auth/register", {
+    method: "POST",
+    body: { name: "Teknisi A", username: "akun_shared_a", password: "Password123!" },
+  });
+  assert.equal(accA.status, 201);
+  const tokenA = (accA.body as { data: { token: string } }).data.token;
+
+  const accB = await api<{ token: string }>("/api/auth/register", {
+    method: "POST",
+    body: { name: "Teknisi B", username: "akun_shared_b", password: "Password123!" },
+  });
+  assert.equal(accB.status, 201);
+  const tokenB = (accB.body as { data: { token: string } }).data.token;
+
+  // Also test a technician role account accessing the shared AI camera catalog & uploading photos.
+  const techSharedCreate = await api<{ id: string }>("/api/technicians", {
+    method: "POST",
+    token: tokenA,
+    body: { name: "Teknisi C", username: "tech_shared_c", password: "Password123!" },
+  });
+  assert.equal(techSharedCreate.status, 201);
+  const techSharedLogin = await api<{ token: string }>("/api/auth/login", {
+    method: "POST",
+    body: { username: "tech_shared_c", password: "Password123!" },
+  });
+  assert.equal(techSharedLogin.status, 200);
+  const tokenTech = (techSharedLogin.body as { data: { token: string } }).data.token;
+
+  const capModelId = (newModel.body as { data: { id: string } }).data.id;
+
+  // Account A uploads photo #1 (JSON base64) to capModelId; duplicate upload must deduplicate cleanly.
+  const photo1Bytes = makeDistinctPng(101);
+  const up1 = await api<{ id: string; imageUrl: string; photoCount: number; maxPhotosPerModel: number; deduplicated: boolean }>(
+    `/api/phone-models/${capModelId}/photos`,
+    {
+      method: "POST",
+      token: tokenA,
+      body: { imageBase64: Buffer.from(photo1Bytes).toString("base64"), mimeType: "image/png", caption: "Foto 1 oleh A" },
+    },
+  );
+  assert.equal(up1.status, 201);
+  assert.equal((up1.body as { data: { photoCount: number } }).data.photoCount, 1);
+  assert.equal((up1.body as { data: { maxPhotosPerModel: number } }).data.maxPhotosPerModel, 10);
+
+  const up1Dup = await api<{ deduplicated: boolean; photoCount: number }>(`/api/phone-models/${capModelId}/photos`, {
+    method: "POST",
+    token: tokenB,
+    body: { imageBase64: Buffer.from(photo1Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(up1Dup.status, 200);
+  assert.equal((up1Dup.body as { data: { deduplicated: boolean } }).data.deduplicated, true);
+  assert.equal((up1Dup.body as { data: { photoCount: number } }).data.photoCount, 1);
+
+  // Account B uploads photo #2 directly; Account A immediately recognizes photo #2 via AI scan!
+  const photo2Bytes = makeDistinctPng(102);
+  const up2 = await api<{ id: string; imageUrl: string; photoCount: number }>(`/api/phone-models/${capModelId}/photos`, {
+    method: "POST",
+    token: tokenB,
+    body: { imageBase64: Buffer.from(photo2Bytes).toString("base64"), mimeType: "image/png", caption: "Foto 2 oleh B" },
+  });
+  assert.equal(up2.status, 201);
+  assert.equal((up2.body as { data: { photoCount: number } }).data.photoCount, 2);
+  const photo2Id = (up2.body as { data: { id: string } }).data.id;
+  const photo2Url = (up2.body as { data: { imageUrl: string } }).data.imageUrl;
+
+  // Account B also performs a scan + correction with photo #3; merges into the same shared DB (photoCount -> 3).
+  const photo3Bytes = makeDistinctPng(103);
+  const scanB = await api<{ scanLogId: string }>("/api/scans", {
+    method: "POST",
+    token: tokenB,
+    body: { imageBase64: Buffer.from(photo3Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scanB.status, 201);
+  const scanBId = (scanB.body as { data: { scanLogId: string } }).data.scanLogId;
+  const corrB = await api<{ photoSaved: boolean; photoCount: number; maxPhotosPerModel: number }>(`/api/scans/${scanBId}/correction`, {
+    method: "POST",
+    token: tokenB,
+    body: { correctModelId: capModelId },
+  });
+  assert.equal(corrB.status, 200);
+  assert.equal((corrB.body as { data: { photoSaved: boolean } }).data.photoSaved, true);
+  assert.equal((corrB.body as { data: { photoCount: number } }).data.photoCount, 3);
+
+  // Technician account C uploads photo #4 -> merges into same model (photoCount -> 4).
+  const photo4Bytes = makeDistinctPng(104);
+  const up4 = await api<{ photoCount: number }>(`/api/phone-models/${capModelId}/photos`, {
+    method: "POST",
+    token: tokenTech,
+    body: { imageBase64: Buffer.from(photo4Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(up4.status, 201);
+  assert.equal((up4.body as { data: { photoCount: number } }).data.photoCount, 4);
+
+  // Now DELETE Account B permanently!
+  const delB = await api<{ deleted: boolean }>("/api/auth/account", {
+    method: "DELETE",
+    token: tokenB,
+    body: { password: "Password123!" },
+  });
+  assert.equal(delB.status, 200);
+
+  // After Account B is deleted, Account A & Technician C MUST still see all 4 photos, download photo #2 from R2,
+  // AND instantly recognize BOTH photo #2 (uploaded directly by B) and photo #3 (corrected by B)!
+  const detailAfterDelB = await api<{ photoCount: number; maxPhotosPerModel: number; remainingPhotoSlots: number }>(
+    `/api/phone-models/${capModelId}`,
+    { token: tokenA },
+  );
+  assert.equal(detailAfterDelB.status, 200);
+  assert.equal((detailAfterDelB.body as { data: { photoCount: number } }).data.photoCount, 4);
+  assert.equal((detailAfterDelB.body as { data: { remainingPhotoSlots: number } }).data.remainingPhotoSlots, 6);
+
+  const photo2Fetch = await fetch(`${baseUrl}${photo2Url}`);
+  assert.equal(photo2Fetch.status, 200, "R2 photo uploaded by deleted account must remain readable");
+
+  const scanAUsingPhoto2 = await api<{ reused: boolean; candidates: { id: string; score: number }[] }>("/api/scans", {
+    method: "POST",
+    token: tokenA,
+    body: { imageBase64: Buffer.from(photo2Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scanAUsingPhoto2.status, 200);
+  assert.equal((scanAUsingPhoto2.body as { data: { reused: boolean } }).data.reused, true);
+  assert.equal((scanAUsingPhoto2.body as { data: { candidates: { id: string }[] } }).data.candidates[0].id, capModelId);
+
+  const scanTechUsingPhoto3 = await api<{ reused: boolean; candidates: { id: string; score: number }[] }>("/api/scans", {
+    method: "POST",
+    token: tokenTech,
+    body: { imageBase64: Buffer.from(photo3Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scanTechUsingPhoto3.status, 200);
+  assert.equal((scanTechUsingPhoto3.body as { data: { reused: boolean } }).data.reused, true);
+  assert.equal((scanTechUsingPhoto3.body as { data: { candidates: { id: string }[] } }).data.candidates[0].id, capModelId);
+
+  // Fill remaining 6 photo slots (photos #5..#10) up to MAX_PHOTOS_PER_MODEL = 10.
+  for (let i = 5; i <= 10; i++) {
+    const up = await api<{ photoCount: number }>(`/api/phone-models/${capModelId}/photos`, {
+      method: "POST",
+      token: i % 2 === 0 ? tokenTech : tokenA,
+      body: { imageBase64: Buffer.from(makeDistinctPng(100 + i)).toString("base64"), mimeType: "image/png" },
+    });
+    assert.equal(up.status, 201, `Upload #${i} failed: ${JSON.stringify(up.body)}`);
+    assert.equal((up.body as { data: { photoCount: number } }).data.photoCount, i);
+  }
+
+  // Photo #11 via manual upload must be rejected with 409 PHOTO_LIMIT_REACHED!
+  const up11 = await api(`/api/phone-models/${capModelId}/photos`, {
+    method: "POST",
+    token: tokenA,
+    body: { imageBase64: Buffer.from(makeDistinctPng(111)).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(up11.status, 409);
+  assert.equal((up11.body as { error: { code: string } }).error.code, "PHOTO_LIMIT_REACHED");
+
+  // Confirming a scan with photo #12 when quota is full must still succeed without exceeding 10 photos!
+  const scanOverCap = await api<{ scanLogId: string }>("/api/scans", {
+    method: "POST",
+    token: tokenA,
+    body: { imageBase64: Buffer.from(makeDistinctPng(112)).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scanOverCap.status, 201);
+  const confirmOverCap = await api<{ photoSaved: boolean; photoLimitReached: boolean; photoCount: number; maxPhotosPerModel: number }>(
+    `/api/scans/${(scanOverCap.body as { data: { scanLogId: string } }).data.scanLogId}/confirm`,
+    { method: "POST", token: tokenA, body: { modelId: capModelId } },
+  );
+  assert.equal(confirmOverCap.status, 200);
+  assert.equal((confirmOverCap.body as { data: { photoSaved: boolean } }).data.photoSaved, false);
+  assert.equal((confirmOverCap.body as { data: { photoLimitReached: boolean } }).data.photoLimitReached, true);
+  assert.equal((confirmOverCap.body as { data: { photoCount: number } }).data.photoCount, 10);
+
+  // Deleting 1 photo frees a slot cleanly, allowing a new photo to be saved (10/10).
+  const delPhoto = await api<{ deleted: boolean; photoCount: number }>(
+    `/api/phone-models/${capModelId}/photos/${photo2Id}`,
+    { method: "DELETE", token: tokenA },
+  );
+  assert.equal(delPhoto.status, 200);
+  assert.equal((delPhoto.body as { data: { photoCount: number } }).data.photoCount, 9);
+
+  const upReplacement = await api<{ photoCount: number }>(`/api/phone-models/${capModelId}/photos`, {
+    method: "POST",
+    token: tokenA,
+    body: { imageBase64: Buffer.from(makeDistinctPng(113)).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(upReplacement.status, 201);
+  assert.equal((upReplacement.body as { data: { photoCount: number } }).data.photoCount, 10);
+
+  // Even if ALL users are deleted and a brand new account signs up later, shared AI camera data still survives!
+  const delTech = await api<{ deleted: boolean }>("/api/auth/account", {
+    method: "DELETE",
+    token: tokenTech,
+    body: { password: "Password123!" },
+  });
+  assert.equal(delTech.status, 200);
+  const delA = await api<{ deleted: boolean }>("/api/auth/account", {
+    method: "DELETE",
+    token: tokenA,
+    body: { password: "Password123!" },
+  });
+  assert.equal(delA.status, 200);
+
+  const accFresh = await api<{ token: string }>("/api/auth/register", {
+    method: "POST",
+    body: { name: "Pemilik Baru", username: "akun_fresh_d", password: "Password123!" },
+  });
+  assert.equal(accFresh.status, 201);
+  const tokenFresh = (accFresh.body as { data: { token: string } }).data.token;
+
+  const freshSummary = await api<{ totalReferencePhotos: number; maxPhotosPerModel: number; correctionCount: number }>(
+    "/api/scans/learning-summary",
+    { token: tokenFresh },
+  );
+  assert.equal(freshSummary.status, 200);
+  assert.ok((freshSummary.body as { data: { totalReferencePhotos: number } }).data.totalReferencePhotos >= 10);
+  assert.equal((freshSummary.body as { data: { maxPhotosPerModel: number } }).data.maxPhotosPerModel, 10);
+  assert.ok((freshSummary.body as { data: { correctionCount: number } }).data.correctionCount >= 2);
+
+  const freshScanPhoto3 = await api<{ reused: boolean; candidates: { id: string }[] }>("/api/scans", {
+    method: "POST",
+    token: tokenFresh,
+    body: { imageBase64: Buffer.from(photo3Bytes).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(freshScanPhoto3.status, 200);
+  assert.equal((freshScanPhoto3.body as { data: { reused: boolean } }).data.reused, true);
+  assert.equal((freshScanPhoto3.body as { data: { candidates: { id: string }[] } }).data.candidates[0].id, capModelId);
 });

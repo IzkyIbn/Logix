@@ -128,6 +128,9 @@ export type PhoneModelDetailDto = PhoneModelListItem & {
     source: string;
     created_at: string;
   }[];
+  photoCount?: number;
+  maxPhotosPerModel?: number;
+  remainingPhotoSlots?: number;
   compatibleSpareparts: SparepartDto[];
   confirmedAttributes: {
     attribute_key: string;
@@ -327,6 +330,9 @@ export type LearningSummaryDto = {
   accuracyRate?: number | null;
   correctionCount: number;
   confirmedAttributesCount: number;
+  totalReferencePhotos?: number;
+  modelsWithPhotos?: number;
+  maxPhotosPerModel?: number;
   recentCorrections: {
     id: string;
     detected_code: string | null;
