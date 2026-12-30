@@ -122,10 +122,13 @@ const RAW_MODELS: CompactRow[] = [
   ["POCO", "C40", 2022, ["220333QPG"], 2, "2-vertikal", "persegi_panjang", "tengah_atas", 0.82, "dalam_modul", "dalam_modul_kamera"],
   ["POCO", "C65", 2023, ["2310FPCA4G"], 3, "3-segitiga", "persegi_panjang", "tengah_atas", 0.78, "dalam_modul", "tidak_ada"],
 
-  // OPPO (24 models)
+  // OPPO (31 models)
+  ["OPPO", "A1k", 2019, ["CPH1923"], 1, "1-tunggal", "pil", "kiri_atas", 0.14, "bawah_modul", "tidak_ada"],
   ["OPPO", "A3s", 2018, ["CPH1853", "CPH1803"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tidak_ada"],
   ["OPPO", "A5s", 2019, ["CPH1909"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["OPPO", "A5 2020", 2019, ["CPH1931", "CPH1933"], 4, "4-vertikal", "pil", "tengah_atas", 0.18, "samping_kanan", "tengah_atas"],
+  ["OPPO", "A7", 2018, ["CPH1901"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
+  ["OPPO", "A9 2020", 2019, ["CPH1937", "CPH1941"], 4, "4-vertikal", "pil", "tengah_atas", 0.18, "samping_kanan", "tengah_atas"],
   ["OPPO", "A11k", 2020, ["CPH2071"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["OPPO", "A12", 2020, ["CPH2083"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["OPPO", "A15", 2020, ["CPH2185"], 3, "3-kotak", "kotak", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
@@ -136,6 +139,7 @@ const RAW_MODELS: CompactRow[] = [
   ["OPPO", "A17k", 2022, ["CPH2471"], 1, "1-tunggal", "pil", "kiri_atas", 0.2, "dalam_modul", "tidak_ada"],
   ["OPPO", "A18", 2023, ["CPH2591"], 2, "2-vertikal", "pil", "kiri_atas", 0.22, "samping_kanan", "tidak_ada"],
   ["OPPO", "A31", 2020, ["CPH2015"], 3, "3-vertikal", "pil", "kiri_atas", 0.16, "bawah_modul", "tengah_atas"],
+  ["OPPO", "A33", 2020, ["CPH2137"], 3, "3-vertikal", "persegi_panjang", "kiri_atas", 0.26, "dalam_modul", "tengah_atas"],
   ["OPPO", "A38", 2023, ["CPH2579"], 2, "2-vertikal", "pil", "kiri_atas", 0.22, "samping_kanan", "tidak_ada"],
   ["OPPO", "A53", 2020, ["CPH2127"], 3, "3-vertikal", "persegi_panjang", "kiri_atas", 0.26, "dalam_modul", "tengah_atas"],
   ["OPPO", "A54", 2021, ["CPH2239"], 3, "3-kotak", "persegi_panjang", "kiri_atas", 0.29, "dalam_modul", "tidak_ada"],
@@ -152,7 +156,10 @@ const RAW_MODELS: CompactRow[] = [
   ["OPPO", "Reno 5", 2021, ["CPH2159"], 4, "4-vertikal", "persegi_panjang", "kiri_atas", 0.29, "dalam_modul", "tidak_ada"],
   ["OPPO", "Reno 6", 2021, ["CPH2235"], 4, "4-vertikal", "persegi_panjang", "kiri_atas", 0.29, "dalam_modul", "tidak_ada"],
   ["OPPO", "Reno 8 T", 2023, ["CPH2481"], 3, "2-vertikal", "pil", "kiri_atas", 0.24, "dalam_modul", "tidak_ada"],
+  ["OPPO", "F7", 2018, ["CPH1819"], 1, "1-tunggal", "pil", "kiri_atas", 0.14, "samping_kanan", "tengah_atas"],
+  ["OPPO", "F9", 2018, ["CPH1823", "CPH1825"], 2, "2-horizontal", "pil", "kiri_atas", 0.28, "dalam_modul", "tengah_atas"],
   ["OPPO", "F11", 2019, ["CPH1911"], 2, "2-vertikal", "pil", "tengah_atas", 0.16, "atas_modul", "tengah_atas"],
+  ["OPPO", "F11 Pro", 2019, ["CPH1969"], 2, "2-vertikal", "pil", "tengah_atas", 0.16, "atas_modul", "tengah_atas"],
 
   // Vivo (22 models)
   ["Vivo", "Y01", 2022, ["V2118"], 1, "1-tunggal", "persegi_panjang", "kiri_atas", 0.27, "dalam_modul", "tidak_ada"],

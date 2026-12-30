@@ -21,10 +21,12 @@ export function Card({
   children,
   style,
   tone = "light",
+  flat = false,
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   tone?: "light" | "dark" | "yellow";
+  flat?: boolean;
 }) {
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
@@ -43,7 +45,7 @@ export function Card({
       style={[
         styles.card,
         { backgroundColor: bg, borderColor: border },
-        !highContrast && tone === "light" && shadows.card,
+        !flat && !highContrast && tone === "light" && shadows.card,
         style,
       ]}
     >

@@ -12,11 +12,9 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  type LayoutChangeEvent,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePathname, useRouter } from "expo-router";
-import Svg, { Path } from "react-native-svg";
 import {
   ArrowRight,
   ChevronLeft,
@@ -30,7 +28,7 @@ import {
   UserRound,
   X,
 } from "lucide-react-native";
-import { buildNotchBarPath, useReducedMotion } from "@/components/logix/design-widgets";
+import { useReducedMotion } from "@/components/logix/design-widgets";
 import { StorefrontMark } from "@/components/logix/logo";
 import { useSpareparts, useTransactions } from "@/features/logix/hooks";
 import { statusLabel } from "@/features/logix/types";
@@ -92,7 +90,6 @@ export function AppShell({
   const offline = useOfflineStatus();
 
   const [query, setQuery] = useState("");
-  const [navWidth, setNavWidth] = useState(390);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [fabScale] = useState(() => new Animated.Value(1));
 
@@ -181,14 +178,6 @@ export function AppShell({
   const avatarUri = resolveMediaUrl(session?.user.avatarUrl);
   const topBg = headerTone === "yellow" ? palette.yellow : palette.bg;
 
-  const navHeight = 68 + Math.max(insets.bottom, 8);
-  const notchPath = useMemo(() => buildNotchBarPath(navWidth, navHeight), [navWidth, navHeight]);
-
-  function onNavLayout(e: LayoutChangeEvent) {
-    const w = e.nativeEvent.layout.width;
-    if (w > 0 && Math.abs(w - navWidth) > 1) setNavWidth(w);
-  }
-
   function handleBackPress() {
     if (!isDashboard && router.canGoBack()) {
       router.back();
@@ -218,7 +207,7 @@ export function AppShell({
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: keyboardVisible ? 28 : navHeight + 56 },
+            { paddingBottom: 28 },
           ]}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
@@ -398,25 +387,16 @@ export function AppShell({
 
         {!keyboardVisible ? (
           <View
-            onLayout={onNavLayout}
             style={[
-              styles.navWrap,
-              { height: navHeight },
-              !highContrast && shadows.nav,
+              styles.navBar,
+              {
+                backgroundColor: palette.surface,
+                borderTopColor: highContrast ? palette.borderStrong : palette.border,
+                paddingBottom: Math.max(insets.bottom, 8),
+              },
             ]}
           >
-            <View style={StyleSheet.absoluteFill} pointerEvents="none">
-              <Svg width={navWidth} height={navHeight}>
-                <Path
-                  d={notchPath}
-                  fill={palette.surface}
-                  stroke={highContrast ? palette.borderStrong : palette.border}
-                  strokeWidth={1}
-                />
-              </Svg>
-            </View>
-
-            <View style={[styles.navRow, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+            <View style={styles.navRow}>
               <NavTabButton
                 label="Beranda"
                 active={activeKey === "home"}
@@ -430,7 +410,40 @@ export function AppShell({
                 onPress={() => router.push("/spareparts")}
               />
 
-              <View style={styles.fabSpacer} />
+              <View style={styles.fabSlot}>
+                <Animated.View style={[styles.fabContainer, { transform: [{ scale: fabScale }] }]}>
+                  <TouchableOpacity
+                    activeOpacity={0.86}
+                    accessibilityRole="button"
+                    accessibilityLabel="Pindai tipe HP dengan kamera"
+                    onPressIn={pressFabIn}
+                    onPressOut={pressFabOut}
+                    onPress={() => router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } })}
+                    style={[
+                      styles.fabOuterRing,
+                      {
+                        backgroundColor: palette.surface,
+                        borderColor: highContrast ? palette.borderStrong : palette.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.fabCore,
+                        {
+                          backgroundColor: activeKey === "scan" ? palette.dark : palette.yellow,
+                        },
+                      ]}
+                    >
+                      <ScanLine
+                        size={23}
+                        color={activeKey === "scan" ? palette.yellow : palette.dark}
+                        strokeWidth={2.5}
+                      />
+                    </View>
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
 
               <NavTabButton
                 label="Transaksi"
@@ -446,48 +459,6 @@ export function AppShell({
                 onPress={() => router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } })}
               />
             </View>
-
-            <Animated.View
-              style={[
-                styles.fabContainer,
-                {
-                  left: navWidth / 2 - 35,
-                  transform: [{ scale: fabScale }],
-                },
-              ]}
-            >
-              <TouchableOpacity
-                activeOpacity={0.86}
-                accessibilityRole="button"
-                accessibilityLabel="Pindai tipe HP dengan kamera"
-                onPressIn={pressFabIn}
-                onPressOut={pressFabOut}
-                onPress={() => router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } })}
-                style={[
-                  styles.fabOuterRing,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: highContrast ? palette.borderStrong : palette.surface,
-                  },
-                  !highContrast && shadows.card,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.fabCore,
-                    {
-                      backgroundColor: activeKey === "scan" ? palette.dark : palette.yellow,
-                    },
-                  ]}
-                >
-                  <ScanLine
-                    size={24}
-                    color={activeKey === "scan" ? palette.yellow : palette.dark}
-                    strokeWidth={2.5}
-                  />
-                </View>
-              </TouchableOpacity>
-            </Animated.View>
           </View>
         ) : null}
       </View>
@@ -654,22 +625,24 @@ const styles = StyleSheet.create({
   },
   pageIntro: { marginTop: -4 },
   description: { fontSize: 13, lineHeight: 19 },
-  navWrap: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: "flex-end",
+  navBar: {
+    borderTopWidth: 1,
+    zIndex: 20,
+    overflow: "visible",
   },
   navRow: {
-    flex: 1,
+    height: 62,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 8,
-    paddingTop: 6,
+    paddingTop: 4,
+    overflow: "visible",
   },
-  fabSpacer: {
-    width: 82,
+  fabSlot: {
+    width: 76,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "visible",
   },
   tab: {
     flex: 1,
@@ -699,26 +672,25 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   fabContainer: {
-    position: "absolute",
-    top: -26,
-    width: 70,
-    height: 70,
+    marginTop: -22,
+    width: 66,
+    height: 66,
     alignItems: "center",
     justifyContent: "center",
   },
   fabOuterRing: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     borderWidth: 1,
-    padding: 6,
+    padding: 5,
     alignItems: "center",
     justifyContent: "center",
   },
   fabCore: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: "center",
     justifyContent: "center",
   },

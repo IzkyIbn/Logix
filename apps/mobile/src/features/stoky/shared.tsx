@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { memo, useState, type ReactNode } from "react";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Check, ChevronDown, ChevronUp, Minus, Plus, Smartphone } from "lucide-react-native";
 import { Button, Card, Chip, Divider } from "@/components/stoky/ui";
 import { formatRupiah, statusLabel, type PhoneModelListItem, type SparepartDto } from "@/features/logix/types";
@@ -76,10 +76,11 @@ export function Dropdown({
   );
 }
 
-export function PartCard({
+export const PartCard = memo(function PartCard({
   part,
   query = "",
   selected = false,
+  flat = false,
   onPress,
   actionLabel,
   onAction,
@@ -87,6 +88,7 @@ export function PartCard({
   part: SparepartDto;
   query?: string;
   selected?: boolean;
+  flat?: boolean;
   onPress?: () => void;
   actionLabel?: string;
   onAction?: () => void;
@@ -112,8 +114,10 @@ export function PartCard({
     <>
       <View style={styles.partHead}>
         <View style={styles.partCopy}>
-          <Text style={[styles.partName, { color: palette.text }]}>{part.name}</Text>
-          <Text style={[styles.sku, { color: palette.caption }]}>
+          <Text style={[styles.partName, { color: palette.text }]} numberOfLines={2}>
+            {part.name}
+          </Text>
+          <Text style={[styles.sku, { color: palette.caption }]} numberOfLines={1}>
             {part.sku}
             {part.supplierCode ? ` · KODE ${part.supplierCode}` : ""}
             {part.shelfLocation ? ` · RAK ${part.shelfLocation}` : ""}
@@ -124,7 +128,7 @@ export function PartCard({
 
       <View style={styles.chipRow}>
         <Chip label={part.category} small />
-        {brands.slice(0, 3).map((brand) => (
+        {brands.slice(0, 2).map((brand) => (
           <Chip key={brand} label={brand} small />
         ))}
         {part.partBrand ? <Chip label={part.partBrand} tone="purple" small /> : null}
@@ -184,21 +188,22 @@ export function PartCard({
 
   return (
     <Card
+      flat={flat}
       style={[
         styles.partCard,
         selected && { borderColor: palette.dark, backgroundColor: palette.yellowSoft },
       ]}
     >
       {onPress ? (
-        <Pressable accessibilityRole="button" onPress={onPress} style={styles.cardPress}>
+        <TouchableOpacity activeOpacity={0.82} accessibilityRole="button" onPress={onPress} style={styles.cardPress}>
           {content}
-        </Pressable>
+        </TouchableOpacity>
       ) : (
         content
       )}
     </Card>
   );
-}
+});
 
 export function ModelCard({
   model,

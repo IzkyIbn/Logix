@@ -109,7 +109,7 @@ export function ScanCameraScreen() {
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ["images"],
-      quality: 0.78,
+      quality: 0.88,
       base64: true,
     });
     if (!result.canceled && result.assets[0]) {
@@ -142,7 +142,7 @@ export function ScanCameraScreen() {
     if (!cameraRef.current || capturing) return;
     setCapturing(true);
     try {
-      const result = await cameraRef.current.takePictureAsync({ quality: 0.78, base64: true });
+      const result = await cameraRef.current.takePictureAsync({ quality: 0.88, base64: true });
       if (result?.uri) {
         setPhoto({ uri: result.uri, mimeType: "image/jpeg", base64: result.base64 });
         setSelectedBrand(null);
@@ -159,7 +159,7 @@ export function ScanCameraScreen() {
   async function gallery() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      quality: 0.78,
+      quality: 0.88,
       base64: true,
     });
     if (!result.canceled && result.assets[0]) {
@@ -265,7 +265,7 @@ export function ScanCameraScreen() {
           </View>
         ) : photo ? (
           <View style={[styles.previewWrap, { borderColor: palette.border, backgroundColor: palette.dark }]}>
-            <Image source={{ uri: photo.uri }} style={styles.previewImage} resizeMode="cover" />
+            <Image source={{ uri: photo.uri }} style={styles.previewImage} resizeMode="contain" />
             <Text style={[styles.cameraTip, { color: palette.darkText }]}>
               {uploading
                 ? "Mengirim foto ke AI Cloudflare dan mencocokkan database tipe HP..."
@@ -611,6 +611,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }
 
   const photoUri = resolveMediaUrl(result?.imageUrl) ?? result?.localPhotoUri ?? null;
+  const lowConfidence = Boolean(topCandidate && topCandidate.score < 0.7);
 
   return (
     <AppShell screen="scan-result" eyebrow="Hasil pindai" title={topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Pilih tipe HP"} description="Periksa hasil pengenalan lalu masukkan sparepart cocok ke kasir.">
@@ -627,7 +628,13 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
       ) : (
         <>
           <Card>
-            {photoUri ? <Image source={{ uri: photoUri }} style={[styles.resultPhoto, { borderColor: palette.border }]} resizeMode="cover" /> : null}
+            {photoUri ? (
+              <Image
+                source={{ uri: photoUri }}
+                style={[styles.resultPhoto, { borderColor: palette.border, backgroundColor: palette.dark }]}
+                resizeMode="contain"
+              />
+            ) : null}
             <View style={styles.resultHead}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.resultTitle, { color: palette.text }]}>
@@ -642,22 +649,23 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             <View style={styles.wrapRow}>
               <Chip
                 label={result.matchMethod === "code" ? "KODE / STIKER" : result.matchMethod === "camera" ? "VISION AI" : "MANUAL"}
-                tone={result.manualRequired ? "warning" : "success"}
+                tone={result.manualRequired || lowConfidence ? "warning" : "success"}
                 small
               />
+              {lowConfidence ? <Chip label="Perlu konfirmasi" tone="warning" small /> : null}
               {result.brandHint ? <Chip label={`Merek: ${result.brandHint}`} selected small /> : null}
               {result.aiUsed ? <Chip label={result.aiModel === "llama-4-scout" ? "AI Llama 4 Vision" : "Workers AI"} tone="purple" small /> : null}
             </View>
 
             {result.reason ? (
               <Callout
-                title={confirmedLabel ?? "Analisis AI Vision"}
+                title={confirmedLabel ?? (lowConfidence ? "Hasil belum 100% pasti" : "Analisis AI Vision")}
                 message={
                   result.ocrText
                     ? `${result.reason}\nTeks terbaca di punggung: "${result.ocrText}"`
                     : result.reason
                 }
-                tone={result.manualRequired ? "warning" : "success"}
+                tone={result.manualRequired || lowConfidence ? "warning" : "success"}
               />
             ) : null}
 

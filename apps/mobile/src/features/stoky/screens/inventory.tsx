@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -760,6 +760,8 @@ function ActionTile({ label, icon: Icon, onPress }: { label: string; icon: typeo
   );
 }
 
+const FOLDER_PAGE_SIZE = 12;
+
 export function SparepartsScreen({
   initialQuery = "",
   initialCategory = "",
@@ -770,11 +772,13 @@ export function SparepartsScreen({
   const router = useRouter();
   const palette = useThemeColors();
   const [query, setQuery] = useState(initialQuery);
+  const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState(initialCategory || "Semua kategori");
   const [brand, setBrand] = useState("Semua merek");
   const [status, setStatus] = useState("Semua status");
   const [customFolders, setCustomFolders] = useState<string[]>([]);
-  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [toggledFolders, setToggledFolders] = useState<Record<string, boolean>>({});
+  const [folderLimits, setFolderLimits] = useState<Record<string, number>>({});
   const [folderModal, setFolderModal] = useState(false);
 
   const listQuery = useSpareparts();
@@ -788,8 +792,15 @@ export function SparepartsScreen({
     [allParts, customFolders],
   );
 
+  const hasActiveFilter = Boolean(
+    deferredQuery.trim() ||
+      category !== "Semua kategori" ||
+      brand !== "Semua merek" ||
+      status !== "Semua status",
+  );
+
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return allParts.filter((part) => {
       const text = `${part.name} ${part.sku} ${part.supplierCode} ${part.category} ${part.phoneBrands} ${part.partBrand}`.toLowerCase();
       const matchQuery = !q || text.includes(q);
@@ -802,19 +813,57 @@ export function SparepartsScreen({
         (status === "Habis" && part.stockStatus === "habis");
       return matchQuery && matchCategory && matchBrand && matchStatus;
     });
-  }, [allParts, query, category, brand, status]);
+  }, [allParts, deferredQuery, category, brand, status]);
 
-  const totalUnits = allParts.reduce((sum, item) => sum + item.stockQty, 0);
-  const inventoryValue = allParts.reduce((sum, item) => sum + item.stockQty * item.costPrice, 0);
-  const alertCount = allParts.filter((item) => item.stockStatus !== "aman").length;
-  const missingPriceCount = allParts.filter((item) => item.sellPriceMissing).length;
+  const summary = useMemo(() => {
+    let totalUnits = 0;
+    let inventoryValue = 0;
+    let alertCount = 0;
+    let missingPriceCount = 0;
+    for (const item of allParts) {
+      totalUnits += item.stockQty;
+      inventoryValue += item.stockQty * item.costPrice;
+      if (item.stockStatus !== "aman") alertCount += 1;
+      if (item.sellPriceMissing) missingPriceCount += 1;
+    }
+    return { totalUnits, inventoryValue, alertCount, missingPriceCount };
+  }, [allParts]);
 
-  const grouped = allCategories
-    .map((name) => ({ name, items: shown.filter((part) => part.category === name) }))
-    .filter((group) => group.items.length > 0 || (!query && category === "Semua kategori" && customFolders.includes(group.name)));
+  const grouped = useMemo(() => {
+    const byCategory = new Map<string, SparepartDto[]>();
+    for (const part of shown) {
+      const list = byCategory.get(part.category);
+      if (list) list.push(part);
+      else byCategory.set(part.category, [part]);
+    }
+    return allCategories
+      .map((name) => {
+        const items = byCategory.get(name) ?? [];
+        const unitCount = items.reduce((total, item) => total + item.stockQty, 0);
+        return { name, items, unitCount };
+      })
+      .filter(
+        (group) =>
+          group.items.length > 0 ||
+          (!deferredQuery && category === "Semua kategori" && customFolders.includes(group.name)),
+      );
+  }, [allCategories, shown, deferredQuery, category, customFolders]);
+
+  const defaultOpenFolder = grouped[0]?.name ?? "";
+
+  function isFolderOpen(name: string) {
+    if (name in toggledFolders) return toggledFolders[name];
+    if (hasActiveFilter) return true;
+    return name === defaultOpenFolder;
+  }
 
   function toggleFolder(name: string) {
-    setCollapsed((current) => (current.includes(name) ? current.filter((item) => item !== name) : [...current, name]));
+    const currentOpen = isFolderOpen(name);
+    setToggledFolders((prev) => ({ ...prev, [name]: !currentOpen }));
+  }
+
+  function showMoreInFolder(name: string) {
+    setFolderLimits((prev) => ({ ...prev, [name]: (prev[name] ?? FOLDER_PAGE_SIZE) + 20 }));
   }
 
   return (
@@ -839,16 +888,16 @@ export function SparepartsScreen({
       ) : (
         <>
           <View style={styles.statsGrid}>
-            <StatCard label="Total SKU" value={String(allParts.length)} note={`${totalUnits} unit tersedia`} />
-            <StatCard label="Nilai persediaan" value={formatCompactRupiah(inventoryValue)} note="Stok dikali modal" />
+            <StatCard label="Total SKU" value={String(allParts.length)} note={`${summary.totalUnits} unit tersedia`} />
+            <StatCard label="Nilai persediaan" value={formatCompactRupiah(summary.inventoryValue)} note="Stok dikali modal" />
           </View>
 
-          {alertCount > 0 || missingPriceCount > 0 ? (
+          {summary.alertCount > 0 || summary.missingPriceCount > 0 ? (
             <Callout
-              title={`${alertCount} item stok minim atau habis`}
+              title={`${summary.alertCount} item stok minim atau habis`}
               message={
-                missingPriceCount > 0
-                  ? `${missingPriceCount} barang belum memiliki harga jual. Ketuk status di bawah untuk menyaring.`
+                summary.missingPriceCount > 0
+                  ? `${summary.missingPriceCount} barang belum memiliki harga jual. Ketuk status di bawah untuk menyaring.`
                   : "Semua harga jual sudah terisi. Restok barang yang menipis agar transaksi tidak tertunda."
               }
               tone="warning"
@@ -961,11 +1010,15 @@ export function SparepartsScreen({
                 }}
               />
             ) : (
-              grouped.map(({ name, items }) => {
-                const isOpen = !collapsed.includes(name);
+              grouped.map(({ name, items, unitCount }) => {
+                const isOpen = isFolderOpen(name);
+                const visibleLimit = folderLimits[name] ?? FOLDER_PAGE_SIZE;
+                const visibleItems = isOpen ? items.slice(0, visibleLimit) : [];
+                const remaining = items.length - visibleItems.length;
                 return (
                   <View key={name} style={[styles.folderGroup, { borderColor: palette.border }]}>
-                    <Pressable
+                    <TouchableOpacity
+                      activeOpacity={0.78}
                       accessibilityRole="button"
                       onPress={() => toggleFolder(name)}
                       style={[styles.folderHead, { backgroundColor: palette.bg }]}
@@ -974,22 +1027,32 @@ export function SparepartsScreen({
                       <Text style={[styles.folderTitle, { color: palette.text }]}>{name}</Text>
                       <Text style={[styles.folderCount, { color: palette.caption }]}>{items.length} SKU</Text>
                       <Text style={[styles.folderTotal, { color: palette.textSecondary }]}>
-                        {items.reduce((total, item) => total + item.stockQty, 0)} unit
+                        {unitCount} unit
                       </Text>
-                    </Pressable>
+                    </TouchableOpacity>
                     {isOpen ? (
                       <View style={styles.folderBody}>
-                        {items.length > 0 ? (
-                          items.map((part) => (
-                            <PartCard
-                              key={part.id}
-                              part={part}
-                              query={query}
-                              onPress={() => router.push(route("stock-card", { id: part.id }))}
-                              actionLabel="Kartu stok"
-                              onAction={() => router.push(route("stock-card", { id: part.id }))}
-                            />
-                          ))
+                        {visibleItems.length > 0 ? (
+                          <>
+                            {visibleItems.map((part) => (
+                              <PartCard
+                                key={part.id}
+                                part={part}
+                                query={deferredQuery}
+                                flat
+                                onPress={() => router.push(route("stock-card", { id: part.id }))}
+                              />
+                            ))}
+                            {remaining > 0 ? (
+                              <Button
+                                label={`Tampilkan ${Math.min(remaining, 20)} SKU lagi (${remaining} tersisa)`}
+                                variant="secondary"
+                                compact
+                                fullWidth
+                                onPress={() => showMoreInFolder(name)}
+                              />
+                            ) : null}
+                          </>
                         ) : (
                           <Text style={[styles.emptyFolder, { color: palette.caption }]}>
                             Folder kosong. Tambahkan barang ke kategori ini lewat tombol Tambah barang.
