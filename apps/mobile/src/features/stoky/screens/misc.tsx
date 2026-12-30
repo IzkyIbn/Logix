@@ -640,6 +640,22 @@ export function ShopSettingsScreen() {
         </Pressable>
       </Card>
 
+      <Card>
+        <SectionTitle title="Akun & sesi" action="Edit profil" onAction={() => router.push(route("profile"))} />
+        <View style={styles.accountSummary}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+              {session?.user.name ?? "Pengguna"}
+            </Text>
+            <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={1}>
+              {session?.user.email ?? ""}
+            </Text>
+          </View>
+          <Chip label={isOwner ? "PEMILIK" : "TEKNISI"} tone="success" small />
+        </View>
+        <SignOutButton />
+      </Card>
+
       <Modal visible={techModal} transparent animationType="fade" onRequestClose={() => setTechModal(false)}>
         <View style={styles.modalScrim}>
           <View style={[styles.modalCard, { borderColor: palette.focus, backgroundColor: palette.raised }]}>
@@ -685,6 +701,7 @@ const styles = StyleSheet.create({
   profileActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   profileName: { fontSize: 17, fontWeight: "800" },
   aboutRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  accountSummary: { flexDirection: "row", alignItems: "center", gap: 10 },
   sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   fields: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   toggleRow: {
