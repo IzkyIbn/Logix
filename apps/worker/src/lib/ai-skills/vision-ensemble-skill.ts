@@ -19,6 +19,14 @@ import {
   type ModificationSignals,
   type VerifierVerdict,
 } from "../scan-scoring";
+import {
+  GEMINI_VISION_MODELS,
+  GeminiPoolExhaustedError,
+  callGeminiVisionModel,
+  isGeminiModelCoolingDown,
+  runGeminiVisionWithFallback,
+  type GeminiFetchFn,
+} from "./gemini-vision";
 import { extractCameraTextClues, extractCodesFromText } from "./ocr-camera-text-skill";
 
 export type VisionImageInput = {
@@ -56,9 +64,12 @@ export const FALLBACK_VISION_MODELS: VisionModelConfig[] = [
 ];
 
 export function isQuotaExhaustedError(err: unknown): boolean {
+  if (err instanceof GeminiPoolExhaustedError) return err.quotaExhausted;
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
   return (
     msg.includes("4006") ||
+    msg.includes("429") ||
+    msg.includes("resource_exhausted") ||
     msg.includes("daily free allocation") ||
     (msg.includes("neuron") && (msg.includes("used up") || msg.includes("exceeded") || msg.includes("limit")))
   );
@@ -474,7 +485,88 @@ export async function runDualBrainStage1(
   systemPrompt: string,
   userPrompt: string,
   timeoutMs = 24_000,
+  geminiKeys: string[] = [],
+  geminiFetch?: GeminiFetchFn,
 ): Promise<{ features: Features; modelTag: string; disagreements: string[]; modelsUsed: string[] }> {
+  let geminiQuotaExhausted = false;
+
+  if (geminiKeys.length > 0) {
+    let primaryFeatures: Features | null = null;
+    let primaryTag = GEMINI_VISION_MODELS[0].tag;
+
+    try {
+      const primaryRes = await runGeminiVisionWithFallback({
+        keys: geminiKeys,
+        models: GEMINI_VISION_MODELS,
+        images,
+        systemPrompt,
+        userPrompt,
+        timeoutMs,
+        fetchImpl: geminiFetch,
+      });
+      primaryFeatures = parseStage1Output(primaryRes.text);
+      primaryTag = primaryRes.modelTag;
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) geminiQuotaExhausted = true;
+      console.warn("[Logix Gemini] Stage-1 pool failed, falling back to Workers AI:", err instanceof Error ? err.message : String(err));
+    }
+
+    if (primaryFeatures) {
+      if (!shouldConsultSecondary(primaryFeatures)) {
+        return {
+          features: {
+            ...primaryFeatures,
+            codeConsensus: primaryFeatures.detectedCode ? "primary_only" : undefined,
+          },
+          modelTag: primaryTag,
+          disagreements: [],
+          modelsUsed: [primaryTag],
+        };
+      }
+
+      // Consult a second fast distinct Gemini model (skipping any model currently cooling down from 503/timeout).
+      const secondaryCandidate = GEMINI_VISION_MODELS.find(
+        (m) => m.tag !== primaryTag && m.model.startsWith("gemini-") && !isGeminiModelCoolingDown(m.model),
+      );
+      if (secondaryCandidate) {
+        try {
+          const secondaryRes = await callGeminiVisionModel({
+            keys: geminiKeys,
+            modelConfig: secondaryCandidate,
+            images,
+            systemPrompt,
+            userPrompt,
+            timeoutMs: Math.min(timeoutMs, 10_000),
+            fetchImpl: geminiFetch,
+          });
+          const secondaryFeatures = parseStage1Output(secondaryRes.text);
+          const { merged, disagreements } = mergeEnsembleObservations(primaryFeatures, secondaryFeatures);
+          return {
+            features: merged,
+            modelTag: `${primaryTag}+${secondaryRes.modelTag}`,
+            disagreements,
+            modelsUsed: [primaryTag, secondaryRes.modelTag],
+          };
+        } catch (err) {
+          console.warn(
+            `[Logix Gemini] Stage-1 secondary (${secondaryCandidate.tag}) skipped:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }
+
+      return {
+        features: {
+          ...primaryFeatures,
+          codeConsensus: primaryFeatures.detectedCode ? "primary_only" : undefined,
+        },
+        modelTag: primaryTag,
+        disagreements: [],
+        modelsUsed: [primaryTag],
+      };
+    }
+  }
+
   const [primaryModel, secondaryModel] = PRIMARY_ENSEMBLE_MODELS;
   let primaryFeatures: Features | null = null;
   let primaryTag = primaryModel.tag;
@@ -570,6 +662,9 @@ export async function runDualBrainStage1(
       if (isQuotaExhaustedError(err)) throw err;
     }
   }
+  if (geminiQuotaExhausted) {
+    throw new GeminiPoolExhaustedError("GEMINI_AND_WORKERS_AI_QUOTA_EXHAUSTED", true);
+  }
   throw lastError ?? new Error("ALL_VISION_MODELS_FAILED");
 }
 
@@ -579,7 +674,29 @@ export async function runStage2Verifier(
   systemPrompt: string,
   userPrompt: string,
   timeoutMs = 20_000,
+  geminiKeys: string[] = [],
+  geminiFetch?: GeminiFetchFn,
 ): Promise<{ text: string; modelTag: string }> {
+  if (geminiKeys.length > 0) {
+    try {
+      const res = await runGeminiVisionWithFallback({
+        keys: geminiKeys,
+        models: GEMINI_VISION_MODELS,
+        images,
+        systemPrompt,
+        userPrompt,
+        timeoutMs,
+        fetchImpl: geminiFetch,
+      });
+      return { text: res.text, modelTag: res.modelTag };
+    } catch (err) {
+      console.warn(
+        "[Logix Gemini Verifier] pool failed, falling back to Workers AI:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
   const order = [...PRIMARY_ENSEMBLE_MODELS, ...FALLBACK_VISION_MODELS];
   let lastError: unknown = null;
   for (const entry of order) {

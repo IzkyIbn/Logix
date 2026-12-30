@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { collectGeminiKeys } from "./lib/ai-skills/gemini-vision";
 import { ApiError, fail, jsonError, logStructuredError, now } from "./lib/http";
 import { verifyFileAccess } from "./lib/crypto";
 import { isTrustedOrigin, mountAuthRoutes, resolveAuthenticatedSession } from "./lib/auth";
@@ -35,7 +36,18 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-app.get("/api/health", (c) => c.json({ data: { status: "ok", service: "logix-api", time: now() } }));
+app.get("/api/health", (c) => {
+  const geminiKeyCount = collectGeminiKeys(c.env).length;
+  return c.json({
+    data: {
+      status: "ok",
+      service: "logix-api",
+      aiProvider: geminiKeyCount > 0 ? "gemini" : "workers-ai",
+      geminiKeyCount,
+      time: now(),
+    },
+  });
+});
 
 // Private R2 object access: permitted via authenticated session OR short-lived API-signed URL.
 app.get("/api/files/:key", async (c) => {

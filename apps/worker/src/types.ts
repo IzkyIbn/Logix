@@ -1,6 +1,12 @@
 export type Bindings = Omit<Cloudflare.Env, "APP_ORIGIN" | "ENVIRONMENT" | "TOKEN_TTL_SECONDS" | "JWT_SECRET" | "PHOTOS"> & {
   PHOTOS?: R2Bucket;
   JWT_SECRET?: string;
+  GEMINI_KEY?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_KEYS?: string;
+  [key: `GEMINI_KEY${number}`]: string | undefined;
+  [key: `GEMINI_KEY_${number}`]: string | undefined;
+  [key: `GEMINI_API_KEY_${number}`]: string | undefined;
   APP_ORIGIN: string;
   TRUSTED_ORIGINS?: string;
   ENVIRONMENT?: string;

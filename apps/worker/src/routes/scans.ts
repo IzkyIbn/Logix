@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { getBrandFieldGuide } from "../lib/ai-skills/brand-field-guide";
+import { collectGeminiKeys } from "../lib/ai-skills/gemini-vision";
 import { extractCodesFromText } from "../lib/ai-skills/ocr-camera-text-skill";
 import { buildShopMemoryBriefing } from "../lib/ai-skills/shop-memory-skill";
 import {
@@ -775,9 +776,11 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const dataUri = `data:${mimeType};base64,${bytesToBase64(bytes)}`;
   const visionImages: VisionImageInput[] = [{ role: "full_back", dataUri }, ...extraVisionImages];
 
+  const geminiKeys = collectGeminiKeys(c.env);
   const brandGuide = getBrandFieldGuide(brandHint);
   const shopMemory = buildShopMemoryBriefing(confusionsRes.results, modelById, brandHint);
   if (shopMemory) activeSkills.push("memori-koreksi-toko");
+  if (geminiKeys.length > 0) activeSkills.push("gemini-multi-key");
 
   try {
     const stage1System = [
@@ -806,7 +809,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       .filter(Boolean)
       .join("\n\n");
 
-    const ensemble = await runDualBrainStage1(c.env.AI, visionImages, stage1System, stage1User, 24_000);
+    const ensemble = await runDualBrainStage1(c.env.AI, visionImages, stage1System, stage1User, 24_000, geminiKeys);
     aiModelTag = ensemble.modelTag;
     features = ensemble.features;
     ensembleDisagreements = ensemble.disagreements;
@@ -1087,7 +1090,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
           .filter(Boolean)
           .join("\n\n");
 
-        const verification = await runStage2Verifier(c.env.AI, stage2Images, stage2System, stage2User, 20_000);
+        const verification = await runStage2Verifier(c.env.AI, stage2Images, stage2System, stage2User, 20_000, geminiKeys);
         const parsedVer = parseVerificationOutput(verification.text, shortlistIds);
         features.verifierRan = true;
         features.verifierRejectedAll = parsedVer.rejectedAll;
@@ -1288,7 +1291,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       : codeMatch === "partial"
         ? `Cocok sebagian dari ${features.detectedCode ? `kode ${features.detectedCode}` : `petunjuk ${strictNameHints[0]?.text ?? ""}`}.`
         : !aiAvailable && aiQuotaExhausted
-          ? "Kuota gratis harian Cloudflare Workers AI (10.000 neuron) sudah habis hari ini dan reset otomatis besok pukul 00:00 UTC (08:00 WITA). Gunakan pencarian kode model atau pilih tipe HP manual."
+          ? "Kuota AI harian sementara habis. Gunakan pencarian kode model atau pilih tipe HP manual."
           : !aiAvailable && effectiveBrand && best
             ? `Kandidat ${effectiveBrand} dari daftar tipe HP. Jawab pertanyaan ciri fisik di bawah atau pilih tipe yang sesuai.`
             : !aiAvailable
