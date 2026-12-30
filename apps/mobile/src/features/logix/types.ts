@@ -228,6 +228,7 @@ export type ScanCandidateDto = {
   modelName: string;
   code: string;
   score: number;
+  reason?: string;
 };
 
 export type ScanQuestionDto = {
@@ -242,7 +243,11 @@ export type ScanResultDto = {
   imageKey: string;
   imageUrl: string | null;
   brandHint?: string | null;
+  aiModel?: string;
+  aiUsed?: boolean;
   detectedCode: string | null;
+  ocrText?: string | null;
+  visualReasoning?: string | null;
   codeMatch: "exact" | "partial" | "none";
   unregisteredCode: boolean;
   features: {
@@ -253,8 +258,11 @@ export type ScanResultDto = {
     cameraModuleWidthRatio: number | null;
     flashPosition: string | null;
     fingerprintPosition: string | null;
+    detectedBrand?: string | null;
     detectedCode: string | null;
     detectedModelName?: string | null;
+    ocrText?: string | null;
+    visualReasoning?: string | null;
   } | null;
   matchMethod: "code" | "camera" | "manual";
   confidence: number;

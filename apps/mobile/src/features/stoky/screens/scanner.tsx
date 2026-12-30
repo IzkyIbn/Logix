@@ -109,7 +109,7 @@ export function ScanCameraScreen() {
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ["images"],
-      quality: 0.65,
+      quality: 0.78,
       base64: true,
     });
     if (!result.canceled && result.assets[0]) {
@@ -142,7 +142,7 @@ export function ScanCameraScreen() {
     if (!cameraRef.current || capturing) return;
     setCapturing(true);
     try {
-      const result = await cameraRef.current.takePictureAsync({ quality: 0.65, base64: true });
+      const result = await cameraRef.current.takePictureAsync({ quality: 0.78, base64: true });
       if (result?.uri) {
         setPhoto({ uri: result.uri, mimeType: "image/jpeg", base64: result.base64 });
         setSelectedBrand(null);
@@ -159,7 +159,7 @@ export function ScanCameraScreen() {
   async function gallery() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      quality: 0.65,
+      quality: 0.78,
       base64: true,
     });
     if (!result.canceled && result.assets[0]) {
@@ -641,19 +641,67 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             </View>
             <View style={styles.wrapRow}>
               <Chip
-                label={result.matchMethod === "code" ? "KODE MODEL" : result.matchMethod === "camera" ? "CIRI PUNGGUNG" : "MANUAL"}
+                label={result.matchMethod === "code" ? "KODE / STIKER" : result.matchMethod === "camera" ? "VISION AI" : "MANUAL"}
                 tone={result.manualRequired ? "warning" : "success"}
                 small
               />
               {result.brandHint ? <Chip label={`Merek: ${result.brandHint}`} selected small /> : null}
+              {result.aiUsed ? <Chip label={result.aiModel === "llama-4-scout" ? "AI Llama 4 Vision" : "Workers AI"} tone="purple" small /> : null}
             </View>
 
             {result.reason ? (
               <Callout
-                title={confirmedLabel ?? "Dasar identifikasi"}
-                message={result.reason}
+                title={confirmedLabel ?? "Analisis AI Vision"}
+                message={
+                  result.ocrText
+                    ? `${result.reason}\nTeks terbaca di punggung: "${result.ocrText}"`
+                    : result.reason
+                }
                 tone={result.manualRequired ? "warning" : "success"}
               />
+            ) : null}
+
+            {result.features &&
+            (result.features.cameraCount !== null || result.features.cameraShape || result.features.fingerprintPosition) ? (
+              <View style={styles.wrapRow}>
+                {result.features.cameraCount !== null ? (
+                  <Chip label={`${result.features.cameraCount} lensa`} small />
+                ) : null}
+                {result.features.cameraShape ? (
+                  <Chip label={`Modul ${prettyFeature(result.features.cameraShape)}`} small />
+                ) : null}
+                {result.features.cameraLayout ? (
+                  <Chip label={prettyFeature(result.features.cameraLayout)} small />
+                ) : null}
+                {result.features.fingerprintPosition ? (
+                  <Chip label={`Sidik jari: ${prettyFeature(result.features.fingerprintPosition)}`} small />
+                ) : null}
+              </View>
+            ) : null}
+
+            {result.candidates.length > 1 ? (
+              <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
+                <SectionTitle title="Kandidat terdekat lainnya" />
+                {result.candidates.slice(1).map((cand) => (
+                  <Pressable
+                    key={cand.id}
+                    accessibilityRole="button"
+                    disabled={busyAction}
+                    onPress={() => void applyCorrection(cand.id, cand.brand, cand.modelName, cand.code)}
+                    style={[styles.manualResult, { borderBottomColor: palette.border }]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.manualName, { color: palette.text }]}>
+                        {cand.brand} {cand.modelName} ({Math.round(cand.score * 100)}%)
+                      </Text>
+                      <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={2}>
+                        {cand.reason ?? (cand.code ? `Kode ${cand.code}` : "Ketuk jika ini tipe yang benar")}
+                      </Text>
+                    </View>
+                    <ChevronRight size={16} color={palette.primary} />
+                  </Pressable>
+                ))}
+              </View>
             ) : null}
 
             <View style={styles.actions}>

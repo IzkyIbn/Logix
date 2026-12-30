@@ -13,7 +13,7 @@
     }
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "logix-photos" }],
-  "ai": { "binding": "AI" },
+  "ai": { "binding": "AI", "remote": true },
   "vars": {
     "APP_ORIGIN": "logix://",
     "TOKEN_TTL_SECONDS": "604800",
