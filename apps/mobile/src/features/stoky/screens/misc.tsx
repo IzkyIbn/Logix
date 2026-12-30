@@ -247,14 +247,15 @@ export function ProfileScreen() {
     }
     const result =
       source === "camera"
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.75 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.75 });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.7, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.7, base64: true });
     if (result.canceled || !result.assets[0]) return;
     setUploadingPhoto(true);
     try {
       const uploaded = await logixApi.uploadProfilePhoto({
         uri: result.assets[0].uri,
         mimeType: result.assets[0].mimeType,
+        base64: result.assets[0].base64,
       });
       if (user) {
         await updateSessionUser({

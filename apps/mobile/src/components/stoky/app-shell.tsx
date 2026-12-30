@@ -32,7 +32,7 @@ import {
 } from "lucide-react-native";
 import { buildNotchBarPath, useReducedMotion } from "@/components/logix/design-widgets";
 import { StorefrontMark } from "@/components/logix/logo";
-import { usePhoneModels, useSpareparts, useTransactions } from "@/features/logix/hooks";
+import { useSpareparts, useTransactions } from "@/features/logix/hooks";
 import { statusLabel } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { resolveMediaUrl } from "@/lib/api/client";
@@ -44,8 +44,6 @@ const NAV_GROUPS = {
   home: ["/", "dashboard"],
   stock: [
     "spareparts",
-    "phone-models",
-    "phone-model-form",
     "part-form",
     "stock-in",
     "stock-out",
@@ -55,7 +53,7 @@ const NAV_GROUPS = {
     "compatibility-extract",
   ],
   payments: ["transactions", "cashier", "transaction-detail", "customers", "offline-queue", "receipt"],
-  scan: ["scan-camera", "scan-result", "scan-history", "reference-catalog", "learning-summary"],
+  scan: ["scan-camera", "scan-result", "scan-history", "learning-summary"],
   account: ["shop-settings", "profile", "reports"],
 };
 
@@ -113,11 +111,9 @@ export function AppShell({
 
   const normalized = query.trim().toLowerCase();
   const sparepartsQuery = useSpareparts();
-  const modelsQuery = usePhoneModels();
   const txQuery = useTransactions();
 
   const allParts = useMemo(() => sparepartsQuery.data?.data ?? [], [sparepartsQuery.data]);
-  const allModels = useMemo(() => modelsQuery.data?.data ?? [], [modelsQuery.data]);
   const allTx = useMemo(() => txQuery.data?.data ?? [], [txQuery.data]);
 
   const lowStockCount = useMemo(
@@ -147,21 +143,11 @@ export function AppShell({
         onPress: () => router.push({ pathname: "/[screen]", params: { screen: "stock-card", id: part.id } }),
       }));
 
-    const modelHits = allModels
-      .filter((model) => `${model.brand} ${model.model_name} ${model.model_codes ?? ""}`.toLowerCase().includes(normalized))
-      .slice(0, 2)
-      .map((model) => ({
-        key: `model-${model.id}`,
-        title: `${model.brand} ${model.model_name}`,
-        note: model.model_codes ? model.model_codes.split(",")[0] : "Tipe HP",
-        onPress: () => router.push({ pathname: "/[screen]", params: { screen: "phone-model-form", model: model.id } }),
-      }));
-
     const txHits = allTx
       .filter((item) =>
         `${item.invoice_no} ${item.customer_name ?? ""} ${item.phone_model ?? ""}`.toLowerCase().includes(normalized),
       )
-      .slice(0, 2)
+      .slice(0, 3)
       .map((item) => ({
         key: `tx-${item.id}`,
         title: item.invoice_no,
@@ -169,8 +155,8 @@ export function AppShell({
         onPress: () => router.push({ pathname: "/[screen]", params: { screen: "transaction-detail", id: item.id } }),
       }));
 
-    return [...partHits, ...modelHits, ...txHits];
-  }, [normalized, allParts, allModels, allTx, router]);
+    return [...partHits, ...txHits];
+  }, [normalized, allParts, allTx, router]);
 
   function submitSearch() {
     const text = query.trim();
@@ -343,8 +329,8 @@ export function AppShell({
                 >
                   <Search size={17} color={palette.caption} strokeWidth={2.2} />
                   <TextInput
-                    accessibilityLabel="Cari sparepart, SKU, invoice, atau tipe HP"
-                    placeholder="Cari stok, SKU, invoice, atau model HP..."
+                    accessibilityLabel="Cari sparepart, SKU, atau invoice"
+                    placeholder="Cari stok, SKU, atau invoice..."
                     placeholderTextColor={palette.textMuted}
                     value={query}
                     onChangeText={setQuery}

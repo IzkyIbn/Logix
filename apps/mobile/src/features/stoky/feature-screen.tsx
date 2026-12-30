@@ -9,7 +9,7 @@ import {
   TransactionDetailScreen,
   TransactionsScreen,
 } from "@/features/stoky/screens/cashier";
-import { PhoneModelFormScreen, PhoneModelsScreen, ServicesScreen } from "@/features/stoky/screens/catalog";
+import { ServicesScreen } from "@/features/stoky/screens/catalog";
 import {
   CompatibilityExtractScreen,
   DashboardScreen,
@@ -22,7 +22,6 @@ import {
 import { ProfileScreen, ReportsScreen, ShopSettingsScreen } from "@/features/stoky/screens/misc";
 import {
   LearningSummaryScreen,
-  ReferenceCatalogScreen,
   ScanCameraScreen,
   ScanHistoryScreen,
   ScanResultScreen,
@@ -66,10 +65,6 @@ export function FeatureScreen({ screen: explicitScreen }: { screen?: string }) {
       return <ImportScreen />;
     case "compatibility-extract":
       return <CompatibilityExtractScreen />;
-    case "phone-models":
-      return <PhoneModelsScreen initialQuery={query} />;
-    case "phone-model-form":
-      return <PhoneModelFormScreen modelId={single(params.model) ?? single(params.id)} prefillCode={single(params.code)} />;
     case "services":
       return <ServicesScreen />;
     case "cashier":
@@ -90,8 +85,6 @@ export function FeatureScreen({ screen: explicitScreen }: { screen?: string }) {
       return <ScanResultScreen modelId={single(params.model)} />;
     case "scan-history":
       return <ScanHistoryScreen />;
-    case "reference-catalog":
-      return <ReferenceCatalogScreen />;
     case "learning-summary":
       return <LearningSummaryScreen />;
     case "reports":

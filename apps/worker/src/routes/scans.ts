@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth, requireTrustedOrigin } from "../lib/auth";
-import { bytesToBase64, sha256 } from "../lib/crypto";
+import { base64ToBytes, bytesToBase64, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { listCompatibleSpareparts } from "./catalog";
 import type { AppEnv } from "../types";
@@ -30,7 +30,67 @@ type Features = {
   flashPosition: string | null;
   fingerprintPosition: string | null;
   detectedCode: string | null;
+  detectedModelName: string | null;
 };
+
+const scanJsonSchema = z
+  .object({
+    imageBase64: z.string().min(20),
+    mimeType: z.string().trim().max(40).optional(),
+    brandHint: z.string().trim().max(60).nullable().optional(),
+    modelHint: z.string().trim().max(80).nullable().optional(),
+  })
+  .strict();
+
+function normalizeBrandHint(value: unknown): string | null {
+  const cleaned = String(value ?? "").trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (lower === "tidak tahu" || lower === "lainnya" || lower === "semua" || lower === "auto") return null;
+  return cleaned.slice(0, 60);
+}
+
+function brandMatches(modelBrand: string, hint: string): boolean {
+  const b = modelBrand.toLowerCase();
+  const h = hint.toLowerCase();
+  if (b === h || b.includes(h) || h.includes(b)) return true;
+  if ((h.includes("xiaomi") || h.includes("redmi")) && (b.includes("xiaomi") || b.includes("redmi"))) return true;
+  if ((h.includes("iphone") || h.includes("apple")) && (b.includes("iphone") || b.includes("apple"))) return true;
+  return false;
+}
+
+function modelNameScore(model: ModelRow, hint: string): number {
+  const q = hint.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!q) return 0;
+  const full = `${model.brand} ${model.model_name}`.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const nameOnly = model.model_name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (full === q || nameOnly === q) return 0.96;
+  if (full.includes(q) || nameOnly.includes(q)) return 0.92;
+  const tokens = q.split(/\s+/).filter((t) => t.length >= 2 && !brandMatches(model.brand, t));
+  if (!tokens.length) return 0;
+  const hitCount = tokens.filter((t) => full.includes(t)).length;
+  if (hitCount === tokens.length) return 0.89;
+  if (hitCount > 0) return Number((0.68 + (hitCount / tokens.length) * 0.16).toFixed(3));
+  return 0;
+}
+
+async function runVisionWithTimeout(
+  ai: AppEnv["Bindings"]["AI"],
+  payload: Record<string, unknown>,
+  timeoutMs = 15_000,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      ai.run("@cf/meta/llama-3.2-11b-vision-instruct" as keyof AiModels, payload as never),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("AI_TIMEOUT")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 type CandidateOut = {
   id: string;
@@ -157,6 +217,7 @@ function parseVisionOutput(value: unknown): Features {
   }
   const count = Number(parsed.cameraCount ?? parsed.camera_count);
   const ratio = Number(parsed.cameraModuleWidthRatio ?? parsed.camera_module_width_ratio ?? parsed.moduleWidthRatio);
+  const detectedModelNameRaw = String(parsed.detectedModelName ?? parsed.detected_model_name ?? parsed.modelName ?? "").trim();
   return {
     cameraCount: Number.isFinite(count) && count >= 0 && count <= 10 ? Math.round(count) : null,
     cameraLayout: normalizeLayout(parsed.cameraLayout ?? parsed.camera_layout),
@@ -166,6 +227,7 @@ function parseVisionOutput(value: unknown): Features {
     flashPosition: normalizeFlash(parsed.flashPosition ?? parsed.flash_position),
     fingerprintPosition: normalizeFingerprint(parsed.fingerprintPosition ?? parsed.fingerprint_position),
     detectedCode: normalizeCode(parsed.detectedCode ?? parsed.detected_code ?? parsed.modelCode),
+    detectedModelName: detectedModelNameRaw ? detectedModelNameRaw.slice(0, 80) : null,
   };
 }
 
@@ -278,7 +340,7 @@ function makeQuestions(
     result.push({
       id: id(),
       key: "direct_model_choice",
-      text: `Model ini sering tertukar — mana yang sedang Anda pegang?`,
+      text: "Model ini sering tertukar, mana yang sedang Anda pegang?",
       options: [labelA, labelB],
       modelValues: { [frequentPair.a.id]: labelA, [frequentPair.b.id]: labelB },
     });
@@ -364,15 +426,43 @@ scanRoutes.get("/scans/lookup-code", async (c) => {
 });
 
 scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
-  const form = await c.req.raw.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto bagian belakang HP.");
-  if (file.size > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 8 MB.");
-  if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
+  const contentType = c.req.header("content-type") ?? "";
+  let bytes: Uint8Array;
+  let mimeType = "image/jpeg";
+  let brandHint: string | null = null;
+  let modelHint: string | null = null;
+
+  if (contentType.includes("application/json")) {
+    const input = await parseJson(c, scanJsonSchema);
+    mimeType = input.mimeType && /^image\/(jpeg|png|webp)$/i.test(input.mimeType) ? input.mimeType : "image/jpeg";
+    try {
+      bytes = base64ToBytes(input.imageBase64);
+    } catch {
+      fail(422, "INVALID_IMAGE", "Data foto tidak valid. Ambil foto ulang lalu coba lagi.");
+    }
+    if (bytes.byteLength === 0) fail(422, "FILE_REQUIRED", "Pilih foto bagian belakang HP.");
+    if (bytes.byteLength > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 8 MB.");
+    brandHint = normalizeBrandHint(input.brandHint);
+    modelHint = input.modelHint?.trim().slice(0, 80) || null;
+  } else {
+    const form = await c.req.raw.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto bagian belakang HP.");
+    if (file.size > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 8 MB.");
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
+    mimeType = file.type;
+    bytes = new Uint8Array(await file.arrayBuffer());
+    brandHint = normalizeBrandHint(form.get("brandHint"));
+    const rawModelHint = String(form.get("modelHint") ?? "").trim();
+    modelHint = rawModelHint ? rawModelHint.slice(0, 80) : null;
+  }
 
   const user = c.get("user");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const photoHash = await sha256(bytes);
+  const hintBytes = new TextEncoder().encode(`|${brandHint ?? ""}|${modelHint ?? ""}`);
+  const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
+  combined.set(bytes, 0);
+  combined.set(hintBytes, bytes.byteLength);
+  const photoHash = await sha256(combined);
 
   const duplicate = await c.env.DB.prepare(
     "SELECT id,image_key,candidates,confidence,detected_code,code_match,camera_features,match_method,predicted_model_id,confirmed_model_id FROM scan_logs WHERE user_id=?1 AND photo_hash=?2 ORDER BY created_at DESC LIMIT 1",
@@ -393,6 +483,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         scanLogId: duplicate.id,
         imageKey: duplicate.image_key,
         imageUrl: await signedFileUrl(String(duplicate.image_key), c.env.JWT_SECRET),
+        brandHint,
         detectedCode: duplicate.detected_code,
         codeMatch: duplicate.code_match ?? "none",
         unregisteredCode: Boolean(duplicate.detected_code) && duplicate.code_match === "none",
@@ -414,11 +505,11 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   }
 
   const scanId = id();
-  const imageKey = `scan_${user.id}_${scanId}.${extensionFor(file.type)}`;
+  const imageKey = `scan_${user.id}_${scanId}.${extensionFor(mimeType)}`;
   const timestamp = now();
   await c.env.PHOTOS.put(imageKey, bytes, {
-    httpMetadata: { contentType: file.type },
-    customMetadata: { userId: user.id, scanId },
+    httpMetadata: { contentType: mimeType },
+    customMetadata: { userId: user.id, scanId, ...(brandHint ? { brandHint } : {}) },
   });
 
   let features: Features = {
@@ -430,23 +521,28 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     flashPosition: null,
     fingerprintPosition: null,
     detectedCode: null,
+    detectedModelName: null,
   };
   let aiAvailable = true;
   try {
-    const vision = (await c.env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+    const brandInstruction = brandHint
+      ? ` The technician identified this phone's brand as "${brandHint}". Focus on reading any printed model name or model code on the sticker/back cover for ${brandHint} and describing its exact rear camera and fingerprint layout.`
+      : "";
+    const vision = (await runVisionWithTimeout(c.env.AI, {
       messages: [
         {
           role: "system",
           content:
-            "Inspect a smartphone back photo. Return ONLY a JSON object with keys: detectedCode, cameraCount, cameraLayout, cameraShape, cameraPosition, cameraModuleWidthRatio, flashPosition, fingerprintPosition. Use null when uncertain. Never guess a phone model name. Allowed cameraShape: kotak, persegi_panjang, bulat, pil. Allowed cameraPosition: kiri_atas, tengah_atas, kanan_atas, tengah. cameraModuleWidthRatio is 0.10 to 0.90 (camera module width divided by phone body width). Allowed flashPosition: dalam_modul, samping_kanan, samping_kiri, atas_modul, bawah_modul. Allowed fingerprintPosition: dalam_modul_kamera, tengah_atas, tengah_punggung, samping_modul, tidak_ada.",
+            `Inspect a smartphone back photo.${brandInstruction} Return ONLY a JSON object with keys: detectedCode, detectedModelName, cameraCount, cameraLayout, cameraShape, cameraPosition, cameraModuleWidthRatio, flashPosition, fingerprintPosition. Use null when uncertain. Read exact text printed on labels/stickers (for example "OPPO A57 2022" -> detectedModelName: "A57 2022", or "CPH2387" -> detectedCode: "CPH2387"). Allowed cameraShape: kotak, persegi_panjang, bulat, pil. Allowed cameraPosition: kiri_atas, tengah_atas, kanan_atas, tengah. cameraModuleWidthRatio is 0.10 to 0.90. Allowed flashPosition: dalam_modul, samping_kanan, samping_kiri, atas_modul, bawah_modul. Allowed fingerprintPosition: dalam_modul_kamera, tengah_atas, tengah_punggung, samping_modul, tidak_ada.`,
         },
         {
           role: "user",
-          content:
-            "Read any printed model code on the back of the phone and describe the visible camera module, lens count, flash position, and back fingerprint sensor. Return JSON only.",
+          content: brandHint
+            ? `This is a ${brandHint} smartphone. Read any printed model name or model code on the back or sticker, and describe the camera module, lens count, flash position, and back fingerprint sensor. Return JSON only.`
+            : "Read any printed model name or model code on the back or sticker of the phone, and describe the visible camera module, lens count, flash position, and back fingerprint sensor. Return JSON only.",
         },
       ],
-      image: `data:${file.type};base64,${bytesToBase64(bytes)}`,
+      image: `data:${mimeType};base64,${bytesToBase64(bytes)}`,
       max_tokens: 256,
     })) as { result?: string; response?: string };
     features = parseVisionOutput(vision.result ?? vision.response ?? vision);
@@ -459,8 +555,12 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   let matchedPhotoId: string | null = null;
   let matched: { id: string; brand: string; model_name: string; code: string; score: number }[] = [];
 
-  const [modelsRes, confusionsRes, correctionsRes] = await Promise.all([
+  const [modelsRes, codeRowsRes, confusionsRes, correctionsRes] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM phone_models ORDER BY is_popular_id DESC,brand,model_name LIMIT 300").all<ModelRow>(),
+    c.env.DB.prepare("SELECT phone_model_id, MIN(code) AS primary_code FROM phone_model_codes GROUP BY phone_model_id").all<{
+      phone_model_id: string;
+      primary_code: string;
+    }>(),
     c.env.DB.prepare("SELECT wrong_model_id,correct_model_id,wrong_count,last_camera_features FROM model_confusions").all<{
       wrong_model_id: string;
       correct_model_id: string;
@@ -474,28 +574,37 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     }>(),
   ]);
   const allModels = modelsRes.results;
+  const brandFiltered = brandHint ? allModels.filter((model) => brandMatches(model.brand, brandHint!)) : allModels;
+  const poolModels = brandFiltered.length > 0 ? brandFiltered : allModels;
   const modelById = new Map(allModels.map((model) => [model.id, model]));
+  const codeByModel = new Map(codeRowsRes.results.map((row) => [row.phone_model_id, row.primary_code]));
 
-  if (features.detectedCode) {
+  const candidateCode = features.detectedCode ?? normalizeCode(modelHint);
+  if (candidateCode && candidateCode.length >= 2) {
     const exact = await c.env.DB.prepare(
       "SELECT m.id,m.brand,m.model_name,c.code FROM phone_model_codes c JOIN phone_models m ON m.id=c.phone_model_id WHERE UPPER(c.code)=?1 LIMIT 1",
     )
-      .bind(features.detectedCode)
+      .bind(candidateCode)
       .first<{ id: string; brand: string; model_name: string; code: string }>();
     if (exact) {
       codeMatch = "exact";
       method = "code";
       matched = [{ ...exact, score: 0.99 }];
+      if (!features.detectedCode) features.detectedCode = exact.code;
     } else {
       const partial = await c.env.DB.prepare(
-        "SELECT m.id,m.brand,m.model_name,c.code FROM phone_model_codes c JOIN phone_models m ON m.id=c.phone_model_id WHERE UPPER(c.code) LIKE ?1 OR ?2 LIKE '%' || UPPER(c.code) || '%' LIMIT 5",
+        "SELECT m.id,m.brand,m.model_name,c.code FROM phone_model_codes c JOIN phone_models m ON m.id=c.phone_model_id WHERE UPPER(c.code) LIKE ?1 OR ?2 LIKE '%' || UPPER(c.code) || '%' LIMIT 10",
       )
-        .bind(`${features.detectedCode}%`, features.detectedCode)
+        .bind(`${candidateCode}%`, candidateCode)
         .all<{ id: string; brand: string; model_name: string; code: string }>();
-      if (partial.results.length) {
+      const scopedPartial = brandHint
+        ? partial.results.filter((item) => brandMatches(item.brand, brandHint!))
+        : partial.results;
+      const usePartial = scopedPartial.length ? scopedPartial : partial.results;
+      if (usePartial.length) {
         codeMatch = "partial";
         method = "code";
-        matched = partial.results.map((item) => {
+        matched = usePartial.slice(0, 5).map((item) => {
           const model = modelById.get(item.id);
           const featureBoost = model ? scoreModel(features, model, confusionsRes.results, correctionsRes.results) * 0.2 : 0;
           return { ...item, score: Number(Math.min(0.95, 0.72 + featureBoost).toFixed(3)) };
@@ -505,13 +614,28 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     }
   }
 
+  const nameHint = features.detectedModelName ?? modelHint;
+  if (!matched.length && nameHint) {
+    const byName = poolModels
+      .map((model) => ({
+        id: model.id,
+        brand: model.brand,
+        model_name: model.model_name,
+        code: codeByModel.get(model.id) ?? "",
+        score: modelNameScore(model, nameHint),
+      }))
+      .filter((item) => item.score >= 0.7)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+    if (byName.length) {
+      method = "code";
+      codeMatch = byName[0].score >= 0.94 ? "exact" : "partial";
+      matched = byName;
+    }
+  }
+
   if (!matched.length && aiAvailable) {
-    const codeRows = await c.env.DB.prepare("SELECT phone_model_id, MIN(code) AS primary_code FROM phone_model_codes GROUP BY phone_model_id").all<{
-      phone_model_id: string;
-      primary_code: string;
-    }>();
-    const codeByModel = new Map(codeRows.results.map((row) => [row.phone_model_id, row.primary_code]));
-    matched = allModels
+    matched = poolModels
       .map((model) => ({
         id: model.id,
         brand: model.brand,
@@ -520,9 +644,8 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         score: scoreModel(features, model, confusionsRes.results, correctionsRes.results),
       }))
       .sort((a, b) => b.score - a.score)
-      .slice(0, 3);
+      .slice(0, 4);
 
-    // Optional second-stage check against stored R2 reference photos when available.
     if (matched.length > 0) {
       const candidateIds = matched.map((item) => item.id);
       const refPhotos = await c.env.DB.prepare(
@@ -533,6 +656,17 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       const primaryRef = refPhotos.results.find((photo) => photo.phone_model_id === matched[0].id);
       if (primaryRef) matchedPhotoId = primaryRef.id;
     }
+  }
+
+  if (!matched.length && brandHint && brandFiltered.length > 0) {
+    // Graceful local/fallback matching: narrow down to the selected brand in Cloudflare D1 + ask visual questions.
+    matched = brandFiltered.slice(0, 4).map((model, index) => ({
+      id: model.id,
+      brand: model.brand,
+      model_name: model.model_name,
+      code: codeByModel.get(model.id) ?? "",
+      score: Number(Math.max(0.42, 0.58 - index * 0.04).toFixed(3)),
+    }));
   }
 
   if (!aiAvailable && !matched.length) method = "manual";
@@ -612,14 +746,18 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const compatibleSpareparts = best ? await listCompatibleSpareparts(c.env.DB, best.id) : [];
   const reason =
     codeMatch === "exact"
-      ? `Cocok persis dari kode model ${features.detectedCode}`
+      ? `Cocok persis dari ${features.detectedCode ? `kode model ${features.detectedCode}` : `nama model ${nameHint ?? ""}`}`
       : codeMatch === "partial"
-        ? `Cocok sebagian dari kode model ${features.detectedCode}`
-        : !aiAvailable
-          ? "Pengenalan AI sedang tidak tersedia — pilih tipe HP manual atau ketik kode model"
-          : best
-            ? "Dikenali dari kemiripan ciri fisik punggung (kamera, flash, sidik jari)"
-            : "Belum dapat menentukan tipe HP — pilih manual dari katalog";
+        ? `Cocok sebagian dari ${features.detectedCode ? `kode ${features.detectedCode}` : `petunjuk ${nameHint ?? ""}`}`
+        : !aiAvailable && brandHint && best
+          ? `Kandidat ${brandHint} dari database Cloudflare D1. Jawab pertanyaan ciri fisik di bawah atau pilih tipe yang sesuai.`
+          : !aiAvailable
+            ? "Pengenalan AI lokal belum aktif. Pilih merek/tipe HP dari database Cloudflare atau ketik kode model."
+            : best
+              ? brandHint
+                ? `Dikenali dalam lini ${brandHint} dari kemiripan ciri fisik punggung (kamera, flash, sidik jari).`
+                : "Dikenali dari kemiripan ciri fisik punggung (kamera, flash, sidik jari)."
+              : "Belum dapat menentukan tipe HP, pilih dari daftar atau ketik kode model.";
 
   return c.json(
     {
@@ -627,6 +765,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         scanLogId: scanId,
         imageKey,
         imageUrl: await signedFileUrl(imageKey, c.env.JWT_SECRET),
+        brandHint,
         detectedCode: features.detectedCode,
         codeMatch,
         unregisteredCode: Boolean(features.detectedCode) && codeMatch === "none",
@@ -637,7 +776,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         candidates,
         questions: asked.map((q) => ({ id: q.id, key: q.key, text: q.text, options: q.options })),
         compatibleSpareparts,
-        manualRequired: !best || !aiAvailable,
+        manualRequired: !best || (!aiAvailable && codeMatch === "none"),
       },
     },
     201,

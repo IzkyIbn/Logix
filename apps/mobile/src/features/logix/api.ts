@@ -229,9 +229,25 @@ export const logixApi = {
   },
 
   // Scans & Learning
-  scanPhoto(file: { uri: string; mimeType?: string | null }) {
+  scanPhoto(
+    file: { uri: string; mimeType?: string | null; base64?: string | null },
+    options?: { brandHint?: string | null; modelHint?: string | null },
+  ) {
+    if (file.base64) {
+      return apiFetch<{ data: ScanResultDto }>("/api/scans", {
+        method: "POST",
+        body: {
+          imageBase64: file.base64,
+          mimeType: file.mimeType ?? "image/jpeg",
+          ...(options?.brandHint ? { brandHint: options.brandHint } : {}),
+          ...(options?.modelHint ? { modelHint: options.modelHint } : {}),
+        },
+      }).then((r) => r.data);
+    }
     const form = new FormData();
     form.append("file", photoFilePart(file.uri, "scan-back", file.mimeType));
+    if (options?.brandHint) form.append("brandHint", options.brandHint);
+    if (options?.modelHint) form.append("modelHint", options.modelHint);
     return apiFetch<{ data: ScanResultDto }>("/api/scans", { method: "POST", formData: form }).then((r) => r.data);
   },
   lookupScanCode(code: string) {
@@ -293,7 +309,16 @@ export const logixApi = {
       body,
     }).then((r) => r.data);
   },
-  uploadProfilePhoto(file: { uri: string; mimeType?: string | null }) {
+  uploadProfilePhoto(file: { uri: string; mimeType?: string | null; base64?: string | null }) {
+    if (file.base64) {
+      return apiFetch<{ data: { avatarKey: string; avatarUrl: string | null } }>("/api/profile/photo", {
+        method: "POST",
+        body: {
+          imageBase64: file.base64,
+          mimeType: file.mimeType ?? "image/jpeg",
+        },
+      }).then((r) => r.data);
+    }
     const form = new FormData();
     form.append("file", photoFilePart(file.uri, "profile-avatar", file.mimeType));
     return apiFetch<{ data: { avatarKey: string; avatarUrl: string | null } }>("/api/profile/photo", {

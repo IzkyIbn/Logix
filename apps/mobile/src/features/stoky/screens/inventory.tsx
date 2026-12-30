@@ -899,7 +899,6 @@ export function SparepartsScreen({
               >
                 <Button label="Impor CSV/Excel" icon={FileSpreadsheet} variant="ghost" compact onPress={() => router.push(route("spareparts-import"))} />
                 <Button label="Ekstrak kompatibel" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
-                <Button label="Master tipe HP" variant="ghost" compact onPress={() => router.push(route("phone-models"))} />
                 <Button label="Folder baru" icon={Plus} variant="ghost" compact onPress={() => setFolderModal(true)} />
               </ScrollView>
             </View>
@@ -1452,7 +1451,6 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                     key={model.id}
                     label={`${model.brand} ${model.modelName}`}
                     small
-                    onPress={() => router.push(route("phone-model-form", { model: model.id }))}
                   />
                 ))}
               </View>

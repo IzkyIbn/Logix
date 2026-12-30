@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth, requireOwner, requireTrustedOrigin } from "../lib/auth";
+import { base64ToBytes } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import type { AppEnv } from "../types";
 
@@ -132,16 +133,42 @@ shopRoutes.get("/customers/:id/transactions", async (c) => {
   return c.json({ data: rows.results });
 });
 
+const photoJsonSchema = z
+  .object({
+    imageBase64: z.string().min(20),
+    mimeType: z.string().trim().max(40).optional(),
+  })
+  .strict();
+
 shopRoutes.post("/profile/photo", requireTrustedOrigin, async (c) => {
-  const form = await c.req.raw.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto profil terlebih dulu.");
-  if (file.size > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto profil maksimal 8 MB.");
-  if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
+  const contentType = c.req.header("content-type") ?? "";
+  let bytes: Uint8Array;
+  let mimeType = "image/jpeg";
+
+  if (contentType.includes("application/json")) {
+    const input = await parseJson(c, photoJsonSchema);
+    mimeType = input.mimeType && /^image\/(jpeg|png|webp)$/i.test(input.mimeType) ? input.mimeType : "image/jpeg";
+    try {
+      bytes = base64ToBytes(input.imageBase64);
+    } catch {
+      fail(422, "INVALID_IMAGE", "Data foto profil tidak valid.");
+    }
+    if (bytes.byteLength === 0) fail(422, "FILE_REQUIRED", "Pilih foto profil terlebih dulu.");
+    if (bytes.byteLength > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto profil maksimal 8 MB.");
+  } else {
+    const form = await c.req.raw.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto profil terlebih dulu.");
+    if (file.size > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto profil maksimal 8 MB.");
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
+    mimeType = file.type;
+    bytes = new Uint8Array(await file.arrayBuffer());
+  }
+
   const user = c.get("user");
-  const key = `profile_${user.id}_${id()}.${extensionFor(file.type)}`;
-  await c.env.PHOTOS.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type },
+  const key = `profile_${user.id}_${id()}.${extensionFor(mimeType)}`;
+  await c.env.PHOTOS.put(key, bytes, {
+    httpMetadata: { contentType: mimeType },
     customMetadata: { userId: user.id },
   });
   await c.env.DB.prepare("UPDATE users SET avatar_key=?1,updated_at=?2 WHERE id=?3").bind(key, now(), user.id).run();

@@ -383,6 +383,47 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal(scanRes.status, 201);
   const scanLogId = (scanRes.body as { data: { scanLogId: string } }).data.scanLogId;
 
+  // JSON base64 scan upload with brandHint & modelHint (mobile-friendly path!)
+  const jsonScan = await api<{
+    brandHint: string | null;
+    candidates: { brand: string; modelName: string }[];
+  }>("/api/scans", {
+    method: "POST",
+    token: ownerToken,
+    body: {
+      imageBase64: Buffer.from(TINY_PNG).toString("base64"),
+      mimeType: "image/png",
+      brandHint: "OPPO",
+      modelHint: "A57",
+    },
+  });
+  assert.equal(jsonScan.status, 201, `Expected JSON base64 scan to succeed, got ${JSON.stringify(jsonScan.body)}`);
+  const jsonScanData = (jsonScan.body as { data: { brandHint: string | null; candidates: { brand: string; modelName: string }[] } }).data;
+  assert.equal(jsonScanData.brandHint, "OPPO");
+  assert.ok(jsonScanData.candidates.length >= 1);
+  assert.equal(jsonScanData.candidates[0].brand, "OPPO");
+  assert.ok(jsonScanData.candidates[0].modelName.includes("A57"));
+
+  // JSON base64 scan with brandHint only (no modelHint) must return brand-scoped candidates & questions
+  const brandOnlyScan = await api<{
+    brandHint: string | null;
+    candidates: { brand: string }[];
+    questions: unknown[];
+  }>("/api/scans", {
+    method: "POST",
+    token: ownerToken,
+    body: {
+      imageBase64: Buffer.from(TINY_PNG).toString("base64"),
+      mimeType: "image/png",
+      brandHint: "Vivo",
+    },
+  });
+  assert.equal(brandOnlyScan.status, 201);
+  const brandOnlyData = (brandOnlyScan.body as { data: { brandHint: string | null; candidates: { brand: string }[]; questions: unknown[] } }).data;
+  assert.equal(brandOnlyData.brandHint, "Vivo");
+  assert.ok(brandOnlyData.candidates.length >= 1);
+  assert.equal(brandOnlyData.candidates[0].brand, "Vivo");
+
   const correction = await api<{ learned: boolean }>(`/api/scans/${scanLogId}/correction`, {
     method: "POST",
     token: ownerToken,

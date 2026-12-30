@@ -241,6 +241,7 @@ export type ScanResultDto = {
   scanLogId: string;
   imageKey: string;
   imageUrl: string | null;
+  brandHint?: string | null;
   detectedCode: string | null;
   codeMatch: "exact" | "partial" | "none";
   unregisteredCode: boolean;
@@ -253,6 +254,7 @@ export type ScanResultDto = {
     flashPosition: string | null;
     fingerprintPosition: string | null;
     detectedCode: string | null;
+    detectedModelName?: string | null;
   } | null;
   matchMethod: "code" | "camera" | "manual";
   confidence: number;
