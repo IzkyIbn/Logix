@@ -6,12 +6,13 @@ import { Button, Field, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
 import { consumeCashierPrefill, setLastScanResult } from "@/features/logix/cashier-draft";
-import { clearOfflineStoreForSignOut } from "@/lib/offline-store";
+import { clearOfflineStoreForSignOut, useOfflineStatus } from "@/lib/offline-store";
 import { radius, space } from "@/theme/tokens";
 
 export function SignOutButton({ row = false }: { row?: boolean }) {
   const palette = useThemeColors();
   const queryClient = useQueryClient();
+  const offline = useOfflineStatus();
   const [pending, setPending] = useState(false);
 
   async function runSignOut() {
@@ -30,7 +31,11 @@ export function SignOutButton({ row = false }: { row?: boolean }) {
 
   function confirmSignOut() {
     if (pending) return;
-    Alert.alert("Keluar dari akun?", "Anda perlu masuk kembali memakai username dan kata sandi.", [
+    const message =
+      offline.queue.length > 0
+        ? `Masih ada ${offline.queue.length} transaksi offline yang belum dikirim. Jika keluar sekarang, antrean tersebut akan ikut terhapus.`
+        : "Anda perlu masuk kembali memakai username dan kata sandi.";
+    Alert.alert("Keluar dari akun?", message, [
       { text: "Batal", style: "cancel" },
       { text: "Keluar", style: "destructive", onPress: () => void runSignOut() },
     ]);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -12,10 +12,11 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Network from "expo-network";
 import { useRouter } from "expo-router";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight, RefreshCw } from "lucide-react-native";
 import { LogixLogo } from "@/components/logix/logo";
-import { Callout, Card, Field } from "@/components/stoky/ui";
+import { Button, Callout, Card, Field } from "@/components/stoky/ui";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient, getBootstrapStatus } from "@/lib/auth-client";
 import { KeyboardAwareScrollView, type TextInputRef } from "@/lib/keyboard-scroll";
@@ -33,6 +34,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const passwordRef = useRef<TextInputRef>(null);
   const [hasOwner, setHasOwner] = useState<boolean | null>(null);
   const [offlineBootstrap, setOfflineBootstrap] = useState(false);
+  const [checkingServer, setCheckingServer] = useState(false);
+  const mountedRef = useRef(true);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [username, setUsername] = useState("");
@@ -40,17 +43,40 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    void getBootstrapStatus().then((status) => {
-      if (!active) return;
+  const applyBootstrapStatus = useCallback((status: { hasOwner: boolean; offline?: boolean }) => {
+    if (!mountedRef.current) return;
+    if (status.offline) {
+      setHasOwner(null);
+      setOfflineBootstrap(true);
+    } else {
       setHasOwner(status.hasOwner);
-      setOfflineBootstrap(Boolean(status.offline));
+      setOfflineBootstrap(false);
+    }
+  }, []);
+
+  async function retryBootstrap() {
+    if (checkingServer) return;
+    setCheckingServer(true);
+    try {
+      applyBootstrapStatus(await getBootstrapStatus());
+    } finally {
+      if (mountedRef.current) setCheckingServer(false);
+    }
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void getBootstrapStatus().then(applyBootstrapStatus);
+    const sub = Network.addNetworkStateListener((state) => {
+      if (state.isConnected !== false) {
+        void getBootstrapStatus().then(applyBootstrapStatus);
+      }
     });
     return () => {
-      active = false;
+      mountedRef.current = false;
+      sub.remove();
     };
-  }, []);
+  }, [applyBootstrapStatus]);
 
   const isSignUp = mode === "sign-up";
 
@@ -179,14 +205,25 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                 </Text>
 
                 {offlineBootstrap ? (
-                  <Callout
-                    title="Server belum merespons"
-                    message="Periksa koneksi internet perangkat lalu coba lagi."
-                    tone="warning"
-                  />
+                  <View style={styles.offlineNotice}>
+                    <Callout
+                      title="Server belum merespons"
+                      message="Periksa koneksi internet perangkat lalu coba lagi."
+                      tone="warning"
+                    />
+                    <Button
+                      label="Coba hubungi server lagi"
+                      icon={RefreshCw}
+                      variant="secondary"
+                      compact
+                      pill
+                      loading={checkingServer}
+                      onPress={() => void retryBootstrap()}
+                    />
+                  </View>
                 ) : null}
 
-                {!isSignUp && hasOwner === false ? (
+                {!isSignUp && !offlineBootstrap && hasOwner === false ? (
                   <Callout
                     title="Belum ada akun terdaftar"
                     message="Pilih tab Daftar Baru untuk membuat akun pertama."
@@ -368,6 +405,9 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "700",
     letterSpacing: -0.3,
+  },
+  offlineNotice: {
+    gap: 8,
   },
   hint: {
     fontSize: 12,

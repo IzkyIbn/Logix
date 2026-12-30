@@ -102,7 +102,11 @@ export const logixApi = {
         type: file.mimeType || (file.name.endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv"),
       } as unknown as Blob,
     );
-    return apiFetch<{ data: ImportPreviewDto }>("/api/spareparts/import/preview", { method: "POST", formData: form }).then((r) => r.data);
+    return apiFetch<{ data: ImportPreviewDto }>("/api/spareparts/import/preview", {
+      method: "POST",
+      formData: form,
+      timeoutMs: 45_000,
+    }).then((r) => r.data);
   },
   commitImport(body: { fileName: string; mode: "skip" | "update"; rows: unknown[] }) {
     return apiFetch<{ data: { batchId: string; totalRows: number; createdCount: number; updatedCount: number; skippedCount: number } }>(
@@ -163,6 +167,7 @@ export const logixApi = {
         };
       }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, {
         method: "POST",
+        timeoutMs: 45_000,
         body: {
           imageBase64: file.base64,
           mimeType: file.mimeType ?? "image/jpeg",
@@ -184,7 +189,7 @@ export const logixApi = {
         photoCount: number;
         maxPhotosPerModel: number;
       };
-    }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, { method: "POST", formData: form }).then((r) => r.data);
+    }>(`/api/phone-models/${encodeURIComponent(modelId)}/photos`, { method: "POST", formData: form, timeoutMs: 45_000 }).then((r) => r.data);
   },
   deletePhoneModelPhoto(modelId: string, photoId: string) {
     return apiFetch<{ data: { id: string; deleted: boolean } }>(
@@ -270,6 +275,7 @@ export const logixApi = {
     if (file.base64) {
       return apiFetch<{ data: ScanResultDto }>("/api/scans", {
         method: "POST",
+        timeoutMs: 45_000,
         body: {
           imageBase64: file.base64,
           mimeType: file.mimeType ?? "image/jpeg",
@@ -283,7 +289,7 @@ export const logixApi = {
     form.append("file", photoFilePart(file.uri, "scan-back", file.mimeType));
     if (options?.brandHint) form.append("brandHint", options.brandHint);
     if (options?.modelHint) form.append("modelHint", options.modelHint);
-    return apiFetch<{ data: ScanResultDto }>("/api/scans", { method: "POST", formData: form }).then((r) => r.data);
+    return apiFetch<{ data: ScanResultDto }>("/api/scans", { method: "POST", formData: form, timeoutMs: 45_000 }).then((r) => r.data);
   },
   lookupScanCode(code: string) {
     return apiFetch<{
@@ -362,6 +368,7 @@ export const logixApi = {
     if (file.base64) {
       return apiFetch<{ data: { avatarKey: string; avatarUrl: string | null } }>("/api/profile/photo", {
         method: "POST",
+        timeoutMs: 30_000,
         body: {
           imageBase64: file.base64,
           mimeType: file.mimeType ?? "image/jpeg",
@@ -373,6 +380,7 @@ export const logixApi = {
     return apiFetch<{ data: { avatarKey: string; avatarUrl: string | null } }>("/api/profile/photo", {
       method: "POST",
       formData: form,
+      timeoutMs: 30_000,
     }).then((r) => r.data);
   },
   changePassword(body: { currentPassword: string; newPassword: string }) {

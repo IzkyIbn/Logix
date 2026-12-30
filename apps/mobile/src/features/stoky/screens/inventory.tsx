@@ -564,6 +564,14 @@ export function DashboardScreen() {
               </Pressable>
             </View>
 
+            {!offline.isOnline ? (
+              <Callout
+                title="Perangkat sedang offline"
+                message="Data terakhir tetap bisa dibaca dari cache lokal. Transaksi baru akan masuk antrean offline."
+                tone="danger"
+              />
+            ) : null}
+
             {offline.queue.length > 0 ? (
               <Callout
                 title={`${offline.queue.length} transaksi offline menunggu`}
@@ -622,7 +630,7 @@ export function DashboardScreen() {
                   }}
                 />
               ) : null}
-              {offline.queue.length > 0 ? (
+              {!offline.isOnline || offline.queue.length > 0 ? (
                 <Button
                   label="Buka antrean offline"
                   variant="secondary"

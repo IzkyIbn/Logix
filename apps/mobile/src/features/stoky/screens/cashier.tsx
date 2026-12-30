@@ -67,6 +67,7 @@ import { errorMessage, isNetworkError } from "@/lib/api/client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
 import {
   enqueueOfflineTransaction,
+  refreshConnectivity,
   removeOfflineTransaction,
   syncOfflineQueue,
   useOfflineStatus,
@@ -323,8 +324,19 @@ export function CashierScreen() {
           payload,
         });
         setClientUuid(generateUuid());
+        setSelectedCustomerId(undefined);
+        setCustomerName("");
+        setCustomerPhone("");
+        setDeviceIdentifier("");
+        setSelectedModelId(undefined);
+        setModelQuery("");
         setServiceQty({});
         setPartQty({});
+        setDiscountText("");
+        setPaidText("");
+        setComplaint("");
+        setNote("");
+        setScanLogId(undefined);
         Alert.alert(
           "Disimpan ke antrean offline",
           "Internet sedang putus. Transaksi disimpan lokal dan akan dikirim otomatis saat tersambung.",
@@ -1358,14 +1370,50 @@ export function OfflineQueueScreen() {
   const queryClient = useQueryClient();
   const palette = useThemeColors();
   const offline = useOfflineStatus();
+  const [checkingNet, setCheckingNet] = useState(false);
+
+  async function checkConnection() {
+    if (checkingNet) return;
+    setCheckingNet(true);
+    try {
+      const online = await refreshConnectivity(queryClient, true, { forceProbe: true });
+      if (online) {
+        Alert.alert("Koneksi aktif", "Perangkat sudah terhubung ke server.");
+      } else {
+        Alert.alert("Masih offline", "Server belum bisa dijangkau. Periksa data seluler atau Wi-Fi perangkat.");
+      }
+    } finally {
+      setCheckingNet(false);
+    }
+  }
 
   async function runSync() {
     const res = await syncOfflineQueue(queryClient);
     if (res.synced > 0) {
-      Alert.alert("Sinkronisasi berhasil", `${res.synced} transaksi berhasil dikirim.${res.failed > 0 ? ` ${res.failed} masih tertunda.` : ""}`);
+      Alert.alert(
+        "Sinkronisasi berhasil",
+        `${res.synced} transaksi berhasil dikirim.${res.failed > 0 ? ` ${res.failed} masih tertunda.` : ""}`,
+      );
     } else if (res.failed > 0) {
       Alert.alert("Sinkronisasi tertunda", "Server belum bisa dijangkau atau ada transaksi yang perlu diperiksa.");
+    } else {
+      Alert.alert("Tidak ada transaksi tertunda", "Semua transaksi sudah tersinkron.");
     }
+  }
+
+  function confirmRemove(clientUuid: string, customerLabel: string) {
+    Alert.alert(
+      "Hapus transaksi dari antrean?",
+      `Transaksi untuk ${customerLabel} belum dikirim ke server dan akan dihapus permanen dari perangkat.`,
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Hapus",
+          style: "destructive",
+          onPress: () => void removeOfflineTransaction(clientUuid),
+        },
+      ],
+    );
   }
 
   return (
@@ -1374,11 +1422,25 @@ export function OfflineQueueScreen() {
         title={offline.isOnline ? "Koneksi aktif" : "Sedang offline"}
         message={
           offline.queue.length === 0
-            ? "Tidak ada transaksi yang menunggu dikirim."
+            ? offline.isOnline
+              ? "Tidak ada transaksi yang menunggu dikirim."
+              : "Perangkat belum terhubung ke server. Data terakhir tetap bisa dilihat dari cache lokal."
             : `${offline.queue.length} transaksi tersimpan di perangkat, menunggu dikirim.`
         }
-        tone={offline.queue.length > 0 ? "warning" : "success"}
+        tone={!offline.isOnline ? "danger" : offline.queue.length > 0 ? "warning" : "success"}
       />
+
+      {!offline.isOnline ? (
+        <Button
+          label="Cek koneksi ulang"
+          icon={RefreshCw}
+          variant="secondary"
+          pill
+          fullWidth
+          loading={checkingNet}
+          onPress={() => void checkConnection()}
+        />
+      ) : null}
 
       {offline.queue.length === 0 ? (
         <StateView
@@ -1412,7 +1474,7 @@ export function OfflineQueueScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Hapus dari antrean"
-                  onPress={() => void removeOfflineTransaction(item.clientUuid)}
+                  onPress={() => confirmRemove(item.clientUuid, item.customerLabel)}
                   style={styles.trashHit}
                 >
                   <Trash2 size={16} color={palette.danger} />

@@ -25,7 +25,15 @@ type ApiRequest = {
   formData?: FormData;
   responseType?: "json" | "text";
   signal?: AbortSignal;
+  timeoutMs?: number;
 };
+
+const DEFAULT_TIMEOUT_MS = 12_000;
+let networkObserver: ((reachable: boolean) => void) | null = null;
+
+export function setNetworkObserver(observer: ((reachable: boolean) => void) | null) {
+  networkObserver = observer;
+}
 
 function appOrigin() {
   return Linking.createURL("", { scheme: siteConfig.scheme });
@@ -39,7 +47,7 @@ export function resolveMediaUrl(path: string | null | undefined) {
 
 export async function apiFetch<T>(
   path: string,
-  { method = "GET", query, body, formData, responseType = "json", signal }: ApiRequest = {},
+  { method = "GET", query, body, formData, responseType = "json", signal, timeoutMs = DEFAULT_TIMEOUT_MS }: ApiRequest = {},
 ): Promise<T> {
   const url = new URL(path, API_URL);
   for (const [key, value] of Object.entries(query ?? {})) {
@@ -54,19 +62,46 @@ export async function apiFetch<T>(
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined && !formData) headers["content-type"] = "application/json";
 
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    signal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
   let response: Response;
   try {
     response = await fetch(url.toString(), {
       method,
-      signal,
+      signal: controller.signal,
       credentials: "omit",
       headers,
       body: formData ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch (err) {
-    if (signal?.aborted) throw err;
-    throw new ApiError(0, "NETWORK_ERROR", "Server tidak dapat dijangkau. Periksa koneksi internet lalu coba lagi.");
+    if (signal?.aborted && !timedOut) throw err;
+    networkObserver?.(false);
+    throw new ApiError(
+      0,
+      "NETWORK_ERROR",
+      timedOut
+        ? "Koneksi terlalu lambat atau terputus. Periksa internet lalu coba lagi."
+        : "Server tidak dapat dijangkau. Periksa koneksi internet lalu coba lagi.",
+    );
+  } finally {
+    if (timer) clearTimeout(timer);
+    signal?.removeEventListener("abort", onCallerAbort);
   }
+
+  networkObserver?.(true);
 
   if (response.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/register") {
     await clearSession();

@@ -35,6 +35,8 @@ type AuthState = {
 
 const TOKEN_KEY = `${siteConfig.id}_auth_token`;
 const USER_KEY = `${siteConfig.id}_auth_user`;
+const AUTH_TIMEOUT_MS = 10_000;
+const PROBE_TIMEOUT_MS = 5_000;
 
 let state: AuthState = { data: null, isPending: true };
 let hydrated = false;
@@ -53,6 +55,16 @@ function appOrigin() {
   return Linking.createURL("", { scheme: siteConfig.scheme });
 }
 
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function persistSession(session: Session | null) {
   if (!session) {
     await Promise.all([
@@ -69,15 +81,19 @@ async function persistSession(session: Session | null) {
 
 async function validateTokenWithServer(token: string): Promise<AuthUser | "unauthorized" | "offline"> {
   try {
-    const response = await fetch(new URL("/api/auth/session", API_URL).toString(), {
-      method: "GET",
-      credentials: "omit",
-      headers: {
-        accept: "application/json",
-        authorization: `Bearer ${token}`,
-        "expo-origin": appOrigin(),
+    const response = await fetchWithTimeout(
+      new URL("/api/auth/session", API_URL).toString(),
+      {
+        method: "GET",
+        credentials: "omit",
+        headers: {
+          accept: "application/json",
+          authorization: `Bearer ${token}`,
+          "expo-origin": appOrigin(),
+        },
       },
-    });
+      PROBE_TIMEOUT_MS,
+    );
     if (response.status === 401 || response.status === 403) return "unauthorized";
     if (!response.ok) return "offline";
     const json = (await response.json()) as { data?: { user?: AuthUser } };
@@ -99,7 +115,14 @@ export async function hydrateSession() {
       setState({ data: null, isPending: false });
       return;
     }
-    const cachedUser = rawUser ? (JSON.parse(rawUser) as AuthUser) : null;
+    let cachedUser: AuthUser | null = null;
+    if (rawUser) {
+      try {
+        cachedUser = JSON.parse(rawUser) as AuthUser;
+      } catch {
+        cachedUser = null;
+      }
+    }
     if (cachedUser) {
       setState({ data: { token, user: cachedUser }, isPending: false });
     }
@@ -157,16 +180,20 @@ export async function refreshSession() {
 }
 
 async function authPost<T>(path: string, body: Record<string, unknown>) {
-  const response = await fetch(new URL(path, API_URL).toString(), {
-    method: "POST",
-    credentials: "omit",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-      "expo-origin": appOrigin(),
+  const response = await fetchWithTimeout(
+    new URL(path, API_URL).toString(),
+    {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "expo-origin": appOrigin(),
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+    AUTH_TIMEOUT_MS,
+  );
   const payload = (await response.json().catch(() => null)) as
     | { data?: T; error?: { code?: string; message?: string } }
     | null;
@@ -184,11 +211,15 @@ async function authPost<T>(path: string, body: Record<string, unknown>) {
 
 export async function getBootstrapStatus(): Promise<{ hasOwner: boolean; offline?: boolean }> {
   try {
-    const response = await fetch(new URL("/api/auth/status", API_URL).toString(), {
-      method: "GET",
-      credentials: "omit",
-      headers: { accept: "application/json", "expo-origin": appOrigin() },
-    });
+    const response = await fetchWithTimeout(
+      new URL("/api/auth/status", API_URL).toString(),
+      {
+        method: "GET",
+        credentials: "omit",
+        headers: { accept: "application/json", "expo-origin": appOrigin() },
+      },
+      PROBE_TIMEOUT_MS,
+    );
     if (!response.ok) return { hasOwner: false, offline: true };
     const json = (await response.json()) as { data?: { hasOwner: boolean } };
     return { hasOwner: Boolean(json.data?.hasOwner) };
@@ -264,17 +295,21 @@ export const authClient = {
     if (!token) {
       return { data: null, error: { code: "UNAUTHORIZED", message: "Sesi tidak ditemukan. Masuk ulang terlebih dulu." } };
     }
-    const response = await fetch(new URL("/api/auth/account", API_URL).toString(), {
-      method: "DELETE",
-      credentials: "omit",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-        "expo-origin": appOrigin(),
+    const response = await fetchWithTimeout(
+      new URL("/api/auth/account", API_URL).toString(),
+      {
+        method: "DELETE",
+        credentials: "omit",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+          "expo-origin": appOrigin(),
+        },
+        body: JSON.stringify({ password }),
       },
-      body: JSON.stringify({ password }),
-    });
+      AUTH_TIMEOUT_MS,
+    );
     const payload = (await response.json().catch(() => null)) as
       | { data?: { deleted: boolean; id: string }; error?: { code?: string; message?: string } }
       | null;
@@ -294,15 +329,19 @@ export const authClient = {
   async signOut() {
     const token = await getToken();
     if (token) {
-      await fetch(new URL("/api/auth/logout", API_URL).toString(), {
-        method: "POST",
-        credentials: "omit",
-        headers: {
-          accept: "application/json",
-          authorization: `Bearer ${token}`,
-          "expo-origin": appOrigin(),
+      await fetchWithTimeout(
+        new URL("/api/auth/logout", API_URL).toString(),
+        {
+          method: "POST",
+          credentials: "omit",
+          headers: {
+            accept: "application/json",
+            authorization: `Bearer ${token}`,
+            "expo-origin": appOrigin(),
+          },
         },
-      }).catch(() => undefined);
+        PROBE_TIMEOUT_MS,
+      ).catch(() => undefined);
     }
     await clearSession();
   },

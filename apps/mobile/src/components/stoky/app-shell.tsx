@@ -27,7 +27,7 @@ import {
 import { useReducedMotion } from "@/components/logix/design-widgets";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { KeyboardAwareScrollView } from "@/lib/keyboard-scroll";
-import { useOfflineStatus } from "@/lib/offline-store";
+import { refreshConnectivity, useOfflineStatus } from "@/lib/offline-store";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { radius, shadows, space } from "@/theme/tokens";
 
@@ -90,6 +90,10 @@ export function AppShell({
   function handlePullRefresh() {
     if (!onRefresh) return;
     setPullRefreshing(true);
+    if (!offline.isOnline) {
+      void refreshConnectivity().finally(() => onRefresh());
+      return;
+    }
     onRefresh();
   }
 
