@@ -1,17 +1,26 @@
 import { useRef, useState } from "react";
-import { Alert, Image, Keyboard, Modal, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Keyboard, Modal, Pressable, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { Camera, Check, Download, ImagePlus, Plus } from "lucide-react-native";
-import { LogixLogo } from "@/components/logix/logo";
+import {
+  Camera,
+  ChevronRight,
+  Download,
+  FileBarChart2,
+  Plus,
+  Store,
+  UserCog,
+  Users,
+  Wrench,
+} from "lucide-react-native";
+import { DailyPulseChart } from "@/components/logix/design-widgets";
 import { DeleteAccountButton, SignOutButton } from "@/components/sign-out-button";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
   BodyText,
   Button,
-  Callout,
   Card,
   Chip,
   Divider,
@@ -30,7 +39,7 @@ import {
   useStockReport,
   useTechnicians,
 } from "@/features/logix/hooks";
-import { formatCompactRupiah, formatDateTime, formatRupiah, formatShortDay } from "@/features/logix/types";
+import { formatRupiah } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
 import { authClient, clearSession, displayUsername, updateSessionUser } from "@/lib/auth-client";
@@ -40,9 +49,19 @@ import { radius, space } from "@/theme/tokens";
 
 const route = (screen: string) => ({ pathname: "/[screen]" as const, params: { screen } });
 
+function formatTimeOnly(iso: string | null | undefined) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
 export function ReportsScreen() {
   const palette = useThemeColors();
   const [period, setPeriod] = useState<"7d" | "30d" | "month">("30d");
+  const [selectedDay, setSelectedDay] = useState(6);
   const [exporting, setExporting] = useState<string | null>(null);
   const dashQuery = useDashboardSummary(period);
   const profitQuery = useProfitReport(period);
@@ -51,8 +70,8 @@ export function ReportsScreen() {
   const dash = dashQuery.data;
   const profit = profitQuery.data;
   const stock = stockQuery.data;
-  const bars = (dash?.daily ?? []).slice(-10);
-  const maxBar = Math.max(1, ...bars.map((item) => item.total));
+  const bars = (dash?.daily ?? []).slice(-7);
+  const hasSales = (profit?.transactionCount ?? 0) > 0;
 
   async function handleExport(type: "spareparts" | "transactions" | "movements" | "profit", title: string) {
     if (exporting) return;
@@ -63,7 +82,7 @@ export function ReportsScreen() {
         await Share.share({ title, message: csv });
       } catch {
         await Clipboard.setStringAsync(csv);
-        Alert.alert("CSV disalin", `Data ${title} telah disalin ke clipboard.`);
+        Alert.alert("CSV disalin", `Data ${title} disalin ke clipboard.`);
       }
     } catch (error) {
       Alert.alert("Ekspor gagal", errorMessage(error));
@@ -75,9 +94,7 @@ export function ReportsScreen() {
   return (
     <AppShell
       screen="reports"
-      eyebrow="Laporan toko"
       title="Laporan & ekspor"
-      description="Pantau laba kotor, nilai persediaan, mutasi stok, barang lambat terjual, dan ekspor CSV."
       refreshing={dashQuery.isRefetching || profitQuery.isRefetching || stockQuery.isRefetching}
       onRefresh={() => {
         void dashQuery.refetch();
@@ -93,7 +110,7 @@ export function ReportsScreen() {
             ["month", "Bulan ini"],
           ] as const
         ).map(([key, label]) => (
-          <Chip key={key} label={label} selected={period === key} onPress={() => setPeriod(key)} small />
+          <Chip key={key} label={label} selected={period === key} onPress={() => setPeriod(key)} />
         ))}
       </View>
 
@@ -115,74 +132,66 @@ export function ReportsScreen() {
           <View style={styles.stats}>
             <StatCard
               label="Pendapatan bersih"
-              value={formatCompactRupiah(profit?.net_revenue ?? 0)}
+              value={formatRupiah(profit?.net_revenue ?? 0)}
               note={`${profit?.transactionCount ?? 0} transaksi lunas`}
             />
             <StatCard
               label="Laba kotor"
-              value={formatCompactRupiah(profit?.grossProfit ?? 0)}
-              note={`Modal sparepart ${formatCompactRupiah(profit?.parts_cost ?? 0)}`}
+              value={formatRupiah(profit?.grossProfit ?? 0)}
+              note={`Modal ${formatRupiah(profit?.parts_cost ?? 0)}`}
               tone="success"
             />
             <StatCard
               label="Nilai persediaan"
-              value={formatCompactRupiah(stock?.summary.inventory_value ?? 0)}
+              value={formatRupiah(stock?.summary.inventory_value ?? 0)}
               note={`${stock?.summary.item_count ?? 0} SKU · ${stock?.summary.units ?? 0} unit`}
             />
           </View>
 
           <Card>
-            <SectionTitle title="Laporan laba kotor" />
+            <SectionTitle title="Rincian laba kotor" />
             <KeyValue label="Pendapatan jasa servis" value={formatRupiah(profit?.service_revenue ?? 0)} mono />
             <KeyValue label="Pendapatan sparepart" value={formatRupiah(profit?.part_revenue ?? 0)} mono />
             <KeyValue label="Total diskon" value={`-${formatRupiah(profit?.discount ?? 0)}`} mono />
             <KeyValue label="Harga modal sparepart" value={`-${formatRupiah(profit?.parts_cost ?? 0)}`} mono />
             <Divider />
-            <KeyValue label="Laba kotor periode ini" value={formatRupiah(profit?.grossProfit ?? 0)} mono />
+            <KeyValue label="Laba kotor" value={formatRupiah(profit?.grossProfit ?? 0)} mono />
           </Card>
 
-          {bars.length > 0 ? (
+          {hasSales && bars.length > 0 ? (
             <Card>
-              <SectionTitle title="Tren penjualan harian" />
-              <View style={styles.chart}>
-                {bars.map((item) => (
-                  <View key={item.day} style={styles.barColumn}>
-                    <View style={[styles.barTrack, { borderBottomColor: palette.border }]}>
-                      <View
-                        style={[
-                          styles.bar,
-                          {
-                            height: `${item.total > 0 ? Math.max(10, Math.round((item.total / maxBar) * 100)) : 4}%`,
-                            backgroundColor: item.total > 0 ? palette.primary : palette.border,
-                          },
-                        ]}
-                      />
-                    </View>
-                    <Text style={[styles.chartLabel, { color: palette.caption }]}>{formatShortDay(item.day).split(" ")[0]}</Text>
-                  </View>
-                ))}
-              </View>
+              <SectionTitle title="Penjualan harian" />
+              <DailyPulseChart
+                data={bars}
+                selectedIndex={Math.min(selectedDay, bars.length - 1)}
+                onSelectIndex={setSelectedDay}
+              />
             </Card>
           ) : null}
 
           <Card>
-            <SectionTitle title="Laporan mutasi stok" />
-            <KeyValue label="Total pergerakan stok" value={`${stock?.movementsSummary.total_movements ?? 0} catatan`} mono />
+            <SectionTitle title="Mutasi stok" />
+            <KeyValue label="Total mutasi" value={`${stock?.movementsSummary.total_movements ?? 0} catatan`} mono />
             <KeyValue label="Barang masuk" value={`+${stock?.movementsSummary.in_units ?? 0} unit`} mono />
             <KeyValue label="Barang keluar" value={`-${stock?.movementsSummary.out_units ?? 0} unit`} mono />
-            <KeyValue label="Retur / pengembalian" value={`+${stock?.movementsSummary.return_units ?? 0} unit`} mono />
-            <KeyValue label="Stok habis / menipis" value={`${stock?.summary.out_of_stock ?? 0} habis · ${stock?.summary.low_stock ?? 0} menipis`} mono />
+            <KeyValue label="Retur" value={`+${stock?.movementsSummary.return_units ?? 0} unit`} mono />
+            <KeyValue label="Stok kritis" value={`${stock?.summary.out_of_stock ?? 0} habis · ${stock?.summary.low_stock ?? 0} menipis`} mono />
           </Card>
 
-          <Card>
-            <SectionTitle title="Barang lambat terjual" />
-            {!stock?.slowMoving.length ? (
-              <BodyText muted style={{ fontSize: 13 }}>
-                Belum ada data sparepart untuk dianalisis.
-              </BodyText>
-            ) : (
-              stock.slowMoving.slice(0, 8).map((item) => (
-                <View key={item.id} style={[styles.keyRow, { borderBottomColor: palette.border }]}>
+          {stock?.slowMoving && stock.slowMoving.length > 0 ? (
+            <Card>
+              <SectionTitle title="Barang lambat terjual" />
+              {stock.slowMoving.slice(0, 8).map((item, idx) => (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.keyRow,
+                    idx < Math.min(stock.slowMoving.length, 8) - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: palette.raised,
+                    },
+                  ]}
+                >
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
                       {item.name}
@@ -191,24 +200,19 @@ export function ReportsScreen() {
                       {item.sku} · Stok {item.stock_qty} unit
                     </Text>
                   </View>
-                  <Text style={[styles.sub, { color: palette.textSecondary, fontFamily: "monospace" }]}>
-                    Terjual {item.moved_units}
-                  </Text>
+                  <Text style={[styles.sub, { color: palette.textSecondary }]}>Terjual {item.moved_units}</Text>
                 </View>
-              ))
-            )}
-          </Card>
+              ))}
+            </Card>
+          ) : null}
 
           <Card>
-            <SectionTitle title="Ekspor data CSV" />
-            <BodyText muted style={{ fontSize: 13 }}>
-              Unduh atau bagikan data toko dalam format CSV.
-            </BodyText>
+            <SectionTitle title="Ekspor CSV" />
             <View style={styles.wrapRow}>
-              <Button label="Ekspor stok" icon={Download} variant="secondary" compact loading={exporting === "spareparts"} onPress={() => void handleExport("spareparts", "Logix Stok Sparepart")} />
-              <Button label="Ekspor transaksi" icon={Download} variant="secondary" compact loading={exporting === "transactions"} onPress={() => void handleExport("transactions", "Logix Transaksi")} />
-              <Button label="Ekspor mutasi" icon={Download} variant="secondary" compact loading={exporting === "movements"} onPress={() => void handleExport("movements", "Logix Mutasi Stok")} />
-              <Button label="Ekspor laba kotor" icon={Download} variant="secondary" compact loading={exporting === "profit"} onPress={() => void handleExport("profit", "Logix Laba Kotor")} />
+              <Button label="Ekspor stok" icon={Download} variant="secondary" compact pill loading={exporting === "spareparts"} onPress={() => void handleExport("spareparts", "Logix Stok Sparepart")} />
+              <Button label="Ekspor transaksi" icon={Download} variant="secondary" compact pill loading={exporting === "transactions"} onPress={() => void handleExport("transactions", "Logix Transaksi")} />
+              <Button label="Ekspor mutasi" icon={Download} variant="secondary" compact pill loading={exporting === "movements"} onPress={() => void handleExport("movements", "Logix Mutasi Stok")} />
+              <Button label="Ekspor laba kotor" icon={Download} variant="secondary" compact pill loading={exporting === "profit"} onPress={() => void handleExport("profit", "Logix Laba Kotor")} />
             </View>
           </Card>
         </>
@@ -218,7 +222,6 @@ export function ReportsScreen() {
 }
 
 export function ProfileScreen() {
-  const router = useRouter();
   const palette = useThemeColors();
   const { data: session } = authClient.useSession();
   const user = session?.user;
@@ -228,7 +231,7 @@ export function ProfileScreen() {
   const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwordModal, setPasswordModal] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [repeatPassword, setRepeatPassword] = useState("");
@@ -279,6 +282,15 @@ export function ProfileScreen() {
     }
   }
 
+  function promptAvatarPicker() {
+    if (uploadingPhoto) return;
+    Alert.alert("Ubah foto profil", "Pilih sumber foto profil Anda.", [
+      { text: "Batal", style: "cancel" },
+      { text: "Pilih dari galeri", onPress: () => void choosePhoto("gallery") },
+      { text: "Ambil foto", onPress: () => void choosePhoto("camera") },
+    ]);
+  }
+
   async function saveProfile() {
     if (!name.trim() || !username.trim() || savingProfile) return;
     Keyboard.dismiss();
@@ -290,7 +302,7 @@ export function ProfileScreen() {
         phone: phone.trim() || null,
       });
       if (updated.reauthenticationRequired) {
-        Alert.alert("Username diubah", "Sesi akan keluar. Masuk kembali menggunakan username baru Anda.", [
+        Alert.alert("Username diubah", "Masuk kembali menggunakan username baru Anda.", [
           { text: "OK", onPress: () => void clearSession() },
         ]);
       } else {
@@ -321,7 +333,7 @@ export function ProfileScreen() {
     if (savingPassword) return;
     Keyboard.dismiss();
     if (!oldPassword || !newPassword || !repeatPassword) {
-      Alert.alert("Data belum lengkap", "Isi kata sandi lama, kata sandi baru, dan konfirmasinya.");
+      Alert.alert("Data belum lengkap", "Isi kata sandi lama, baru, dan konfirmasinya.");
       return;
     }
     if (newPassword.length < 8) {
@@ -329,7 +341,7 @@ export function ProfileScreen() {
       return;
     }
     if (newPassword !== repeatPassword) {
-      Alert.alert("Kata sandi tidak cocok", "Pastikan ulangi kata sandi baru sama persis.");
+      Alert.alert("Kata sandi tidak cocok", "Ulangi kata sandi baru dengan tepat.");
       return;
     }
     setSavingPassword(true);
@@ -338,8 +350,8 @@ export function ProfileScreen() {
       setOldPassword("");
       setNewPassword("");
       setRepeatPassword("");
-      setPasswordOpen(false);
-      Alert.alert("Kata sandi diperbarui", "Demi keamanan, silakan masuk kembali dengan kata sandi baru.", [
+      setPasswordModal(false);
+      Alert.alert("Kata sandi diperbarui", "Silakan masuk kembali dengan kata sandi baru.", [
         { text: "Masuk ulang", onPress: () => void clearSession() },
       ]);
     } catch (error) {
@@ -350,76 +362,123 @@ export function ProfileScreen() {
   }
 
   const avatarUri = resolveMediaUrl(user?.avatarUrl);
-  const initials =
-    (user?.name ?? "LG")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((part) => part[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() || "LG";
+  const initial = (user?.name ?? "K").trim().slice(0, 1).toUpperCase() || "K";
 
   return (
-    <AppShell screen="profile" eyebrow="Akun pengguna" title="Profil" description="Atur nama, username, nomor HP, foto profil, kata sandi, dan hapus akun.">
-      <Card>
-        <View style={styles.profileHead}>
-          <View style={[styles.avatar, { borderColor: palette.primary, backgroundColor: palette.bg }]}>
+    <AppShell
+      screen="profile"
+      title="Profil"
+      stickyFooter={
+        <Button
+          label="Simpan profil"
+          pill
+          fullWidth
+          loading={savingProfile}
+          onPress={() => void saveProfile()}
+        />
+      }
+    >
+      <View style={styles.profileCenter}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Ubah foto profil"
+          disabled={uploadingPhoto}
+          onPress={promptAvatarPicker}
+          style={styles.avatarAnchor}
+        >
+          <View style={[styles.profileAvatar, { backgroundColor: palette.primary }]}>
             {avatarUri ? (
-              <Image source={{ uri: avatarUri }} style={styles.avatarImage} resizeMode="cover" />
+              <Image source={{ uri: avatarUri }} style={styles.profileAvatarImage} resizeMode="cover" />
             ) : (
-              <Text style={[styles.avatarText, { color: palette.primary }]}>{initials}</Text>
+              <Text style={styles.profileAvatarInitial}>{initial}</Text>
             )}
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.profileName, { color: palette.text }]}>{user?.name ?? "Pengguna"}</Text>
-            <Text style={[styles.sub, { color: palette.caption }]}>@{displayUsername(user)}</Text>
+          <View style={[styles.cameraBadge, { backgroundColor: palette.copper, borderColor: palette.bg }]}>
+            {uploadingPhoto ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Camera size={14} color="#FFFFFF" strokeWidth={2.3} />
+            )}
           </View>
-          <Chip label={user?.role === "owner" ? "PEMILIK" : "TEKNISI"} tone="success" small />
+        </TouchableOpacity>
+        <Text style={[styles.profileDisplayName, { color: palette.text }]}>{user?.name ?? "Pengguna"}</Text>
+        <Text style={[styles.profileHandle, { color: palette.textSecondary }]}>@{displayUsername(user)}</Text>
+      </View>
+
+      <Card style={styles.groupedFieldsCard}>
+        <View style={[styles.inlineFieldGroup, { borderBottomColor: palette.raised }]}>
+          <Text style={[styles.inlineLabel, { color: palette.caption }]}>Nama</Text>
+          <TextInput
+            accessibilityLabel="Nama"
+            value={name}
+            onChangeText={setNameDraft}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => profileUsernameRef.current?.focus()}
+            style={[styles.inlineValueInput, { color: palette.text }]}
+          />
         </View>
-        <View style={styles.profileActions}>
-          <Button label="Ambil foto" icon={Camera} variant="secondary" compact loading={uploadingPhoto} onPress={() => void choosePhoto("camera")} />
-          <Button label="Pilih galeri" icon={ImagePlus} variant="secondary" compact loading={uploadingPhoto} onPress={() => void choosePhoto("gallery")} />
+        <View style={[styles.inlineFieldGroup, { borderBottomColor: palette.raised }]}>
+          <Text style={[styles.inlineLabel, { color: palette.caption }]}>Username</Text>
+          <TextInput
+            ref={profileUsernameRef}
+            accessibilityLabel="Username"
+            value={username}
+            onChangeText={setUsernameDraft}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => profilePhoneRef.current?.focus()}
+            style={[styles.inlineValueInput, { color: palette.text }]}
+          />
         </View>
-        <Field
-          label="Nama"
-          value={name}
-          onChangeText={setNameDraft}
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => profileUsernameRef.current?.focus()}
-        />
-        <Field
-          inputRef={profileUsernameRef}
-          label="Username"
-          value={username}
-          onChangeText={setUsernameDraft}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="contoh: kyy_servis"
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => profilePhoneRef.current?.focus()}
-        />
-        <Field
-          inputRef={profilePhoneRef}
-          label="Nomor HP"
-          value={phone}
-          onChangeText={setPhoneDraft}
-          keyboardType="phone-pad"
-          placeholder="08..."
-          returnKeyType="done"
-          keyboardScrollOffset={88}
-        />
-        <Button label="Simpan profil" icon={Check} loading={savingProfile} onPress={() => void saveProfile()} />
+        <View style={styles.inlineFieldGroupLast}>
+          <Text style={[styles.inlineLabel, { color: palette.caption }]}>Nomor HP</Text>
+          <TextInput
+            ref={profilePhoneRef}
+            accessibilityLabel="Nomor HP"
+            value={phone}
+            onChangeText={setPhoneDraft}
+            keyboardType="phone-pad"
+            placeholder="08..."
+            placeholderTextColor={palette.placeholder}
+            returnKeyType="done"
+            style={[styles.inlineValueInput, { color: palette.text }]}
+          />
+        </View>
       </Card>
 
-      <Card>
-        <SectionTitle title="Keamanan & sesi" />
-        <BodyText muted style={{ fontSize: 13 }}>
-          Setelah username atau kata sandi diganti, semua sesi lama akan ditutup otomatis.
-        </BodyText>
-        {passwordOpen ? (
-          <>
+      <Card style={styles.securityCard}>
+        <Text style={[styles.groupCaption, { color: palette.textSecondary }]}>Keamanan & akun</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setPasswordModal(true)}
+          style={[styles.secRow, { borderBottomColor: palette.raised }]}
+        >
+          <Text style={[styles.secRowText, { color: palette.text }]}>Ganti kata sandi</Text>
+          <ChevronRight size={18} color={palette.caption} />
+        </Pressable>
+        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.raised }}>
+          <SignOutButton row />
+        </View>
+        <DeleteAccountButton row />
+      </Card>
+
+      <Modal
+        visible={passwordModal}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setPasswordModal(false);
+        }}
+      >
+        <ModalKeyboardFrame>
+          <View style={[styles.modalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
+            <Text style={[styles.modalTitle, { color: palette.text }]}>Ganti kata sandi</Text>
             <Field
               label="Kata sandi lama"
               value={oldPassword}
@@ -432,11 +491,12 @@ export function ProfileScreen() {
             />
             <Field
               inputRef={newPasswordRef}
-              label="Kata sandi baru (min 8 karakter)"
+              label="Kata sandi baru"
               value={newPassword}
               onChangeText={setNewPassword}
               secureTextEntry
               autoCapitalize="none"
+              placeholder="Minimal 8 karakter"
               returnKeyType="next"
               submitBehavior="submit"
               onSubmitEditing={() => repeatPasswordRef.current?.focus()}
@@ -456,31 +516,17 @@ export function ProfileScreen() {
               <Button
                 label="Batal"
                 variant="ghost"
+                compact
                 onPress={() => {
                   Keyboard.dismiss();
-                  setPasswordOpen(false);
+                  setPasswordModal(false);
                 }}
               />
-              <Button label="Simpan kata sandi" loading={savingPassword} onPress={() => void savePassword()} />
+              <Button label="Simpan kata sandi" compact pill loading={savingPassword} onPress={() => void savePassword()} />
             </View>
-          </>
-        ) : (
-          <Button label="Ganti kata sandi" variant="secondary" onPress={() => setPasswordOpen(true)} />
-        )}
-        <SignOutButton />
-        <DeleteAccountButton />
-      </Card>
-
-      <Card>
-        <SectionTitle title="Tentang aplikasi" action="Pengaturan toko" onAction={() => router.push(route("shop-settings"))} />
-        <View style={styles.aboutRow}>
-          <LogixLogo size={48} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.profileName, { color: palette.text }]}>Logix</Text>
-            <Text style={[styles.sub, { color: palette.caption }]}>Kasir dan stok servis HP</Text>
           </View>
-        </View>
-      </Card>
+        </ModalKeyboardFrame>
+      </Modal>
     </AppShell>
   );
 }
@@ -493,16 +539,6 @@ export function ShopSettingsScreen() {
   const { data: session } = authClient.useSession();
   const isOwner = session?.user.role === "owner";
   const offline = useOfflineStatus();
-
-  const settingsQuery = useShopSettings();
-  const techniciansQuery = useTechnicians(isOwner);
-
-  const [shopNameDraft, setShopNameDraft] = useState<string | null>(null);
-  const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
-  const [addressDraft, setAddressDraft] = useState<string | null>(null);
-  const [footerDraft, setFooterDraft] = useState<string | null>(null);
-  const [lowStockDraft, setLowStockDraft] = useState<boolean | null>(null);
-  const [saving, setSaving] = useState(false);
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
 
   async function refreshCatalog() {
@@ -512,8 +548,8 @@ export function ShopSettingsScreen() {
       const res = await logixApi.refreshReferenceCatalog();
       await queryClient.invalidateQueries({ queryKey: ["phone-models"] });
       Alert.alert(
-        "Katalog referensi diperbarui",
-        `Total ${res.totalCatalog} model aktif (${res.addedModels} model baru, ${res.updatedModels} diperbarui, ${res.addedCodes} kode baru).`,
+        "Katalog HP diperbarui",
+        `Total ${res.totalCatalog} model aktif (${res.addedModels} baru, ${res.updatedModels} diperbarui, ${res.addedCodes} kode baru).`,
       );
     } catch (error) {
       Alert.alert("Gagal memperbarui katalog", errorMessage(error));
@@ -522,15 +558,151 @@ export function ShopSettingsScreen() {
     }
   }
 
-  const [techModal, setTechModal] = useState(false);
-  const [techName, setTechName] = useState("");
-  const [techUsername, setTechUsername] = useState("");
-  const [techPhone, setTechPhone] = useState("");
-  const [techPassword, setTechPassword] = useState("");
-  const [savingTech, setSavingTech] = useState(false);
-  const techUsernameRef = useRef<TextInputRef>(null);
-  const techPhoneRef = useRef<TextInputRef>(null);
-  const techPasswordRef = useRef<TextInputRef>(null);
+  const user = session?.user;
+  const avatarUri = resolveMediaUrl(user?.avatarUrl);
+  const initial = (user?.name ?? "K").trim().slice(0, 1).toUpperCase() || "K";
+  const roleLabel = isOwner ? "Pemilik" : "Teknisi";
+  const syncTime = formatTimeOnly(offline.lastSyncedAt);
+
+  const menuItems = [
+    { label: "Informasi toko", icon: Store, bg: "#E7F4F5", fg: "#0E3A3B", target: "shop-info" },
+    { label: "Laporan & ekspor", icon: FileBarChart2, bg: "#FDF2E5", fg: "#C7751F", target: "reports" },
+    { label: "Jasa servis", icon: Wrench, bg: "#E7F4F5", fg: "#0E3A3B", target: "services" },
+    { label: "Data pelanggan", icon: Users, bg: "#ECFDF3", fg: "#15803D", target: "customers" },
+    ...(isOwner ? [{ label: "Akun teknisi", icon: UserCog, bg: "#EFF6FF", fg: "#1D4ED8", target: "technicians" }] : []),
+  ];
+
+  return (
+    <AppShell screen="shop-settings" title="Toko">
+      <Card style={styles.hubProfileCard}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          onPress={() => router.push(route("profile"))}
+          style={styles.hubProfileRow}
+        >
+          <View style={[styles.hubAvatar, { backgroundColor: palette.primary }]}>
+            {avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={styles.hubAvatarImg} resizeMode="cover" />
+            ) : (
+              <Text style={styles.hubAvatarInitial}>{initial}</Text>
+            )}
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={[styles.hubName, { color: palette.text }]} numberOfLines={1}>
+              {user?.name ?? "Pengguna"}
+            </Text>
+            <Text style={[styles.sub, { color: palette.textSecondary }]} numberOfLines={1}>
+              @{displayUsername(user)} · {roleLabel}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={palette.caption} />
+        </TouchableOpacity>
+      </Card>
+
+      <Card style={styles.menuGroupCard}>
+        {menuItems.map((item, idx) => {
+          const Icon = item.icon;
+          return (
+            <TouchableOpacity
+              key={item.target}
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              onPress={() => router.push(route(item.target))}
+              style={[
+                styles.hubMenuRow,
+                idx < menuItems.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+              ]}
+            >
+              <View style={[styles.hubIconTile, { backgroundColor: item.bg }]}>
+                <Icon size={19} color={item.fg} strokeWidth={2} />
+              </View>
+              <Text style={[styles.hubMenuText, { color: palette.text }]}>{item.label}</Text>
+              <ChevronRight size={18} color={palette.caption} />
+            </TouchableOpacity>
+          );
+        })}
+      </Card>
+
+      <Card style={styles.syncCard}>
+        <Text style={[styles.groupCaption, { color: palette.textSecondary }]}>Sinkronisasi & data</Text>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push(route("offline-queue"))}
+          style={[styles.syncRow, { borderBottomColor: palette.raised }]}
+        >
+          <View style={styles.syncLeft}>
+            <View
+              style={[
+                styles.syncDot,
+                { backgroundColor: offline.isOnline ? palette.success : palette.warning },
+              ]}
+            />
+            <Text style={[styles.syncText, { color: palette.text }]}>
+              {offline.isOnline
+                ? syncTime
+                  ? `Koneksi aktif · ${syncTime}`
+                  : "Koneksi aktif"
+                : "Sedang offline"}
+              {offline.queue.length > 0 ? ` (${offline.queue.length} antrean)` : ""}
+            </Text>
+          </View>
+          {offline.queue.length > 0 ? <ChevronRight size={18} color={palette.caption} /> : null}
+        </Pressable>
+
+        <TouchableOpacity
+          activeOpacity={0.78}
+          accessibilityRole="button"
+          disabled={refreshingCatalog}
+          onPress={() => void refreshCatalog()}
+          style={[styles.syncRow, { borderBottomColor: palette.raised }]}
+        >
+          <Text style={[styles.syncText, { color: palette.text }]}>Perbarui katalog HP</Text>
+          {refreshingCatalog ? (
+            <ActivityIndicator size="small" color={palette.primary} />
+          ) : (
+            <ChevronRight size={18} color={palette.caption} />
+          )}
+        </TouchableOpacity>
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: highContrast }}
+          onPress={() => setHighContrast(!highContrast)}
+          style={styles.syncSwitchRow}
+        >
+          <Text style={[styles.syncText, { color: palette.text }]}>Mode kontras tinggi</Text>
+          <View style={[styles.toggle, { backgroundColor: highContrast ? palette.primary : palette.borderStrong }]}>
+            <View
+              style={[
+                styles.toggleKnob,
+                {
+                  backgroundColor: "#FFFFFF",
+                  alignSelf: highContrast ? "flex-end" : "flex-start",
+                },
+              ]}
+            />
+          </View>
+        </Pressable>
+      </Card>
+    </AppShell>
+  );
+}
+
+export function ShopInfoScreen() {
+  const queryClient = useQueryClient();
+  const palette = useThemeColors();
+  const { data: session } = authClient.useSession();
+  const isOwner = session?.user.role === "owner";
+  const settingsQuery = useShopSettings();
+
+  const [shopNameDraft, setShopNameDraft] = useState<string | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
+  const [addressDraft, setAddressDraft] = useState<string | null>(null);
+  const [footerDraft, setFooterDraft] = useState<string | null>(null);
+  const [lowStockDraft, setLowStockDraft] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const shopName = shopNameDraft ?? settingsQuery.data?.shop_name ?? "Kyy";
   const phone = phoneDraft ?? settingsQuery.data?.shop_phone ?? "";
@@ -560,13 +732,103 @@ export function ShopSettingsScreen() {
       setAddressDraft(null);
       setFooterDraft(null);
       setLowStockDraft(null);
-      Alert.alert("Pengaturan tersimpan", "Pengaturan toko sudah disimpan.");
+      Alert.alert("Informasi toko tersimpan", "Identitas toko berhasil diperbarui.");
     } catch (error) {
-      Alert.alert("Gagal menyimpan pengaturan", errorMessage(error));
+      Alert.alert("Gagal menyimpan informasi toko", errorMessage(error));
     } finally {
       setSaving(false);
     }
   }
+
+  return (
+    <AppShell
+      screen="shop-info"
+      title="Informasi toko"
+      refreshing={settingsQuery.isRefetching}
+      onRefresh={() => void settingsQuery.refetch()}
+      stickyFooter={
+        isOwner ? (
+          <Button label="Simpan informasi toko" pill fullWidth loading={saving} onPress={() => void saveSettings()} />
+        ) : undefined
+      }
+    >
+      <Card>
+        <Field label="Nama toko" value={shopName} onChangeText={setShopNameDraft} editable={isOwner} />
+        <Field
+          label="Nomor HP toko"
+          value={phone}
+          onChangeText={setPhoneDraft}
+          keyboardType="phone-pad"
+          editable={isOwner}
+          placeholder="08..."
+        />
+        <Field
+          label="Alamat toko"
+          value={address}
+          onChangeText={setAddressDraft}
+          editable={isOwner}
+          placeholder="Alamat toko pada struk"
+        />
+        <Field
+          label="Footer struk"
+          value={footer}
+          onChangeText={setFooterDraft}
+          editable={isOwner}
+          multiline
+          placeholder="Catatan terima kasih atau garansi servis"
+          keyboardScrollOffset={84}
+        />
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: lowStockReminder }}
+          disabled={!isOwner}
+          onPress={() => setLowStockDraft(!lowStockReminder)}
+          style={styles.syncSwitchRow}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.toggleTitle, { color: palette.text }]}>Peringatan stok minim</Text>
+            <Text style={[styles.sub, { color: palette.caption }]}>Tampilkan pengingat stok habis dan menipis</Text>
+          </View>
+          <View style={[styles.toggle, { backgroundColor: lowStockReminder ? palette.primary : palette.borderStrong }]}>
+            <View
+              style={[
+                styles.toggleKnob,
+                {
+                  backgroundColor: "#FFFFFF",
+                  alignSelf: lowStockReminder ? "flex-end" : "flex-start",
+                },
+              ]}
+            />
+          </View>
+        </Pressable>
+
+        {!isOwner ? (
+          <BodyText muted style={{ fontSize: 13 }}>
+            Hanya pemilik toko yang dapat mengubah informasi toko.
+          </BodyText>
+        ) : null}
+      </Card>
+    </AppShell>
+  );
+}
+
+export function TechniciansScreen() {
+  const queryClient = useQueryClient();
+  const palette = useThemeColors();
+  const { data: session } = authClient.useSession();
+  const isOwner = session?.user.role === "owner";
+  const techniciansQuery = useTechnicians(isOwner);
+
+  const [techModal, setTechModal] = useState(false);
+  const [techName, setTechName] = useState("");
+  const [techUsername, setTechUsername] = useState("");
+  const [techPhone, setTechPhone] = useState("");
+  const [techPassword, setTechPassword] = useState("");
+  const [savingTech, setSavingTech] = useState(false);
+  const techUsernameRef = useRef<TextInputRef>(null);
+  const techPhoneRef = useRef<TextInputRef>(null);
+  const techPasswordRef = useRef<TextInputRef>(null);
 
   async function addTechnician() {
     if (savingTech) return;
@@ -589,7 +851,7 @@ export function ShopSettingsScreen() {
       setTechPassword("");
       setTechModal(false);
       await queryClient.invalidateQueries({ queryKey: ["technicians"] });
-      Alert.alert("Teknisi ditambahkan", "Akun teknisi baru siap digunakan untuk masuk.");
+      Alert.alert("Teknisi ditambahkan", "Akun teknisi baru siap digunakan.");
     } catch (error) {
       Alert.alert("Gagal menambah teknisi", errorMessage(error));
     } finally {
@@ -610,163 +872,59 @@ export function ShopSettingsScreen() {
 
   return (
     <AppShell
-      screen="shop-settings"
-      eyebrow="Lainnya & pengaturan"
-      title="Pengaturan toko"
-      description="Identitas toko untuk struk, aksesibilitas tampilan, akun teknisi, dan menu lain."
-      refreshing={settingsQuery.isRefetching}
+      screen="technicians"
+      title="Akun teknisi"
+      headerRight={
+        isOwner ? <Button label="Tambah" icon={Plus} compact pill onPress={() => setTechModal(true)} /> : undefined
+      }
+      refreshing={techniciansQuery.isRefetching}
       onRefresh={() => {
-        void settingsQuery.refetch();
         if (isOwner) void techniciansQuery.refetch();
       }}
     >
-      <Card>
-        <SectionTitle title="Pintasan cepat" />
-        <View style={styles.wrapRow}>
-          <Button label="Laporan & ekspor" variant="secondary" compact onPress={() => router.push(route("reports"))} />
-          <Button label="Profil saya" variant="secondary" compact onPress={() => router.push(route("profile"))} />
-          <Button label="Jasa servis" variant="secondary" compact onPress={() => router.push(route("services"))} />
-          <Button label="Pelanggan" variant="secondary" compact onPress={() => router.push(route("customers"))} />
-          <Button label="Riwayat pindai" variant="secondary" compact onPress={() => router.push(route("scan-history"))} />
-          <Button label="Catatan koreksi" variant="secondary" compact onPress={() => router.push(route("learning-summary"))} />
-        </View>
-      </Card>
-
-      <Card>
-        <View style={styles.sectionHeading}>
-          <SectionTitle title="Informasi toko" />
-          <Chip label="LOGIX" selected small />
-        </View>
-        <View style={styles.fields}>
-          <Field label="Nama toko" value={shopName} onChangeText={setShopNameDraft} editable={isOwner} />
-          <Field label="Nomor HP toko" value={phone} onChangeText={setPhoneDraft} keyboardType="phone-pad" editable={isOwner} placeholder="08..." />
-        </View>
-        <Field label="Alamat toko" value={address} onChangeText={setAddressDraft} editable={isOwner} placeholder="Alamat toko yang dicetak di struk" />
-        <Field
-          label="Footer struk"
-          value={footer}
-          onChangeText={setFooterDraft}
-          editable={isOwner}
-          multiline
-          placeholder="Catatan terima kasih atau garansi servis"
-          keyboardScrollOffset={84}
+      {!isOwner ? (
+        <StateView kind="empty" title="Khusus pemilik toko" message="Pengelolaan akun teknisi hanya tersedia untuk pemilik." />
+      ) : techniciansQuery.isLoading ? (
+        <StateView kind="loading" title="Memuat daftar akun" />
+      ) : techniciansQuery.isError ? (
+        <StateView
+          kind="error"
+          title="Gagal memuat akun teknisi"
+          message={errorMessage(techniciansQuery.error)}
+          actionLabel="Coba lagi"
+          onAction={() => void techniciansQuery.refetch()}
         />
-
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: lowStockReminder }}
-          disabled={!isOwner}
-          onPress={() => setLowStockDraft(!lowStockReminder)}
-          style={[styles.toggleRow, { borderBottomColor: palette.border }]}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.toggleTitle, { color: palette.text }]}>Peringatan stok minim</Text>
-            <Text style={[styles.sub, { color: palette.caption }]}>Tampilkan daftar stok habis dan menipis di beranda</Text>
-          </View>
-          <View style={[styles.toggle, { backgroundColor: lowStockReminder ? palette.yellow : palette.border }]}>
-            <View style={[styles.toggleKnob, { backgroundColor: lowStockReminder ? palette.dark : palette.caption, alignSelf: lowStockReminder ? "flex-end" : "flex-start" }]} />
-          </View>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: highContrast }}
-          onPress={() => setHighContrast(!highContrast)}
-          style={[styles.toggleRow, { borderBottomColor: palette.border }]}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.toggleTitle, { color: palette.text }]}>Mode kontras tinggi</Text>
-            <Text style={[styles.sub, { color: palette.caption }]}>Teks lebih pekat, garis tepi tegas, dan bayangan dikurangi</Text>
-          </View>
-          <View style={[styles.toggle, { backgroundColor: highContrast ? palette.yellow : palette.border }]}>
-            <View style={[styles.toggleKnob, { backgroundColor: highContrast ? palette.dark : palette.caption, alignSelf: highContrast ? "flex-end" : "flex-start" }]} />
-          </View>
-        </Pressable>
-
-        {isOwner ? (
-          <Button label="Simpan pengaturan toko" loading={saving} onPress={() => void saveSettings()} />
-        ) : (
-          <BodyText muted style={{ fontSize: 12 }}>
-            Hanya pemilik toko yang dapat mengubah identitas toko.
-          </BodyText>
-        )}
-      </Card>
-
-      {isOwner ? (
+      ) : (
         <Card>
-          <SectionTitle title="Pengelolaan akun teknisi" action="Tambah teknisi" onAction={() => setTechModal(true)} />
-          {techniciansQuery.isLoading ? (
-            <StateView kind="loading" title="Memuat daftar akun" />
-          ) : (
-            technicians.map((item) => (
-              <View key={item.id} style={[styles.technician, { borderBottomColor: palette.border }]}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
-                  <Text style={[styles.sub, { color: palette.caption }]}>@{item.username || item.email.split("@")[0]}</Text>
-                </View>
-                <View style={{ alignItems: "flex-end", gap: 4 }}>
-                  <Text style={[styles.sub, { color: palette.textSecondary }]}>{item.role === "owner" ? "Pemilik" : "Teknisi"}</Text>
-                  {item.role === "technician" ? (
-                    <Chip
-                      label={item.isActive ? "Aktif" : "Nonaktif"}
-                      tone={item.isActive ? "success" : "warning"}
-                      small
-                      onPress={() => void toggleTechnician(item.id, item.isActive)}
-                    />
-                  ) : (
-                    <Chip label="Pemilik" tone="success" small />
-                  )}
-                </View>
+          <SectionTitle title={`${technicians.length} akun terdaftar`} />
+          {technicians.map((item, idx) => (
+            <View
+              key={item.id}
+              style={[
+                styles.technician,
+                idx < technicians.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+              ]}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
+                <Text style={[styles.sub, { color: palette.caption }]}>
+                  @{item.username || item.email.split("@")[0]} · {item.role === "owner" ? "Pemilik" : "Teknisi"}
+                </Text>
               </View>
-            ))
-          )}
-          <Button label="Tambah akun teknisi" icon={Plus} variant="secondary" onPress={() => setTechModal(true)} />
+              {item.role === "technician" ? (
+                <Chip
+                  label={item.isActive ? "Aktif" : "Nonaktif"}
+                  tone={item.isActive ? "success" : "warning"}
+                  small
+                  onPress={() => void toggleTechnician(item.id, item.isActive)}
+                />
+              ) : (
+                <Chip label="Pemilik" tone="success" small />
+              )}
+            </View>
+          ))}
         </Card>
-      ) : null}
-
-      <Card>
-        <SectionTitle title="Sinkronisasi & salinan lokal" />
-        <Callout
-          title={offline.isOnline ? "Koneksi aktif" : "Sedang offline"}
-          message={
-            offline.lastSyncedAt
-              ? `Terakhir diperbarui: ${formatDateTime(offline.lastSyncedAt)}.`
-              : "Salinan lokal akan terisi otomatis saat layar data dibuka."
-          }
-          tone={offline.isOnline ? "success" : "warning"}
-        />
-        <Pressable accessibilityRole="button" onPress={() => router.push(route("offline-queue"))} style={[styles.keyRow, { borderBottomColor: palette.border }]}>
-          <Text style={[styles.rowTitle, { color: palette.text }]}>Antrean transaksi offline</Text>
-          <Text style={[styles.linkText, { color: palette.primary }]}>{offline.queue.length} menunggu</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => router.push(route("reports"))} style={[styles.keyRow, { borderBottomColor: palette.border }]}>
-          <Text style={[styles.rowTitle, { color: palette.text }]}>Ekspor arsip CSV</Text>
-          <Text style={[styles.linkText, { color: palette.primary }]}>Buka laporan</Text>
-        </Pressable>
-        <Button
-          label="Perbarui katalog referensi HP"
-          variant="secondary"
-          loading={refreshingCatalog}
-          onPress={() => void refreshCatalog()}
-        />
-      </Card>
-
-      <Card>
-        <SectionTitle title="Akun & sesi" action="Edit profil" onAction={() => router.push(route("profile"))} />
-        <View style={styles.accountSummary}>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
-              {session?.user.name ?? "Pengguna"}
-            </Text>
-            <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={1}>
-              @{displayUsername(session?.user)}
-            </Text>
-          </View>
-          <Chip label={isOwner ? "PEMILIK" : "TEKNISI"} tone="success" small />
-        </View>
-        <SignOutButton />
-        <DeleteAccountButton />
-      </Card>
+      )}
 
       <Modal
         visible={techModal}
@@ -779,7 +937,7 @@ export function ShopSettingsScreen() {
         }}
       >
         <ModalKeyboardFrame>
-          <View style={[styles.modalCard, { borderColor: palette.focus, backgroundColor: palette.raised }]}>
+          <View style={[styles.modalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
             <Text style={[styles.modalTitle, { color: palette.text }]}>Tambah akun teknisi</Text>
             <Field
               label="Nama teknisi"
@@ -792,7 +950,7 @@ export function ShopSettingsScreen() {
             />
             <Field
               inputRef={techUsernameRef}
-              label="Username login"
+              label="Username"
               value={techUsername}
               onChangeText={setTechUsername}
               autoCapitalize="none"
@@ -815,11 +973,12 @@ export function ShopSettingsScreen() {
             />
             <Field
               inputRef={techPasswordRef}
-              label="Kata sandi awal (min 8 karakter)"
+              label="Kata sandi awal"
               value={techPassword}
               onChangeText={setTechPassword}
               secureTextEntry
               autoCapitalize="none"
+              placeholder="Minimal 8 karakter"
               returnKeyType="done"
               keyboardScrollOffset={88}
               onSubmitEditing={() => void addTechnician()}
@@ -828,12 +987,13 @@ export function ShopSettingsScreen() {
               <Button
                 label="Batal"
                 variant="ghost"
+                compact
                 onPress={() => {
                   Keyboard.dismiss();
                   setTechModal(false);
                 }}
               />
-              <Button label="Buat akun teknisi" loading={savingTech} onPress={() => void addTechnician()} />
+              <Button label="Buat akun" compact pill loading={savingTech} onPress={() => void addTechnician()} />
             </View>
           </View>
         </ModalKeyboardFrame>
@@ -845,41 +1005,144 @@ export function ShopSettingsScreen() {
 const styles = StyleSheet.create({
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chart: { height: 170, flexDirection: "row", gap: 8, alignItems: "flex-end", paddingTop: 10 },
-  barColumn: { flex: 1, alignItems: "center", gap: 6, height: "100%", justifyContent: "flex-end" },
-  barTrack: { flex: 1, width: "100%", maxWidth: 32, justifyContent: "flex-end", borderBottomWidth: 1 },
-  bar: { minHeight: 4, width: "100%", borderTopLeftRadius: 6, borderTopRightRadius: 6 },
-  chartLabel: { fontFamily: "monospace", fontSize: 10 },
-  sub: { fontSize: 12, lineHeight: 17 },
+  sub: { fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
   keyRow: {
-    minHeight: 48,
+    minHeight: 50,
     paddingVertical: 8,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  rowTitle: { fontSize: 13, fontWeight: "700" },
-  profileHead: { flexDirection: "row", alignItems: "center", gap: 12 },
-  avatar: { width: 58, height: 58, borderRadius: 29, borderWidth: 1, overflow: "hidden", alignItems: "center", justifyContent: "center" },
-  avatarImage: { width: 58, height: 58 },
-  avatarText: { fontWeight: "800", fontSize: 16 },
-  profileActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
-  profileName: { fontSize: 17, fontWeight: "800" },
-  aboutRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  accountSummary: { flexDirection: "row", alignItems: "center", gap: 10 },
-  sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  fields: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  toggleRow: {
-    minHeight: 58,
+  rowTitle: { fontSize: 14, fontWeight: "700" },
+  profileCenter: {
+    alignItems: "center",
+    gap: 4,
     paddingVertical: 8,
+  },
+  avatarAnchor: {
+    position: "relative",
+    marginBottom: 4,
+  },
+  profileAvatar: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileAvatarImage: { width: 84, height: 84 },
+  profileAvatarInitial: { color: "#FFFFFF", fontSize: 32, fontWeight: "600" },
+  cameraBadge: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileDisplayName: { fontSize: 20, fontWeight: "700" },
+  profileHandle: { fontSize: 13, fontWeight: "500" },
+  groupedFieldsCard: {
+    paddingVertical: 6,
+    gap: 0,
+  },
+  inlineFieldGroup: {
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    gap: 2,
+  },
+  inlineFieldGroupLast: {
+    paddingVertical: 10,
+    gap: 2,
+  },
+  inlineLabel: { fontSize: 12, fontWeight: "500" },
+  inlineValueInput: {
+    fontSize: 16,
+    fontWeight: "600",
+    paddingVertical: 4,
+  },
+  securityCard: {
+    paddingVertical: 12,
+    gap: 2,
+  },
+  groupCaption: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginBottom: 4,
+  },
+  secRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: 1,
+  },
+  secRowText: { fontSize: 15, fontWeight: "600" },
+  hubProfileCard: {
+    paddingVertical: 12,
+  },
+  hubProfileRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  toggleTitle: { fontSize: 14, fontWeight: "700" },
+  hubAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  hubAvatarImg: { width: 46, height: 46 },
+  hubAvatarInitial: { color: "#FFFFFF", fontSize: 18, fontWeight: "600" },
+  hubName: { fontSize: 16, fontWeight: "700" },
+  menuGroupCard: {
+    paddingVertical: 6,
+    gap: 0,
+  },
+  hubMenuRow: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  hubIconTile: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  hubMenuText: { flex: 1, fontSize: 15, fontWeight: "600" },
+  syncCard: {
+    paddingVertical: 14,
+    gap: 4,
+  },
+  syncRow: {
+    minHeight: 48,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  syncSwitchRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  syncLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
+  syncDot: { width: 8, height: 8, borderRadius: 4 },
+  syncText: { fontSize: 15, fontWeight: "600" },
+  toggleTitle: { fontSize: 14, fontWeight: "600" },
   toggle: { width: 44, height: 26, borderRadius: 13, padding: 3, justifyContent: "center" },
   toggleKnob: { width: 20, height: 20, borderRadius: 10 },
   technician: {
@@ -888,9 +1151,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  linkText: { fontSize: 12, fontWeight: "700" },
-  modalCard: { padding: space[4], gap: space[3], borderRadius: radius.sheet, borderWidth: 1 },
-  modalTitle: { fontSize: 19, fontWeight: "800" },
+  profileActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
+  modalCard: { padding: space[5], gap: space[3], borderRadius: radius.sheet, borderWidth: 1 },
+  modalTitle: { fontSize: 18, fontWeight: "700" },
 });

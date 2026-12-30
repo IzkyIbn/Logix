@@ -27,7 +27,10 @@ import {
   type ViewRef,
 } from "@/lib/keyboard-scroll";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
+import { formatDigitsWithDots } from "@/features/logix/types";
 import { colors, radius, shadows, space, type } from "@/theme/tokens";
+
+export { formatDigitsWithDots };
 
 export function Card({
   children,
@@ -37,27 +40,24 @@ export function Card({
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
-  tone?: "light" | "dark" | "yellow";
+  tone?: "light" | "dark" | "teal";
   flat?: boolean;
 }) {
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
-  const bg =
-    tone === "dark" ? palette.dark : tone === "yellow" ? palette.yellow : palette.surface;
-  const border =
-    tone === "dark"
-      ? palette.darkLine
-      : tone === "yellow"
-        ? palette.yellow
-        : highContrast
-          ? palette.borderStrong
-          : palette.border;
+  const isHero = tone === "dark" || tone === "teal";
+  const bg = isHero ? palette.primary : palette.surface;
+  const border = isHero
+    ? palette.primary
+    : highContrast
+      ? palette.borderStrong
+      : palette.border;
   return (
     <View
       style={[
         styles.card,
         { backgroundColor: bg, borderColor: border },
-        !flat && !highContrast && tone === "light" && shadows.card,
+        !flat && !highContrast && !isHero && shadows.card,
         style,
       ]}
     >
@@ -81,18 +81,18 @@ export function SectionTitle({
 }) {
   const palette = useThemeColors();
   const titleColor = tone === "dark" ? palette.darkText : palette.text;
-  const actionColor = tone === "dark" ? palette.yellow : palette.yellowText;
+  const actionColor = tone === "dark" ? palette.darkCaption : palette.caption;
   return (
     <View style={styles.sectionHead}>
       <View style={styles.sectionTitleGroup}>
-        <Text style={[styles.sectionLabel, { color: titleColor }]}>{title.toUpperCase()}</Text>
+        <Text style={[styles.sectionLabel, { color: titleColor }]}>{title}</Text>
         {count !== undefined ? (
           <View
             style={[
               styles.countBadge,
               {
-                borderColor: tone === "dark" ? palette.darkLine : palette.borderStrong,
-                backgroundColor: tone === "dark" ? "transparent" : palette.surface,
+                borderColor: tone === "dark" ? palette.darkLine : palette.border,
+                backgroundColor: tone === "dark" ? "transparent" : palette.raised,
               },
             ]}
           >
@@ -131,54 +131,54 @@ export function Button({
   variant = "primary",
   disabled = false,
   compact = false,
+  pill = false,
   fullWidth = false,
   loading = false,
 }: {
   label: string;
   onPress?: () => void;
   icon?: LucideIcon;
-  variant?: "primary" | "secondary" | "ghost" | "danger" | "dark";
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "dangerSolid" | "dark";
   disabled?: boolean;
   compact?: boolean;
+  pill?: boolean;
   fullWidth?: boolean;
   loading?: boolean;
 }) {
   const palette = useThemeColors();
   const isDisabled = disabled || loading;
   const fg =
-    variant === "primary"
-      ? palette.text
-      : variant === "dark"
-        ? palette.yellow
-        : variant === "danger"
-          ? palette.danger
-          : variant === "secondary"
-            ? palette.yellowText
-            : palette.textSecondary;
-  const bg =
-    variant === "primary"
-      ? palette.yellow
-      : variant === "dark"
-        ? palette.dark
+    variant === "primary" || variant === "dark" || variant === "dangerSolid"
+      ? "#FFFFFF"
+      : variant === "danger"
+        ? palette.danger
         : variant === "secondary"
-          ? palette.yellowSoft
+          ? palette.primary
+          : palette.textSecondary;
+  const bg =
+    variant === "primary" || variant === "dark"
+      ? palette.primary
+      : variant === "dangerSolid"
+        ? palette.danger
+        : variant === "secondary"
+          ? palette.tealSoft
           : variant === "danger"
             ? palette.dangerSoft
             : palette.raised;
   const border =
-    variant === "primary"
-      ? palette.yellow
-      : variant === "dark"
-        ? palette.dark
+    variant === "primary" || variant === "dark"
+      ? palette.primary
+      : variant === "dangerSolid"
+        ? palette.danger
         : variant === "secondary"
-          ? `${palette.yellow}AA`
+          ? `${palette.primary}22`
           : variant === "danger"
-            ? `${palette.danger}55`
-            : palette.borderStrong;
+            ? `${palette.danger}33`
+            : palette.border;
 
   return (
     <TouchableOpacity
-      activeOpacity={0.78}
+      activeOpacity={0.8}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
@@ -186,6 +186,7 @@ export function Button({
       style={[
         styles.button,
         compact && styles.buttonCompact,
+        pill && styles.buttonPill,
         fullWidth && styles.buttonFullWidth,
         { backgroundColor: bg, borderColor: border },
         isDisabled && styles.disabled,
@@ -194,7 +195,7 @@ export function Button({
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : Icon ? (
-        <Icon size={compact ? 15 : 18} color={fg} strokeWidth={2.3} />
+        <Icon size={compact ? 15 : 17} color={fg} strokeWidth={2.2} />
       ) : null}
       <Text style={[styles.buttonText, compact && styles.buttonTextCompact, { color: fg }]} numberOfLines={1}>
         {label}
@@ -207,59 +208,63 @@ export function Chip({
   label,
   selected = false,
   tone = "default",
+  dotColor,
   onPress,
   small = false,
 }: {
   label: string;
   selected?: boolean;
   tone?: "default" | "warning" | "success" | "danger" | "purple";
+  dotColor?: string;
   onPress?: () => void;
   small?: boolean;
 }) {
   const palette = useThemeColors();
-  const fg =
-    tone === "warning"
+  const fg = selected
+    ? "#FFFFFF"
+    : tone === "warning"
       ? palette.warning
       : tone === "success"
         ? palette.success
         : tone === "danger"
           ? palette.danger
           : tone === "purple"
-            ? palette.yellow
-            : selected
-              ? palette.yellowText
-              : palette.textSecondary;
-  const bg =
-    tone === "warning"
+            ? palette.primary
+            : palette.textSecondary;
+  const bg = selected
+    ? palette.primary
+    : tone === "warning"
       ? palette.warningSoft
       : tone === "success"
         ? palette.successSoft
         : tone === "danger"
           ? palette.dangerSoft
           : tone === "purple"
-            ? palette.dark
-            : selected
-              ? palette.yellowSoft
-              : palette.raised;
-  const border =
-    tone === "warning"
-      ? `${palette.warning}44`
+            ? palette.tealSoft
+            : palette.raised;
+  const border = selected
+    ? palette.primary
+    : tone === "warning"
+      ? `${palette.warning}2A`
       : tone === "success"
-        ? `${palette.success}44`
+        ? `${palette.success}2A`
         : tone === "danger"
-          ? `${palette.danger}44`
+          ? `${palette.danger}2A`
           : tone === "purple"
-            ? palette.dark
-            : selected
-              ? palette.yellow
-              : palette.border;
+            ? `${palette.primary}2A`
+            : palette.border;
 
   const chipStyle = [
     styles.chip,
     { borderColor: border, backgroundColor: bg },
     small && styles.chipSmall,
   ];
-  const content = <Text style={[styles.chipText, { color: fg }, small && styles.chipSmallText]}>{label}</Text>;
+  const content = (
+    <View style={styles.chipInner}>
+      {dotColor ? <View style={[styles.chipDot, { backgroundColor: selected ? "#FFFFFF" : dotColor }]} /> : null}
+      <Text style={[styles.chipText, { color: fg }, small && styles.chipSmallText]}>{label}</Text>
+    </View>
+  );
   return onPress ? (
     <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={chipStyle}>
       {content}
@@ -299,20 +304,22 @@ export function Field({
   const keyboardScroll = useKeyboardScroll();
   const containerRef = useRef<ViewRef>(null);
   const [revealed, setRevealed] = useState(false);
+  const [focused, setFocused] = useState(false);
   const isPasswordField = Boolean(secureTextEntry);
   const scrollExtra = keyboardScrollOffset ?? (multiline ? 64 : 48);
+  const borderColor = focused ? palette.focus : palette.borderStrong;
 
   return (
     <View ref={containerRef} style={styles.fieldWrap}>
       <View style={styles.fieldLabelRow}>
-        <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
+        <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label}</Text>
         {rightHint ? <Text style={[styles.fieldHint, { color: palette.caption }]}>{rightHint}</Text> : null}
       </View>
       {isPasswordField ? (
         <View
           style={[
             styles.passwordRow,
-            { backgroundColor: palette.bg, borderColor: palette.borderStrong },
+            { backgroundColor: palette.surface, borderColor },
           ]}
         >
           <TextInput
@@ -321,14 +328,16 @@ export function Field({
             value={value}
             onChangeText={onChangeText}
             placeholder={placeholder}
-            placeholderTextColor={palette.textMuted}
+            placeholderTextColor={palette.placeholder}
             keyboardType={keyboardType}
             secureTextEntry={!revealed}
             onFocus={(event) => {
+              setFocused(true);
               keyboardScroll?.onInputFocus(containerRef.current, scrollExtra);
               onFocus?.(event);
             }}
             onBlur={(event) => {
+              setFocused(false);
               keyboardScroll?.onInputBlur(containerRef.current);
               onBlur?.(event);
             }}
@@ -343,9 +352,9 @@ export function Field({
             style={styles.eyeBtn}
           >
             {revealed ? (
-              <EyeOff size={19} color={palette.textSecondary} strokeWidth={2.2} />
+              <EyeOff size={19} color={palette.textSecondary} strokeWidth={2.1} />
             ) : (
-              <Eye size={19} color={palette.textSecondary} strokeWidth={2.2} />
+              <Eye size={19} color={palette.textSecondary} strokeWidth={2.1} />
             )}
           </TouchableOpacity>
         </View>
@@ -356,15 +365,17 @@ export function Field({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={palette.textMuted}
+          placeholderTextColor={palette.placeholder}
           keyboardType={keyboardType}
           multiline={multiline}
           textAlignVertical={multiline ? "top" : "center"}
           onFocus={(event) => {
+            setFocused(true);
             keyboardScroll?.onInputFocus(containerRef.current, scrollExtra);
             onFocus?.(event);
           }}
           onBlur={(event) => {
+            setFocused(false);
             keyboardScroll?.onInputBlur(containerRef.current);
             onBlur?.(event);
           }}
@@ -374,7 +385,7 @@ export function Field({
           }}
           style={[
             styles.input,
-            { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
+            { color: palette.text, backgroundColor: palette.surface, borderColor },
             multiline && styles.inputMulti,
           ]}
           {...inputProps}
@@ -401,7 +412,7 @@ export function StatCard({
   const { highContrast } = useAccessibility();
   const color =
     tone === "warning"
-      ? palette.orangeText
+      ? palette.warning
       : tone === "success"
         ? palette.success
         : tone === "danger"
@@ -409,7 +420,7 @@ export function StatCard({
           : palette.text;
   const inner = (
     <>
-      <Text style={[styles.statLabel, { color: palette.caption }]}>{label.toUpperCase()}</Text>
+      <Text style={[styles.statLabel, { color: palette.caption }]}>{label}</Text>
       <Text style={[styles.statValue, { color }]}>{value}</Text>
       {note ? <Text style={[styles.statNote, { color: palette.textSecondary }]}>{note}</Text> : null}
     </>
@@ -439,7 +450,7 @@ export function Divider({ tone = "light" }: { tone?: "light" | "dark" }) {
     <View
       style={[
         styles.divider,
-        { backgroundColor: tone === "dark" ? palette.darkLine : palette.border },
+        { backgroundColor: tone === "dark" ? palette.darkLine : palette.raised },
       ]}
     />
   );
@@ -461,18 +472,18 @@ export function Callout({
       : tone === "danger"
         ? palette.danger
         : tone === "info"
-          ? palette.yellowText
-          : palette.orangeText;
+          ? palette.primary
+          : palette.warning;
   const bg =
     tone === "success"
       ? palette.successSoft
       : tone === "danger"
         ? palette.dangerSoft
         : tone === "info"
-          ? palette.yellowSoft
-          : palette.orangeSoft;
+          ? palette.tealSoft
+          : palette.warningSoft;
   return (
-    <View style={[styles.callout, { borderColor: `${accent}33`, backgroundColor: bg }]}>
+    <View style={[styles.callout, { borderColor: `${accent}2B`, backgroundColor: bg }]}>
       <Text style={[styles.calloutTitle, { color: accent }]}>{title}</Text>
       <Text style={[styles.calloutBody, { color: palette.textSecondary }]}>{message}</Text>
     </View>
@@ -506,7 +517,7 @@ export function StateView({
   return (
     <Card style={styles.stateBox}>
       {kind === "loading" ? (
-        <ActivityIndicator size="small" color={palette.dark} />
+        <ActivityIndicator size="small" color={palette.primary} />
       ) : kind === "error" ? (
         <AlertCircle size={24} color={palette.danger} />
       ) : (
@@ -520,6 +531,7 @@ export function StateView({
           icon={kind === "error" ? RefreshCw : undefined}
           variant={kind === "error" ? "secondary" : "primary"}
           compact
+          pill
           onPress={onAction}
         />
       ) : null}
@@ -541,7 +553,7 @@ export function SmallTextInput({
     <TextInput
       ref={inputRef}
       accessibilityLabel={accessibilityLabel}
-      placeholderTextColor={palette.textMuted}
+      placeholderTextColor={palette.placeholder}
       onFocus={(event) => {
         keyboardScroll?.onInputFocus(inputRef.current);
         onFocus?.(event);
@@ -552,7 +564,7 @@ export function SmallTextInput({
       }}
       style={[
         styles.smallInput,
-        { borderColor: palette.borderStrong, color: palette.text, backgroundColor: palette.bg },
+        { borderColor: palette.borderStrong, color: palette.text, backgroundColor: palette.surface },
         style,
       ]}
       {...props}
@@ -608,7 +620,7 @@ export function ModalKeyboardFrame({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   modalKeyboardRoot: {
     flex: 1,
-    backgroundColor: "rgba(33,33,33,0.58)",
+    backgroundColor: "rgba(20,24,31,0.52)",
   },
   modalKeyboardFlex: {
     flex: 1,
@@ -646,16 +658,16 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   sectionLabel: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: "700",
-    letterSpacing: 0.5,
+    letterSpacing: -0.1,
   },
   countBadge: {
-    minWidth: 22,
-    height: 20,
-    borderRadius: radius.chip,
+    minWidth: 24,
+    height: 22,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -667,15 +679,15 @@ const styles = StyleSheet.create({
   linkHit: {
     minHeight: 44,
     justifyContent: "center",
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
   },
   linkText: {
-    fontSize: 12,
-    fontWeight: "700",
+    fontSize: 13,
+    fontWeight: "600",
   },
   body: {
     fontSize: type.body,
-    lineHeight: 21,
+    lineHeight: 20,
   },
   button: {
     minHeight: 48,
@@ -691,6 +703,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: 14,
   },
+  buttonPill: {
+    borderRadius: radius.pill,
+  },
   buttonFullWidth: {
     width: "100%",
   },
@@ -698,21 +713,23 @@ const styles = StyleSheet.create({
   buttonText: { fontSize: 14, fontWeight: "700" },
   buttonTextCompact: { fontSize: 13, fontWeight: "700" },
   chip: {
-    minHeight: 34,
-    paddingHorizontal: 11,
+    minHeight: 36,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: radius.chip,
+    borderRadius: radius.pill,
     borderWidth: 1,
     alignSelf: "flex-start",
     justifyContent: "center",
   },
-  chipSmall: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 5 },
-  chipText: { fontSize: 12, fontWeight: "700" },
-  chipSmallText: { fontSize: 11, fontWeight: "700" },
+  chipSmall: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 4 },
+  chipInner: { flexDirection: "row", alignItems: "center", gap: 6 },
+  chipDot: { width: 7, height: 7, borderRadius: 4 },
+  chipText: { fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  chipSmallText: { fontSize: 11, fontWeight: "600", fontVariant: ["tabular-nums"] },
   fieldWrap: { gap: 6, flex: 1, minWidth: 0 },
   fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 },
-  fieldLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4, flexShrink: 1 },
-  fieldHint: { fontSize: 11, flexShrink: 0 },
+  fieldLabel: { fontSize: 13, fontWeight: "600", flexShrink: 1 },
+  fieldHint: { fontSize: 12, flexShrink: 0 },
   input: {
     minHeight: 48,
     paddingHorizontal: 14,
@@ -743,13 +760,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  inputMulti: { minHeight: 96, paddingTop: 12 },
+  inputMulti: { minHeight: 92, paddingTop: 12 },
   statCard: { flex: 1, minWidth: 140, padding: 14, gap: 6, borderRadius: radius.row },
-  statLabel: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
+  statLabel: { fontSize: 12, fontWeight: "600" },
   statValue: { fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
   statNote: { fontSize: 12, lineHeight: 16 },
   divider: { height: 1, width: "100%" },
-  callout: { borderWidth: 1, borderRadius: radius.tile, padding: 12, gap: 4 },
+  callout: { borderWidth: 1, borderRadius: radius.field, padding: 12, gap: 4 },
   calloutTitle: { fontSize: 13, fontWeight: "700" },
   calloutBody: { fontSize: 12, lineHeight: 18 },
   keyValue: { minHeight: 36, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },

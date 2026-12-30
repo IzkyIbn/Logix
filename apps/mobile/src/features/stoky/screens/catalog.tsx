@@ -12,6 +12,7 @@ import {
   ModalKeyboardFrame,
   SectionTitle,
   StateView,
+  formatDigitsWithDots,
 } from "@/components/stoky/ui";
 import { logixApi } from "@/features/logix/api";
 import { useServices } from "@/features/logix/hooks";
@@ -29,6 +30,10 @@ const route = (screen: string, extra?: Record<string, string>) => ({
 
 function cleanDigits(value: string) {
   return value.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
+}
+
+function parseMoney(value: string) {
+  return Number(value.replace(/[^\d]/g, "")) || 0;
 }
 
 export function ServicesScreen() {
@@ -52,7 +57,7 @@ export function ServicesScreen() {
   function openService(service?: ServiceCatalogDto) {
     setEditing(service ?? null);
     setServiceName(service?.name ?? "");
-    setServicePrice(service ? String(service.default_price) : "");
+    setServicePrice(service ? formatDigitsWithDots(String(service.default_price)) : "");
     setMinutes(service?.estimated_minutes ? String(service.estimated_minutes) : "");
     setModal(true);
   }
@@ -64,8 +69,8 @@ export function ServicesScreen() {
     try {
       const payload = {
         name: serviceName.trim(),
-        defaultPrice: Number(servicePrice.replace(/[^\d]/g, "")) || 0,
-        estimatedMinutes: minutes.trim() ? Number(minutes.replace(/[^\d]/g, "")) || null : null,
+        defaultPrice: parseMoney(servicePrice),
+        estimatedMinutes: minutes.trim() ? parseMoney(minutes) || null : null,
       };
       if (editing) await logixApi.updateService(editing.id, payload);
       else await logixApi.createService(payload);
@@ -99,9 +104,10 @@ export function ServicesScreen() {
   return (
     <AppShell
       screen="services"
-      eyebrow="Katalog layanan"
       title="Jasa servis"
-      description="Tarif standar layanan servis untuk mempercepat input di kasir."
+      headerRight={
+        isOwner ? <Button label="Tambah" icon={Plus} compact pill onPress={() => openService()} /> : undefined
+      }
       refreshing={servicesQuery.isRefetching}
       onRefresh={() => void servicesQuery.refetch()}
     >
@@ -117,16 +123,18 @@ export function ServicesScreen() {
         />
       ) : (
         <Card>
-          <SectionTitle
-            title={`${services.length} layanan aktif`}
-            action={isOwner ? "Tambah jasa" : undefined}
-            onAction={isOwner ? () => openService() : undefined}
-          />
+          <SectionTitle title={`${services.length} layanan aktif`} />
           {services.length === 0 ? (
             <BodyText muted>Belum ada jasa servis di katalog.</BodyText>
           ) : (
-            services.map((service) => (
-              <View key={service.id} style={[styles.serviceRow, { borderBottomColor: palette.border }]}>
+            services.map((service, idx) => (
+              <View
+                key={service.id}
+                style={[
+                  styles.serviceRow,
+                  idx < services.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                ]}
+              >
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.serviceName, { color: palette.text }]}>{service.name}</Text>
                   <Text style={[styles.sub, { color: palette.caption }]}>
@@ -153,10 +161,7 @@ export function ServicesScreen() {
             ))
           )}
           <View style={styles.actions}>
-            {isOwner ? (
-              <Button label="Tambah jasa servis" icon={Plus} variant="secondary" onPress={() => openService()} />
-            ) : null}
-            <Button label="Buka kasir servis" onPress={() => router.push(route("cashier"))} />
+            <Button label="Buka kasir servis" pill fullWidth onPress={() => router.push(route("cashier"))} />
           </View>
         </Card>
       )}
@@ -189,9 +194,9 @@ export function ServicesScreen() {
               inputRef={priceRef}
               label="Tarif standar (Rp)"
               value={servicePrice}
-              onChangeText={(v) => setServicePrice(cleanDigits(v))}
+              onChangeText={(v) => setServicePrice(formatDigitsWithDots(v))}
               keyboardType="numeric"
-              placeholder="150000"
+              placeholder="150.000"
               returnKeyType="next"
               submitBehavior="submit"
               onSubmitEditing={() => minutesRef.current?.focus()}
@@ -211,12 +216,13 @@ export function ServicesScreen() {
               <Button
                 label="Batal"
                 variant="ghost"
+                compact
                 onPress={() => {
                   Keyboard.dismiss();
                   setModal(false);
                 }}
               />
-              <Button label="Simpan jasa" loading={saving} onPress={() => void saveService()} />
+              <Button label="Simpan jasa" compact pill loading={saving} onPress={() => void saveService()} />
             </View>
           </View>
         </ModalKeyboardFrame>
@@ -230,14 +236,13 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
   deleteBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
-  modalTitle: { fontSize: 19, fontWeight: "700" },
+  modalTitle: { fontSize: 18, fontWeight: "700" },
   serviceRow: {
     minHeight: 62,
     paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderBottomWidth: 1,
   },
   serviceName: { fontSize: 14, fontWeight: "700" },
   servicePrice: { fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] },

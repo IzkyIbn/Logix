@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -7,15 +7,12 @@ import {
   StyleSheet,
   Text,
   View,
-  type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import Svg, { Circle, Path } from "react-native-svg";
-import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
-import { shadows } from "@/theme/tokens";
-
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+import { useThemeColors } from "@/lib/accessibility-context";
+import { formatRupiah } from "@/features/logix/types";
+import { radius } from "@/theme/tokens";
 
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -42,16 +39,14 @@ export function useReducedMotion(): boolean {
 export function AnimatedReveal({
   children,
   delay = 0,
-  distance = 16,
-  duration = 380,
-  scaleFrom,
+  distance = 12,
+  duration = 280,
   style,
 }: {
   children: ReactNode;
   delay?: number;
   distance?: number;
   duration?: number;
-  scaleFrom?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const reduced = useReducedMotion();
@@ -78,438 +73,358 @@ export function AnimatedReveal({
     outputRange: [distance, 0],
   });
 
-  const scale =
-    scaleFrom !== undefined
-      ? progress.interpolate({
-          inputRange: [0, 1],
-          outputRange: [scaleFrom, 1],
-        })
-      : undefined;
-
   return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: progress,
-          transform: scale ? [{ translateY }, { scale }] : [{ translateY }],
-        },
-      ]}
-    >
+    <Animated.View style={[style, { opacity: progress, transform: [{ translateY }] }]}>
       {children}
     </Animated.View>
   );
 }
 
-export function ProgressRing({
-  size = 54,
-  strokeWidth = 3.5,
-  progress,
-  trackColor = "#DDDDDD",
-  arcColor = "#FDC953",
-  valueText,
-  unitLabel,
-  valueColor = "#1C1C1C",
-  unitColor = "#4A4A4A",
-  compact = false,
+export function ProportionalSplitBar({
+  leftLabel,
+  leftValue,
+  rightLabel,
+  rightValue,
 }: {
-  size?: number;
-  strokeWidth?: number;
-  progress: number;
-  trackColor?: string;
-  arcColor?: string;
-  valueText: string;
-  unitLabel?: string;
-  valueColor?: string;
-  unitColor?: string;
-  compact?: boolean;
+  leftLabel: string;
+  leftValue: number;
+  rightLabel: string;
+  rightValue: number;
 }) {
-  const reduced = useReducedMotion();
-  const clamped = Math.max(0, Math.min(1, progress));
-  const r = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * r;
-  const [animVal] = useState(() => new Animated.Value(reduced ? clamped : 0));
-
-  useEffect(() => {
-    if (reduced) {
-      animVal.setValue(clamped);
-      return;
-    }
-    const anim = Animated.timing(animVal, {
-      toValue: clamped,
-      duration: 720,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: false,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [animVal, clamped, reduced]);
-
-  const strokeDashoffset = animVal.interpolate({
-    inputRange: [0, 1],
-    outputRange: [circumference, 0],
-  });
+  const palette = useThemeColors();
+  const total = Math.max(0, leftValue) + Math.max(0, rightValue);
+  const leftPct = total > 0 ? Math.round((leftValue / total) * 100) : 0;
+  const rightPct = total > 0 ? 100 - leftPct : 0;
 
   return (
-    <View style={styles.ringOuter}>
-      <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-        <Svg width={size} height={size}>
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            stroke={trackColor}
-            strokeWidth={strokeWidth}
-            fill="none"
-          />
-          <AnimatedCircle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            stroke={arcColor}
-            strokeWidth={strokeWidth}
-            strokeDasharray={`${circumference} ${circumference}`}
-            strokeDashoffset={strokeDashoffset}
-            strokeLinecap="round"
-            rotation={-90}
-            origin={`${size / 2}, ${size / 2}`}
-            fill="none"
-          />
-        </Svg>
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <View style={styles.ringCenter}>
-            <Text
-              style={[
-                compact ? styles.ringValueCompact : styles.ringValue,
-                { color: valueColor },
-              ]}
-              numberOfLines={1}
-            >
-              {valueText}
+    <View style={styles.splitWrap}>
+      <View style={styles.splitTrack}>
+        {total > 0 ? (
+          <>
+            {leftPct > 0 ? (
+              <View
+                style={[
+                  styles.splitSeg,
+                  {
+                    flex: Math.max(leftPct, 6),
+                    backgroundColor: palette.mint,
+                  },
+                ]}
+              />
+            ) : null}
+            {rightPct > 0 ? (
+              <View
+                style={[
+                  styles.splitSeg,
+                  {
+                    flex: Math.max(rightPct, 6),
+                    backgroundColor: palette.copper,
+                  },
+                ]}
+              />
+            ) : null}
+          </>
+        ) : (
+          <View style={[styles.splitSeg, { flex: 1, backgroundColor: palette.darkTrack }]} />
+        )}
+      </View>
+      <View style={styles.splitLabels}>
+        <Text style={[styles.splitText, { color: palette.darkCaption }]}>
+          {total > 0 ? `${leftLabel} ${leftPct}%` : `${leftLabel} 0%`}
+        </Text>
+        <Text style={[styles.splitText, { color: palette.darkCaption }]}>
+          {total > 0 ? `${rightLabel} ${rightPct}%` : `${rightLabel} 0%`}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const DAY_NAMES = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+
+function shortDayName(isoDay: string) {
+  const parsed = new Date(`${isoDay}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return isoDay.slice(-2);
+  return DAY_NAMES[parsed.getUTCDay()] ?? isoDay.slice(-2);
+}
+
+export function DailyPulseChart({
+  data,
+  selectedIndex,
+  onSelectIndex,
+}: {
+  data: { day: string; total: number; count: number }[];
+  selectedIndex: number;
+  onSelectIndex: (index: number) => void;
+}) {
+  const palette = useThemeColors();
+  const visible = data.slice(-7);
+  const safeIndex = Math.max(0, Math.min(visible.length - 1, selectedIndex));
+  const picked = visible[safeIndex];
+  const maxVal = Math.max(1, ...visible.map((item) => item.total));
+
+  if (!visible.length) return null;
+
+  return (
+    <View style={styles.pulseWrap}>
+      {picked ? (
+        <View style={styles.pulsePillRow}>
+          <View style={[styles.pulsePill, { backgroundColor: palette.text }]}>
+            <Text style={[styles.pulsePillText, { color: palette.surface }]}>
+              {shortDayName(picked.day)} · {formatRupiah(picked.total)}
             </Text>
           </View>
         </View>
-      </View>
-      {unitLabel ? (
-        <Text style={[compact ? styles.ringUnitCompact : styles.ringUnit, { color: unitColor }]} numberOfLines={1}>
-          {unitLabel}
-        </Text>
       ) : null}
-    </View>
-  );
-}
 
-export function SmoothProgressBar({
-  progress,
-  trackColor,
-  fillColor,
-  height = 6,
-}: {
-  progress: number;
-  trackColor: string;
-  fillColor: string;
-  height?: number;
-}) {
-  const reduced = useReducedMotion();
-  const clamped = Math.max(0.06, Math.min(1, progress));
-  const [trackWidth, setTrackWidth] = useState(120);
-  const [anim] = useState(() => new Animated.Value(reduced ? clamped : 0));
-
-  useEffect(() => {
-    if (reduced) {
-      anim.setValue(clamped);
-      return;
-    }
-    const t = Animated.timing(anim, {
-      toValue: clamped,
-      duration: 720,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: true,
-    });
-    t.start();
-    return () => t.stop();
-  }, [anim, clamped, reduced]);
-
-  // Scale from left edge using translateX + scaleX (GPU transform only).
-  const translateX = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-trackWidth / 2, 0],
-  });
-
-  return (
-    <View
-      onLayout={(e) => {
-        const w = e.nativeEvent.layout.width;
-        if (w > 0) setTrackWidth(w);
-      }}
-      style={[styles.barTrack, { height, borderRadius: height / 2, backgroundColor: trackColor }]}
-    >
-      <Animated.View
-        style={{
-          width: trackWidth,
-          height,
-          borderRadius: height / 2,
-          backgroundColor: fillColor,
-          transform: [{ translateX }, { scaleX: anim }],
-        }}
-      />
-    </View>
-  );
-}
-
-function buildFolderPath(width: number, height: number, activeSide: "left" | "right"): string {
-  const w = Math.max(240, width);
-  const h = Math.max(160, height);
-  const r = 24;
-  const tabH = 54;
-  const c = 18;
-  const tabW = Math.round(w * 0.48);
-
-  if (activeSide === "left") {
-    return [
-      `M 0 ${r}`,
-      `A ${r} ${r} 0 0 1 ${r} 0`,
-      `H ${tabW - r}`,
-      `A ${r} ${r} 0 0 1 ${tabW} ${r}`,
-      `V ${tabH - c}`,
-      `A ${c} ${c} 0 0 0 ${tabW + c} ${tabH}`,
-      `H ${w - r}`,
-      `A ${r} ${r} 0 0 1 ${w} ${tabH + r}`,
-      `V ${h - r}`,
-      `A ${r} ${r} 0 0 1 ${w - r} ${h}`,
-      `H ${r}`,
-      `A ${r} ${r} 0 0 1 0 ${h - r}`,
-      "Z",
-    ].join(" ");
-  }
-
-  const tabX = w - tabW;
-  return [
-    `M 0 ${tabH + r}`,
-    `A ${r} ${r} 0 0 1 ${r} ${tabH}`,
-    `H ${tabX - c}`,
-    `A ${c} ${c} 0 0 0 ${tabX} ${tabH - c}`,
-    `V ${r}`,
-    `A ${r} ${r} 0 0 1 ${tabX + r} 0`,
-    `H ${w - r}`,
-    `A ${r} ${r} 0 0 1 ${w} ${r}`,
-    `V ${h - r}`,
-    `A ${r} ${r} 0 0 1 ${w - r} ${h}`,
-    `H ${r}`,
-    `A ${r} ${r} 0 0 1 0 ${h - r}`,
-    "Z",
-  ].join(" ");
-}
-
-export function FolderTabsCard({
-  activeTab,
-  onChangeTab,
-  leftLabel,
-  rightLabel,
-  rightCount,
-  children,
-}: {
-  activeTab: "left" | "right";
-  onChangeTab: (side: "left" | "right") => void;
-  leftLabel: string;
-  rightLabel: string;
-  rightCount?: number;
-  children: ReactNode;
-}) {
-  const palette = useThemeColors();
-  const { highContrast } = useAccessibility();
-  const [size, setSize] = useState({ width: 358, height: 220 });
-
-  function onLayout(e: LayoutChangeEvent) {
-    const { width, height } = e.nativeEvent.layout;
-    if (Math.abs(width - size.width) > 1 || Math.abs(height - size.height) > 1) {
-      setSize({ width, height });
-    }
-  }
-
-  const path = useMemo(
-    () => buildFolderPath(size.width, size.height, activeTab),
-    [size.width, size.height, activeTab],
-  );
-
-  return (
-    <View onLayout={onLayout} style={[styles.folderOuter, !highContrast && shadows.card]}>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width={size.width} height={size.height}>
-          <Path
-            d={path}
-            fill={palette.surface}
-            stroke={highContrast ? palette.borderStrong : "none"}
-            strokeWidth={highContrast ? 1.5 : 0}
-          />
-        </Svg>
-      </View>
-
-      <View style={styles.folderTabRow}>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeTab === "left" }}
-          onPress={() => onChangeTab("left")}
-          style={styles.folderTabBtn}
-        >
-          <Text
-            style={[
-              activeTab === "left" ? styles.folderTabActive : styles.folderTabInactive,
-              { color: palette.text },
-            ]}
-          >
-            {leftLabel}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeTab === "right" }}
-          onPress={() => onChangeTab("right")}
-          style={styles.folderTabBtn}
-        >
-          <View style={styles.folderRightRow}>
-            <Text
-              style={[
-                activeTab === "right" ? styles.folderTabActive : styles.folderTabInactive,
-                { color: palette.text },
-              ]}
+      <View style={styles.pulseBars}>
+        {visible.map((item, idx) => {
+          const active = idx === safeIndex;
+          const heightPct = item.total > 0 ? Math.max(24, Math.round((item.total / maxVal) * 100)) : 22;
+          const dayLabel = shortDayName(item.day);
+          return (
+            <Pressable
+              key={item.day}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${dayLabel}: ${formatRupiah(item.total)}, ${item.count} transaksi`}
+              onPress={() => onSelectIndex(idx)}
+              style={styles.pulseCol}
             >
-              {rightLabel}
-            </Text>
-            {rightCount !== undefined ? (
-              <View
+              <View style={styles.pulseBarTrack}>
+                <View
+                  style={[
+                    styles.pulseCapsule,
+                    {
+                      height: `${heightPct}%`,
+                      backgroundColor: active ? palette.copper : "#E2E5E3",
+                    },
+                  ]}
+                />
+              </View>
+              <Text
                 style={[
-                  styles.folderCountBadge,
+                  styles.pulseDay,
                   {
-                    borderColor: activeTab === "right" ? palette.borderStrong : "#1C1C1C55",
-                    backgroundColor: activeTab === "right" ? palette.yellowSoft : "transparent",
+                    color: active ? palette.text : palette.caption,
+                    fontWeight: active ? "700" : "500",
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.folderCountText,
-                    { color: activeTab === "right" ? palette.yellowText : palette.text },
-                  ]}
-                >
-                  {rightCount}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        </Pressable>
+                {dayLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
-
-      <View style={styles.folderBody}>{children}</View>
     </View>
   );
 }
 
-export function buildNotchBarPath(width: number, height: number): string {
-  const w = Math.max(300, width);
-  const h = Math.max(64, height);
-  const cx = w / 2;
-  const notchHalf = 48;
-  const dipDepth = 32;
+export function StockHealthBar({
+  safe,
+  low,
+  out,
+  onSelectStatus,
+}: {
+  safe: number;
+  low: number;
+  out: number;
+  onSelectStatus: (status: "Aman" | "Menipis" | "Habis") => void;
+}) {
+  const palette = useThemeColors();
+  const total = safe + low + out;
+  const safePct = total > 0 ? Math.round((safe / total) * 100) : 0;
+  const lowPct = total > 0 ? Math.round((low / total) * 100) : 0;
+  const outPct = total > 0 ? Math.max(0, 100 - safePct - lowPct) : 0;
 
-  return [
-    `M 0 0`,
-    `L ${cx - notchHalf} 0`,
-    `C ${cx - 32} 0, ${cx - 34} ${dipDepth}, ${cx} ${dipDepth}`,
-    `C ${cx + 34} ${dipDepth}, ${cx + 32} 0, ${cx + notchHalf} 0`,
-    `L ${w} 0`,
-    `L ${w} ${h}`,
-    `L 0 ${h}`,
-    `Z`,
-  ].join(" ");
+  return (
+    <View style={styles.healthWrap}>
+      <View style={styles.healthBar}>
+        {total === 0 ? (
+          <View style={[styles.healthSeg, { flex: 1, backgroundColor: palette.raised }]} />
+        ) : (
+          <>
+            {safe > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Filter stok aman: ${safe} barang, ${safePct} persen`}
+                onPress={() => onSelectStatus("Aman")}
+                style={[styles.healthSeg, { flex: Math.max(safePct, 10), backgroundColor: palette.success }]}
+              >
+                {safePct >= 14 ? (
+                  <Text style={styles.healthSegText}>{safePct}%</Text>
+                ) : null}
+              </Pressable>
+            ) : null}
+            {low > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Filter stok menipis: ${low} barang, ${lowPct} persen`}
+                onPress={() => onSelectStatus("Menipis")}
+                style={[styles.healthSeg, { flex: Math.max(lowPct, 10), backgroundColor: palette.warning }]}
+              >
+                {lowPct >= 14 ? (
+                  <Text style={styles.healthSegText}>{lowPct}%</Text>
+                ) : null}
+              </Pressable>
+            ) : null}
+            {out > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Filter stok habis: ${out} barang, ${outPct} persen`}
+                onPress={() => onSelectStatus("Habis")}
+                style={[styles.healthSeg, { flex: Math.max(outPct, 10), backgroundColor: palette.danger }]}
+              >
+                {outPct >= 10 ? (
+                  <Text style={styles.healthSegText}>{outPct}%</Text>
+                ) : null}
+              </Pressable>
+            ) : null}
+          </>
+        )}
+      </View>
+
+      <View style={styles.healthLegend}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelectStatus("Aman")}
+          style={styles.legendHit}
+        >
+          <View style={[styles.legendDot, { backgroundColor: palette.success }]} />
+          <Text style={[styles.legendText, { color: palette.textSecondary }]}>Aman ({safe})</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelectStatus("Menipis")}
+          style={styles.legendHit}
+        >
+          <View style={[styles.legendDot, { backgroundColor: palette.warning }]} />
+          <Text style={[styles.legendText, { color: palette.textSecondary }]}>Menipis ({low})</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelectStatus("Habis")}
+          style={styles.legendHit}
+        >
+          <View style={[styles.legendDot, { backgroundColor: palette.danger }]} />
+          <Text style={[styles.legendText, { color: palette.textSecondary }]}>Habis ({out})</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  ringOuter: {
+  splitWrap: {
+    gap: 8,
+  },
+  splitTrack: {
+    height: 9,
+    flexDirection: "row",
+    gap: 2,
+    borderRadius: radius.pill,
+    overflow: "hidden",
+  },
+  splitSeg: {
+    height: "100%",
+    borderRadius: radius.pill,
+  },
+  splitLabels: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  splitText: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  pulseWrap: {
+    gap: 10,
+  },
+  pulsePillRow: {
+    alignItems: "center",
+  },
+  pulsePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  pulsePillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  pulseBars: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  pulseCol: {
+    flex: 1,
     alignItems: "center",
     gap: 6,
+    minHeight: 44,
   },
-  ringCenter: {
-    flex: 1,
+  pulseBarTrack: {
+    width: 14,
+    height: 68,
+    justifyContent: "flex-end",
+    alignItems: "center",
+  },
+  pulseCapsule: {
+    width: 14,
+    borderRadius: radius.pill,
+  },
+  pulseDay: {
+    fontSize: 12,
+  },
+  healthWrap: {
+    gap: 10,
+  },
+  healthBar: {
+    height: 22,
+    flexDirection: "row",
+    gap: 2,
+    borderRadius: radius.pill,
+    overflow: "hidden",
+  },
+  healthSeg: {
+    height: "100%",
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
   },
-  ringValue: {
-    fontSize: 16,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  ringValueCompact: {
-    fontSize: 13,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  ringUnit: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-  },
-  ringUnitCompact: {
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 0.3,
-    textTransform: "uppercase",
-  },
-  barTrack: {
-    width: "100%",
-    overflow: "hidden",
-  },
-  folderOuter: {
-    width: "100%",
-    position: "relative",
-  },
-  folderTabRow: {
-    height: 54,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  folderTabBtn: {
-    flex: 1,
-    height: 54,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 10,
-  },
-  folderRightRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  folderTabActive: {
-    fontSize: 19,
-    fontWeight: "700",
-    letterSpacing: -0.2,
-  },
-  folderTabInactive: {
-    fontSize: 17,
-    fontWeight: "500",
-  },
-  folderCountBadge: {
-    minWidth: 26,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  folderCountText: {
+  healthSegText: {
+    color: "#FFFFFF",
     fontSize: 11,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  folderBody: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 18,
+  healthLegend: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: 14,
+  },
+  legendHit: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 32,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  legendText: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
 });

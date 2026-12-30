@@ -1,31 +1,54 @@
-import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Alert,
+  Animated,
+  Keyboard,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
-import Svg, { Circle } from "react-native-svg";
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  BarChart3,
-  Boxes,
+  BatteryCharging,
+  Bell,
+  Cable,
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
+  Cpu,
+  Ellipsis,
   FileSpreadsheet,
-  Layers,
+  FolderPlus,
+  Link2,
+  Package,
+  Pencil,
+  Plug,
   Plus,
-  ReceiptText,
-  ScanLine,
-  ShoppingBag,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Smartphone,
   Trash2,
+  X,
 } from "lucide-react-native";
 import {
   AnimatedReveal,
-  FolderTabsCard,
-  ProgressRing,
-  SmoothProgressBar,
+  DailyPulseChart,
+  ProportionalSplitBar,
+  StockHealthBar,
 } from "@/components/logix/design-widgets";
+import { LogixLogo } from "@/components/logix/logo";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
   BodyText,
@@ -39,6 +62,7 @@ import {
   SectionTitle,
   StatCard,
   StateView,
+  formatDigitsWithDots,
 } from "@/components/stoky/ui";
 import { logixApi } from "@/features/logix/api";
 import {
@@ -53,17 +77,17 @@ import {
 import {
   DEFAULT_CATEGORIES,
   PHONE_BRANDS,
-  formatCompactRupiah,
   formatDateTime,
   formatRupiah,
-  formatShortDay,
   statusLabel,
   type ImportPreviewDto,
   type SparepartDto,
+  type TransactionListItem,
 } from "@/features/logix/types";
-import { Dropdown, EntryModal, PartCard } from "@/features/stoky/shared";
+import { Dropdown, EntryModal } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage } from "@/lib/api/client";
+import { authClient } from "@/lib/auth-client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
 import { radius, shadows, space } from "@/theme/tokens";
@@ -72,464 +96,215 @@ function cleanDigits(value: string) {
   return value.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
 }
 
+function parseMoney(value: string) {
+  return Number(value.replace(/[^\d]/g, "")) || 0;
+}
+
+function formatTimeOnly(iso: string) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function transactionHeadline(item: TransactionListItem) {
+  const device = [item.phone_brand, item.phone_model].filter(Boolean).join(" ").trim();
+  if (item.complaint && device) return `${item.complaint} · ${device}`;
+  if (item.complaint) return item.complaint;
+  if (device) return `Servis ${device}`;
+  if (item.customer_name) return item.customer_name;
+  return item.invoice_no;
+}
+
 const route = (name: string, extra?: Record<string, string>) => ({
   pathname: "/[screen]" as const,
   params: { screen: name, ...extra },
 });
 
-function PageFrame({
-  screen,
-  eyebrow,
-  title,
-  description,
-  refreshing,
-  onRefresh,
-  children,
-}: {
-  screen: string;
-  eyebrow: string;
-  title: string;
-  description?: string;
-  refreshing?: boolean;
-  onRefresh?: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <AppShell
-      screen={screen}
-      eyebrow={eyebrow}
-      title={title}
-      description={description}
-      refreshing={refreshing}
-      onRefresh={onRefresh}
-    >
-      {children}
-    </AppShell>
-  );
-}
-
-function RevenueDonut({ services, parts }: { services: number; parts: number }) {
-  const palette = useThemeColors();
-  const total = services + parts;
-  const size = 116;
-  const strokeWidth = 14;
-  const r = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * r;
-  const serviceRatio = total > 0 ? services / total : 0;
-  const serviceDash = circumference * serviceRatio;
-
-  return (
-    <View style={styles.donutWrap}>
-      <Svg width={size} height={size}>
-        <Circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke={total > 0 ? palette.yellow : palette.border}
-          strokeWidth={strokeWidth}
-          fill="none"
-        />
-        {total > 0 ? (
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            stroke={palette.dark}
-            strokeWidth={strokeWidth}
-            strokeDasharray={`${serviceDash} ${circumference}`}
-            strokeLinecap="butt"
-            rotation={-90}
-            origin={`${size / 2}, ${size / 2}`}
-            fill="none"
-          />
-        ) : null}
-      </Svg>
-      <View style={styles.donutCenter}>
-        <Text style={[styles.donutValue, { color: palette.text }]}>{formatCompactRupiah(total)}</Text>
-      </View>
-    </View>
-  );
+function categoryVisual(category: string) {
+  const lower = category.toLowerCase();
+  if (lower.includes("lcd") || lower.includes("layar")) {
+    return { icon: Smartphone, bg: "#E7F4F5", fg: "#0E3A3B" };
+  }
+  if (lower.includes("fleksibel") || lower.includes("flex")) {
+    return { icon: Cable, bg: "#FDF2E5", fg: "#C7751F" };
+  }
+  if (lower.includes("baterai") || lower.includes("battery")) {
+    return { icon: BatteryCharging, bg: "#ECFDF3", fg: "#15803D" };
+  }
+  if (lower.includes("ic") || lower.includes("chip")) {
+    return { icon: Cpu, bg: "#EEF2FF", fg: "#3730A3" };
+  }
+  if (lower.includes("cas") || lower.includes("konektor") || lower.includes("port")) {
+    return { icon: Plug, bg: "#FEF3C7", fg: "#B45309" };
+  }
+  if (lower.includes("casing") || lower.includes("anti gores") || lower.includes("temper")) {
+    return { icon: Shield, bg: "#F1F5F9", fg: "#334155" };
+  }
+  return { icon: Package, bg: "#EEF2F0", fg: "#0E3A3B" };
 }
 
 export function DashboardScreen() {
   const router = useRouter();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
+  const { data: session } = authClient.useSession();
   const offline = useOfflineStatus();
   const settingsQuery = useShopSettings();
   const partsQuery = useSpareparts();
   const txQuery = useTransactions();
-  const [folderTab, setFolderTab] = useState<"left" | "right">("left");
-  const [period, setPeriod] = useState<"7d" | "30d" | "month">("7d");
+
+  const [periodTab, setPeriodTab] = useState<"today" | "7d" | "30d">("today");
   const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
-  const summaryQuery = useDashboardSummary(period);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
+  const apiPeriod: "7d" | "30d" = periodTab === "30d" ? "30d" : "7d";
+  const summaryQuery = useDashboardSummary(apiPeriod);
   const summary = summaryQuery.data;
-  const allParts = useMemo(() => partsQuery.data?.data ?? [], [partsQuery.data]);
-  const recentTx = useMemo(() => (txQuery.data?.data ?? []).slice(0, 3), [txQuery.data]);
-  const daily = summary?.daily ?? [];
-  const visibleBars = daily.length > 10 ? daily.slice(-10) : daily;
-  const maxBar = Math.max(1, ...visibleBars.map((item) => item.total));
-  const pickedDay =
-    selectedDayIndex !== null && visibleBars[selectedDayIndex]
-      ? visibleBars[selectedDayIndex]
-      : visibleBars[visibleBars.length - 1] ?? null;
 
-  const totalComp = (summary?.composition.services ?? 0) + (summary?.composition.parts ?? 0);
-  const servicePct = totalComp > 0 ? Math.round(((summary?.composition.services ?? 0) / totalComp) * 100) : 0;
-  const partsPct = totalComp > 0 ? 100 - servicePct : 0;
+  const allParts = useMemo(() => partsQuery.data?.data ?? [], [partsQuery.data]);
+  const allTx = useMemo(() => txQuery.data?.data ?? [], [txQuery.data]);
+  const recentTx = useMemo(() => allTx.slice(0, 3), [allTx]);
 
   const inventoryStats = useMemo(() => {
-    const safe = allParts.filter((p) => p.stockStatus === "aman").length;
-    const low = allParts.filter((p) => p.stockStatus === "menipis").length;
-    const out = allParts.filter((p) => p.stockStatus === "habis").length;
-    const units = allParts.reduce((sum, p) => sum + p.stockQty, 0);
-    const value = allParts.reduce((sum, p) => sum + p.stockQty * p.costPrice, 0);
-    const total = allParts.length;
-    return {
-      total,
-      safe,
-      low,
-      out,
-      units,
-      value,
-      safePct: total > 0 ? Math.round((safe / total) * 100) : 0,
-    };
+    let safe = 0;
+    let low = 0;
+    let out = 0;
+    for (const part of allParts) {
+      if (part.stockStatus === "habis") out += 1;
+      else if (part.stockStatus === "menipis") low += 1;
+      else safe += 1;
+    }
+    return { total: allParts.length, safe, low, out };
   }, [allParts]);
 
-  const categorySummaries = useMemo(() => {
-    const map = new Map<string, { name: string; skuCount: number; totalUnits: number; soldQty: number }>();
-    for (const part of allParts) {
-      const current = map.get(part.category) ?? { name: part.category, skuCount: 0, totalUnits: 0, soldQty: 0 };
-      current.skuCount += 1;
-      current.totalUnits += part.stockQty;
-      map.set(part.category, current);
-    }
-    const partById = new Map(allParts.map((part) => [part.id, part]));
-    for (const sold of summary?.bestSellingParts ?? []) {
-      const part = partById.get(sold.id);
-      if (part) {
-        const entry = map.get(part.category);
-        if (entry) entry.soldQty += sold.qty;
-      }
-    }
-    return [...map.values()].sort(
-      (a, b) => b.soldQty - a.soldQty || b.totalUnits - a.totalUnits || b.skuCount - a.skuCount,
-    );
-  }, [allParts, summary?.bestSellingParts]);
-
-  const topCatA = categorySummaries[0];
-  const topCatB = categorySummaries[1];
-  const maxCatMetric = Math.max(
-    1,
-    ...categorySummaries.map((c) => (c.soldQty > 0 ? c.soldQty : c.totalUnits)),
+  const lowStockItems = useMemo(
+    () => allParts.filter((part) => part.stockStatus !== "aman"),
+    [allParts],
   );
+  const hasRealAlerts = lowStockItems.length > 0 || !offline.isOnline || offline.queue.length > 0;
 
-  const todayTxTarget = Math.max(1, summary?.transactions ?? 1);
-  const todayTxProgress = summary ? Math.min(1, Math.max(0.12, summary.today.transactions / todayTxTarget)) : 0.12;
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const searchHits = useMemo(() => {
+    if (normalizedSearch.length < 2) return [];
+    const partHits = allParts
+      .filter((part) =>
+        `${part.name} ${part.sku} ${part.category} ${part.phoneBrands} ${part.partBrand}`
+          .toLowerCase()
+          .includes(normalizedSearch),
+      )
+      .slice(0, 3)
+      .map((part) => ({
+        key: `part-${part.id}`,
+        title: part.name,
+        meta: `${part.sku} · Stok ${part.stockQty}`,
+        onPress: () => router.push(route("stock-card", { id: part.id })),
+      }));
+    const txHits = allTx
+      .filter((item) =>
+        `${item.invoice_no} ${item.customer_name ?? ""} ${item.phone_model ?? ""} ${item.complaint ?? ""}`
+          .toLowerCase()
+          .includes(normalizedSearch),
+      )
+      .slice(0, 3)
+      .map((item) => ({
+        key: `tx-${item.id}`,
+        title: transactionHeadline(item),
+        meta: `${item.invoice_no} · ${formatRupiah(item.total)}`,
+        onPress: () => router.push(route("transaction-detail", { id: item.id })),
+      }));
+    return [...txHits, ...partHits];
+  }, [normalizedSearch, allParts, allTx, router]);
 
-  const heroHeader = (
-    <View style={styles.heroBand}>
-      <View
-        style={[
-          styles.heroYellowBackdrop,
-          { backgroundColor: palette.yellow },
-        ]}
-      />
+  const todayStats = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayPaid = allTx.filter((tx) => tx.status === "paid" && tx.created_at.slice(0, 10) === todayKey);
+    const services = todayPaid.reduce((sum, tx) => sum + tx.subtotal_services, 0);
+    const parts = todayPaid.reduce((sum, tx) => sum + tx.subtotal_parts, 0);
+    const sales = summary?.today.sales ?? todayPaid.reduce((sum, tx) => sum + tx.total, 0);
+    const transactions = summary?.today.transactions ?? todayPaid.length;
+    const periodSales = summary?.sales ?? 0;
+    const periodProfit = summary?.grossProfit ?? 0;
+    const estimatedProfit =
+      periodSales > 0 && sales > 0
+        ? Math.round((sales / periodSales) * periodProfit)
+        : sales;
+    return {
+      sales,
+      transactions,
+      profit: transactions > 0 ? estimatedProfit : 0,
+      services: services || (transactions > 0 ? summary?.composition.services ?? 0 : 0),
+      parts: parts || (transactions > 0 ? summary?.composition.parts ?? 0 : 0),
+    };
+  }, [allTx, summary]);
 
-      <View style={styles.heroInner}>
-        <AnimatedReveal delay={60} distance={16} duration={400}>
-          <FolderTabsCard
-            activeTab={folderTab}
-            onChangeTab={setFolderTab}
-            leftLabel="Ringkasan"
-            rightLabel="Stok"
-            rightCount={inventoryStats.total}
-          >
-            {folderTab === "left" ? (
-              <>
-                <View style={styles.folderTopRow}>
-                  <View style={[styles.todayPill, { backgroundColor: palette.yellowSoft }]}>
-                    <Text style={[styles.todayPillText, { color: palette.yellowText }]}>HARI INI</Text>
-                  </View>
-                  <View style={styles.miniPeriodRow}>
-                    {(
-                      [
-                        ["7d", "7H"],
-                        ["30d", "30H"],
-                        ["month", "Bln"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <Pressable
-                        key={key}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setPeriod(key);
-                          setSelectedDayIndex(null);
-                        }}
-                        style={[
-                          styles.miniPeriodBtn,
-                          {
-                            backgroundColor: period === key ? palette.dark : palette.raised,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.miniPeriodText,
-                            { color: period === key ? palette.yellow : palette.textSecondary },
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
+  const heroSales = periodTab === "today" ? todayStats.sales : summary?.sales ?? 0;
+  const heroTransactions = periodTab === "today" ? todayStats.transactions : summary?.transactions ?? 0;
+  const heroProfit = periodTab === "today" ? todayStats.profit : summary?.grossProfit ?? 0;
+  const heroServices = periodTab === "today" ? todayStats.services : summary?.composition.services ?? 0;
+  const heroParts = periodTab === "today" ? todayStats.parts : summary?.composition.parts ?? 0;
+  const heroHeading =
+    periodTab === "today" ? "Omzet hari ini" : periodTab === "7d" ? "Omzet 7 hari" : "Omzet 30 hari";
 
-                <Text style={[styles.folderSubtitle, { color: palette.textSecondary }]}>
-                  Ringkasan Performa {settingsQuery.data?.shop_name ?? "Toko"}
-                </Text>
+  const daily = summary?.daily ?? [];
+  const lastSeven = daily.slice(-7);
+  const defaultDayIdx = useMemo(() => {
+    if (!lastSeven.length) return 0;
+    for (let i = lastSeven.length - 1; i >= 0; i--) {
+      if (lastSeven[i].total > 0) return i;
+    }
+    return lastSeven.length - 1;
+  }, [lastSeven]);
+  const activeDayIndex = selectedDayIndex !== null && selectedDayIndex < lastSeven.length ? selectedDayIndex : defaultDayIdx;
 
-                <View style={styles.ringsRow}>
-                  <ProgressRing
-                    size={54}
-                    strokeWidth={3.5}
-                    progress={todayTxProgress}
-                    trackColor="#E3E3E3"
-                    arcColor={palette.yellow}
-                    valueText={String(summary?.today.transactions ?? 0)}
-                    unitLabel="TRX"
-                    valueColor={palette.text}
-                    unitColor={palette.caption}
-                  />
-                  <ProgressRing
-                    size={54}
-                    strokeWidth={3.5}
-                    progress={Math.max(0.08, servicePct / 100)}
-                    trackColor="#E3E3E3"
-                    arcColor={palette.yellow}
-                    valueText={`${servicePct}%`}
-                    unitLabel="JASA"
-                    valueColor={palette.text}
-                    unitColor={palette.caption}
-                  />
-                  <ProgressRing
-                    size={54}
-                    strokeWidth={3.5}
-                    progress={Math.max(0.08, inventoryStats.safePct / 100)}
-                    trackColor="#E3E3E3"
-                    arcColor={palette.yellow}
-                    valueText={`${inventoryStats.safePct}%`}
-                    unitLabel="STOK AMAN"
-                    valueColor={palette.text}
-                    unitColor={palette.caption}
-                  />
-                </View>
+  // Real day-over-day comparison badge only when both today and yesterday have recorded paid sales.
+  const trendBadge = useMemo(() => {
+    if (periodTab !== "today" || lastSeven.length < 2) return null;
+    const todayTotal = lastSeven[lastSeven.length - 1]?.total ?? 0;
+    const prevTotal = lastSeven[lastSeven.length - 2]?.total ?? 0;
+    if (todayTotal <= 0 || prevTotal <= 0) return null;
+    const pct = Math.round(((todayTotal - prevTotal) / prevTotal) * 100);
+    return `${pct >= 0 ? "+" : ""}${pct}%`;
+  }, [periodTab, lastSeven]);
 
-                <View style={[styles.folderFootStrip, { borderTopColor: palette.border }]}>
-                  <View style={styles.folderFootCell}>
-                    <Text style={[styles.folderFootLabel, { color: palette.caption }]}>OMZET HARI INI</Text>
-                    <Text style={[styles.folderFootVal, { color: palette.text }]}>
-                      {formatCompactRupiah(summary?.today.sales ?? 0)}
-                    </Text>
-                  </View>
-                  <View style={[styles.folderFootDiv, { backgroundColor: palette.border }]} />
-                  <View style={styles.folderFootCell}>
-                    <Text style={[styles.folderFootLabel, { color: palette.caption }]}>LABA PERIODE</Text>
-                    <Text style={[styles.folderFootVal, { color: palette.text }]}>
-                      {formatCompactRupiah(summary?.grossProfit ?? 0)}
-                    </Text>
-                  </View>
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.folderTopRow}>
-                  <View style={[styles.todayPill, { backgroundColor: palette.yellowSoft }]}>
-                    <Text style={[styles.todayPillText, { color: palette.yellowText }]}>GUDANG AKTIF</Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.push(route("spareparts"))}
-                    style={styles.inlineLinkHit}
-                  >
-                    <Text style={[styles.inlineLinkText, { color: palette.yellowText }]}>Kelola stok</Text>
-                  </Pressable>
-                </View>
+  const hasPeriodSales = (summary?.transactions ?? 0) > 0;
+  const displayName = (session?.user.name ?? settingsQuery.data?.shop_name ?? "Toko").split(" ")[0] || "Toko";
 
-                <Text style={[styles.folderSubtitle, { color: palette.textSecondary }]}>
-                  Sebaran Kondisi Stok Sparepart
-                </Text>
-
-                <View style={styles.ringsRow}>
-                  <ProgressRing
-                    size={54}
-                    strokeWidth={3.5}
-                    progress={inventoryStats.total > 0 ? inventoryStats.safe / inventoryStats.total : 0}
-                    trackColor="#E3E3E3"
-                    arcColor={palette.yellow}
-                    valueText={String(inventoryStats.safe)}
-                    unitLabel="AMAN"
-                    valueColor={palette.text}
-                    unitColor={palette.caption}
-                  />
-                  <ProgressRing
-                    size={54}
-                    strokeWidth={3.5}
-                    progress={inventoryStats.total > 0 ? inventoryStats.low / inventoryStats.total : 0}
-                    trackColor="#E3E3E3"
-                    arcColor={palette.orange}
-                    valueText={String(inventoryStats.low)}
-                    unitLabel="MENIPIS"
-                    valueColor={palette.orangeText}
-                    unitColor={palette.caption}
-                  />
-                  <ProgressRing
-                    size={54}
-                    strokeWidth={3.5}
-                    progress={inventoryStats.total > 0 ? inventoryStats.out / inventoryStats.total : 0}
-                    trackColor="#E3E3E3"
-                    arcColor={palette.danger}
-                    valueText={String(inventoryStats.out)}
-                    unitLabel="HABIS"
-                    valueColor={palette.danger}
-                    unitColor={palette.caption}
-                  />
-                </View>
-
-                <View style={[styles.folderFootStrip, { borderTopColor: palette.border }]}>
-                  <View style={styles.folderFootCell}>
-                    <Text style={[styles.folderFootLabel, { color: palette.caption }]}>TOTAL UNIT</Text>
-                    <Text style={[styles.folderFootVal, { color: palette.text }]}>{inventoryStats.units} unit</Text>
-                  </View>
-                  <View style={[styles.folderFootDiv, { backgroundColor: palette.border }]} />
-                  <View style={styles.folderFootCell}>
-                    <Text style={[styles.folderFootLabel, { color: palette.caption }]}>NILAI MODAL</Text>
-                    <Text style={[styles.folderFootVal, { color: palette.text }]}>
-                      {formatCompactRupiah(inventoryStats.value)}
-                    </Text>
-                  </View>
-                </View>
-              </>
-            )}
-          </FolderTabsCard>
-        </AnimatedReveal>
-
-        <View style={styles.catSectionHeader}>
-          <Text style={[styles.catSectionLabel, { color: palette.text }]}>KATEGORI</Text>
-          <View style={[styles.catCountPill, { borderColor: "#1C1C1C44" }]}>
-            <Text style={[styles.catCountText, { color: palette.text }]}>{categorySummaries.length}</Text>
-          </View>
-        </View>
-
-        <View style={styles.catCardsRow}>
-          <AnimatedReveal delay={120} distance={20} duration={420} style={{ flex: 1 }}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              onPress={() =>
-                router.push(topCatA ? route("spareparts", { category: topCatA.name }) : route("spareparts"))
-              }
-              style={[
-                styles.featuredCatCard,
-                { backgroundColor: palette.dark },
-                !highContrast && shadows.card,
-              ]}
-            >
-              <View style={[styles.catIconCircle, { backgroundColor: palette.yellow }]}>
-                <Layers size={22} color={palette.dark} strokeWidth={2.3} />
-              </View>
-              <View style={[styles.catBadgeDark, { borderColor: palette.darkLine }]}>
-                <Text style={[styles.catBadgeDarkText, { color: palette.darkCaption }]}>
-                  {topCatA && topCatA.soldQty > 0 ? "TERLARIS" : "KATEGORI UTAMA"}
-                </Text>
-              </View>
-              <Text style={[styles.catTitle, { color: palette.darkText }]} numberOfLines={2}>
-                {topCatA ? topCatA.name : "Belum ada kategori"}
-              </Text>
-              <View style={styles.catProgressWrap}>
-                <SmoothProgressBar
-                  progress={
-                    topCatA
-                      ? (topCatA.soldQty > 0 ? topCatA.soldQty : topCatA.totalUnits) / maxCatMetric
-                      : 0.1
-                  }
-                  trackColor={palette.darkTrack}
-                  fillColor={palette.yellow}
-                />
-                <Text style={[styles.catMetric, { color: palette.darkCaption }]}>
-                  {topCatA
-                    ? topCatA.soldQty > 0
-                      ? `${topCatA.soldQty} UNIT TERJUAL`
-                      : `${topCatA.totalUnits} UNIT TERSEDIA`
-                    : "0 UNIT"}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </AnimatedReveal>
-
-          <AnimatedReveal delay={180} distance={20} duration={420} style={{ flex: 1 }}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              onPress={() =>
-                router.push(topCatB ? route("spareparts", { category: topCatB.name }) : route("spareparts"))
-              }
-              style={[
-                styles.featuredCatCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderWidth: highContrast ? 1.5 : 1,
-                  borderColor: highContrast ? palette.borderStrong : palette.border,
-                },
-                !highContrast && shadows.card,
-              ]}
-            >
-              <View style={[styles.catIconCircle, { backgroundColor: palette.yellowSoft }]}>
-                <Boxes size={22} color={palette.dark} strokeWidth={2.3} />
-              </View>
-              <View style={[styles.catBadgeLight, { backgroundColor: palette.raised }]}>
-                <Text style={[styles.catBadgeLightText, { color: palette.textSecondary }]}>
-                  {topCatB && topCatB.soldQty > 0 ? "BANYAK DICARI" : "STOK AKTIF"}
-                </Text>
-              </View>
-              <Text style={[styles.catTitle, { color: palette.text }]} numberOfLines={2}>
-                {topCatB ? topCatB.name : "Tambah kategori"}
-              </Text>
-              <View style={styles.catProgressWrap}>
-                <SmoothProgressBar
-                  progress={
-                    topCatB
-                      ? (topCatB.soldQty > 0 ? topCatB.soldQty : topCatB.totalUnits) / maxCatMetric
-                      : 0.1
-                  }
-                  trackColor={palette.border}
-                  fillColor={palette.yellow}
-                />
-                <Text style={[styles.catMetric, { color: palette.caption }]}>
-                  {topCatB
-                    ? topCatB.soldQty > 0
-                      ? `${topCatB.soldQty} UNIT TERJUAL`
-                      : `${topCatB.totalUnits} UNIT TERSEDIA`
-                    : "0 UNIT"}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </AnimatedReveal>
-        </View>
+  const headerLeft = (
+    <View style={styles.dashBrandRow}>
+      <LogixLogo size={40} />
+      <View style={styles.dashBrandCopy}>
+        <Text style={[styles.dashBrandSub, { color: palette.textSecondary }]}>Logix</Text>
+        <Text style={[styles.dashBrandGreeting, { color: palette.text }]} numberOfLines={1}>
+          Halo, {displayName}
+        </Text>
       </View>
     </View>
+  );
+
+  const headerRight = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Lihat pengingat stok dan koneksi"
+      onPress={() => setAlertsOpen(true)}
+      style={styles.bellBtn}
+    >
+      <Bell size={22} color={palette.text} strokeWidth={2} />
+      {hasRealAlerts ? (
+        <View style={[styles.bellDot, { backgroundColor: palette.copper, borderColor: palette.bg }]} />
+      ) : null}
+    </Pressable>
   );
 
   return (
     <AppShell
       screen="dashboard"
-      eyebrow="Beranda"
       title="Beranda"
-      headerTone="yellow"
-      hidePageIntro
-      heroHeader={heroHeader}
+      headerLeft={headerLeft}
+      headerRight={headerRight}
       refreshing={summaryQuery.isRefetching || partsQuery.isRefetching}
       onRefresh={() => {
         void summaryQuery.refetch();
@@ -538,8 +313,121 @@ export function DashboardScreen() {
         void settingsQuery.refetch();
       }}
     >
+      <View style={styles.searchOuter}>
+        <View
+          style={[
+            styles.searchPill,
+            {
+              backgroundColor: palette.surface,
+              borderColor: highContrast ? palette.borderStrong : palette.border,
+            },
+            !highContrast && shadows.soft,
+          ]}
+        >
+          <Search size={18} color={palette.caption} strokeWidth={2} />
+          <TextInput
+            accessibilityLabel="Cari transaksi, pelanggan, atau SKU"
+            placeholder="Cari transaksi, pelanggan, atau SKU..."
+            placeholderTextColor={palette.placeholder}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onSubmitEditing={() => {
+              const q = searchQuery.trim();
+              if (!q) return;
+              Keyboard.dismiss();
+              setSearchQuery("");
+              router.push(route("spareparts", { q }));
+            }}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: palette.text }]}
+          />
+          {searchQuery ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Hapus pencarian"
+              onPress={() => setSearchQuery("")}
+              style={styles.searchClearBtn}
+            >
+              <X size={16} color={palette.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {searchHits.length > 0 ? (
+          <View
+            style={[
+              styles.suggestionsCard,
+              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+              !highContrast && shadows.card,
+            ]}
+          >
+            {searchHits.map((hit, idx) => (
+              <Pressable
+                key={hit.key}
+                accessibilityRole="button"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setSearchQuery("");
+                  hit.onPress();
+                }}
+                style={[
+                  styles.suggestionRow,
+                  idx < searchHits.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                ]}
+              >
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                    {hit.title}
+                  </Text>
+                  <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
+                    {hit.meta}
+                  </Text>
+                </View>
+                <ChevronRight size={16} color={palette.caption} />
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+      </View>
+
+      <View style={[styles.periodTrack, { backgroundColor: "#E8EBE8" }]}>
+        {(
+          [
+            ["today", "Hari Ini"],
+            ["7d", "7H"],
+            ["30d", "30H"],
+          ] as const
+        ).map(([key, label]) => {
+          const active = periodTab === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                setPeriodTab(key);
+                setSelectedDayIndex(null);
+              }}
+              style={[
+                styles.periodSeg,
+                active && { backgroundColor: palette.primary },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.periodSegText,
+                  { color: active ? "#FFFFFF" : palette.textSecondary, fontWeight: active ? "700" : "600" },
+                ]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {summaryQuery.isLoading ? (
-        <StateView kind="loading" title="Memuat ringkasan toko" message="Mengambil data penjualan dan stok terbaru." />
+        <StateView kind="loading" title="Memuat ringkasan toko" message="Mengambil data omzet dan stok terbaru." />
       ) : summaryQuery.isError ? (
         <StateView
           kind="error"
@@ -548,339 +436,450 @@ export function DashboardScreen() {
           actionLabel="Coba lagi"
           onAction={() => void summaryQuery.refetch()}
         />
-      ) : summary ? (
+      ) : (
         <>
-          <AnimatedReveal delay={200} distance={12} duration={340} style={styles.recentSection}>
-            <SectionTitle title="Transaksi terbaru" count={txQuery.data?.meta.total ?? recentTx.length} />
-            {recentTx.length === 0 ? (
-              <StateView
-                kind="empty"
-                title="Belum ada transaksi servis"
-                message="Catat transaksi pertama lewat Kasir untuk menerbitkan nota dan memotong stok otomatis."
-                actionLabel="Buka kasir servis"
-                onAction={() => router.push(route("cashier"))}
-              />
-            ) : (
-              <>
-                <View
-                  style={[
-                    styles.ordersCard,
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: highContrast ? palette.borderStrong : palette.border,
-                    },
-                    !highContrast && shadows.card,
-                  ]}
-                >
-                  {recentTx.map((item, idx) => (
-                    <TouchableOpacity
-                      key={item.id}
-                      activeOpacity={0.78}
-                      accessibilityRole="button"
-                      onPress={() => router.push(route("transaction-detail", { id: item.id }))}
-                      style={[
-                        styles.orderRow,
-                        idx < recentTx.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.border },
-                      ]}
-                    >
-                      <View style={[styles.orderIconTile, { backgroundColor: palette.yellowSoft }]}>
-                        <ReceiptText size={18} color={palette.dark} strokeWidth={2.2} />
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text style={[styles.orderNo, { color: palette.text }]} numberOfLines={1}>
-                          {item.invoice_no}
-                        </Text>
-                        <Text style={[styles.orderCustomer, { color: palette.textSecondary }]} numberOfLines={1}>
-                          {item.customer_name || "Pelanggan umum"}
-                          {item.phone_model ? ` · ${item.phone_model}` : ""}
-                        </Text>
-                      </View>
-                      <View style={styles.orderRight}>
-                        <Chip
-                          label={statusLabel(item.status)}
-                          tone={item.status === "paid" ? "success" : item.status === "cancelled" ? "danger" : "warning"}
-                          small
-                        />
-                        <Text style={[styles.orderPrice, { color: palette.text }]}>
-                          {formatRupiah(item.total)}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  onPress={() => router.push(route("transactions"))}
-                  style={[
-                    styles.seeAllPill,
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: highContrast ? palette.borderStrong : palette.border,
-                    },
-                    !highContrast && shadows.soft,
-                  ]}
-                >
-                  <Text style={[styles.seeAllText, { color: palette.text }]}>LIHAT SEMUA</Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </AnimatedReveal>
-
-          <Card>
-            <SectionTitle title="Grafik penjualan" action="Laporan lengkap" onAction={() => router.push(route("reports"))} />
-            <View style={[styles.kpiStrip, { borderColor: palette.border, backgroundColor: palette.bg }]}>
-              <View style={styles.kpiCell}>
-                <Text style={[styles.kpiLabel, { color: palette.caption }]}>PENJUALAN</Text>
-                <Text style={[styles.kpiValue, { color: palette.text }]} numberOfLines={1}>
-                  {formatCompactRupiah(summary.sales)}
-                </Text>
-              </View>
-              <View style={[styles.kpiDiv, { backgroundColor: palette.border }]} />
-              <View style={styles.kpiCell}>
-                <Text style={[styles.kpiLabel, { color: palette.caption }]}>TRANSAKSI</Text>
-                <Text style={[styles.kpiValue, { color: palette.text }]} numberOfLines={1}>
-                  {summary.transactions}
-                </Text>
-              </View>
-              <View style={[styles.kpiDiv, { backgroundColor: palette.border }]} />
-              <View style={styles.kpiCell}>
-                <Text style={[styles.kpiLabel, { color: palette.caption }]}>RATA-RATA</Text>
-                <Text style={[styles.kpiValue, { color: palette.text }]} numberOfLines={1}>
-                  {formatCompactRupiah(summary.averageTicket)}
-                </Text>
-              </View>
-            </View>
-            {visibleBars.length > 0 ? (
-              <>
-                <View style={styles.chartBars}>
-                  {visibleBars.map((item, index) => {
-                    const active = pickedDay?.day === item.day;
-                    const heightPct = item.total > 0 ? Math.max(12, Math.round((item.total / maxBar) * 100)) : 5;
-                    return (
-                      <Pressable
-                        key={item.day}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Penjualan ${item.day}: ${formatRupiah(item.total)}`}
-                        onPress={() => setSelectedDayIndex(index)}
-                        style={styles.chartColumn}
-                      >
-                        <View style={[styles.barTrack, { borderBottomColor: palette.border }]}>
-                          <View
-                            style={[
-                              styles.bar,
-                              {
-                                height: `${heightPct}%`,
-                                backgroundColor: active
-                                  ? palette.dark
-                                  : item.total > 0
-                                    ? palette.yellow
-                                    : palette.border,
-                              },
-                            ]}
-                          />
-                        </View>
-                        <Text
-                          style={[
-                            styles.chartLabel,
-                            { color: active ? palette.text : palette.caption },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {formatShortDay(item.day).split(" ")[0]}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {pickedDay ? (
-                  <View style={[styles.dayDetail, { backgroundColor: palette.raised, borderColor: palette.border }]}>
-                    <Text style={[styles.dayDetailDate, { color: palette.caption }]}>{pickedDay.day}</Text>
-                    <Text style={[styles.dayDetailVal, { color: palette.text }]}>
-                      {formatRupiah(pickedDay.total)} ({pickedDay.count} transaksi)
-                    </Text>
+          <AnimatedReveal delay={30} distance={10}>
+            <Card tone="teal" style={styles.heroCard}>
+              <View style={styles.heroTopRow}>
+                <Text style={[styles.heroLabel, { color: palette.darkCaption }]}>{heroHeading}</Text>
+                {trendBadge ? (
+                  <View style={styles.trendPill}>
+                    <Text style={[styles.trendPillText, { color: "#F7BA72" }]}>{trendBadge}</Text>
                   </View>
                 ) : null}
-              </>
-            ) : (
-              <BodyText muted>Belum ada transaksi lunas pada periode ini.</BodyText>
-            )}
-          </Card>
-
-          <Card>
-            <SectionTitle title="Stok perlu perhatian" count={summary.lowStock.length} action="Semua stok" onAction={() => router.push(route("spareparts"))} />
-            {summary.lowStock.length === 0 ? (
-              <BodyText muted>Semua sparepart aktif berada di batas stok aman.</BodyText>
-            ) : (
-              summary.lowStock.slice(0, 5).map((part) => (
-                <Pressable
-                  key={part.id}
-                  accessibilityRole="button"
-                  onPress={() => router.push(route("stock-card", { id: part.id }))}
-                  style={[styles.alertRow, { borderBottomColor: palette.border }]}
-                >
-                  <Chip
-                    label={part.stock_status === "habis" ? "Habis" : "Menipis"}
-                    tone={part.stock_status === "habis" ? "danger" : "warning"}
-                    small
-                  />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
-                      {part.name}
-                    </Text>
-                    <Text style={[styles.rowSub, { color: palette.caption }]}>
-                      {part.sku} · Sisa {part.stock_qty} (min {part.low_stock_threshold})
-                    </Text>
-                  </View>
-                  <Text style={[styles.rowValue, { color: palette.text }]}>
-                    {part.stock_qty}/{part.safe_stock_threshold}
-                  </Text>
-                </Pressable>
-              ))
-            )}
-            <Button label="Catat stok masuk" icon={ArrowDownLeft} variant="secondary" onPress={() => router.push(route("stock-in"))} />
-          </Card>
-
-          <View style={styles.twoCols}>
-            <Card style={styles.halfCard}>
-              <SectionTitle title="5 Sparepart terlaris" />
-              {summary.bestSellingParts.length === 0 ? (
-                <BodyText muted style={{ fontSize: 13 }}>
-                  Belum ada sparepart terjual pada periode ini.
-                </BodyText>
-              ) : (
-                (() => {
-                  const topPartMax = Math.max(1, ...summary.bestSellingParts.map((item) => item.qty));
-                  return summary.bestSellingParts.slice(0, 5).map((item) => (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      onPress={() => router.push(route("stock-card", { id: item.id }))}
-                      style={styles.rankBarItem}
-                    >
-                      <View style={styles.miniRow}>
-                        <Text style={[styles.rowTitle, { color: palette.text, flex: 1 }]} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        <Text style={[styles.rowValue, { color: palette.text }]}>{item.qty}x</Text>
-                      </View>
-                      <SmoothProgressBar
-                        progress={item.qty / topPartMax}
-                        trackColor={palette.border}
-                        fillColor={palette.yellow}
-                      />
-                      <Text style={[styles.rowSub, { color: palette.caption }]}>
-                        {item.sku} · {formatCompactRupiah(item.sales)}
-                      </Text>
-                    </Pressable>
-                  ));
-                })()
-              )}
-            </Card>
-            <Card style={styles.halfCard}>
-              <SectionTitle title="Jasa servis tersering" />
-              {summary.topServices.length === 0 ? (
-                <BodyText muted style={{ fontSize: 13 }}>
-                  Belum ada jasa servis tercatat pada periode ini.
-                </BodyText>
-              ) : (
-                (() => {
-                  const topSvcMax = Math.max(1, ...summary.topServices.map((item) => item.count));
-                  return summary.topServices.slice(0, 5).map((item) => (
-                    <View key={item.id} style={styles.rankBarItem}>
-                      <View style={styles.miniRow}>
-                        <Text style={[styles.rowTitle, { color: palette.text, flex: 1 }]} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        <Text style={[styles.rowValue, { color: palette.text }]}>{item.count}x</Text>
-                      </View>
-                      <SmoothProgressBar
-                        progress={item.count / topSvcMax}
-                        trackColor={palette.border}
-                        fillColor={palette.dark}
-                      />
-                      <Text style={[styles.rowSub, { color: palette.caption }]}>
-                        {formatCompactRupiah(item.sales)}
-                      </Text>
-                    </View>
-                  ));
-                })()
-              )}
-            </Card>
-          </View>
-
-          <View style={styles.twoCols}>
-            <Card style={styles.halfCard}>
-              <SectionTitle title="Komposisi pendapatan" />
-              <RevenueDonut services={summary.composition.services} parts={summary.composition.parts} />
-              <BodyText muted style={{ fontSize: 13 }}>
-                Jasa servis {servicePct}% ({formatCompactRupiah(summary.composition.services)}) · Sparepart {partsPct}% (
-                {formatCompactRupiah(summary.composition.parts)})
-              </BodyText>
-            </Card>
-            <Card style={styles.halfCard}>
-              <SectionTitle title="Aksi cepat" />
-              <View style={styles.actionGrid}>
-                <ActionTile label="Kasir servis" icon={ShoppingBag} onPress={() => router.push(route("cashier"))} />
-                <ActionTile label="Pindai HP" icon={ScanLine} onPress={() => router.push(route("scan-camera"))} />
-                <ActionTile label="Tambah stok" icon={Boxes} onPress={() => router.push(route("part-form"))} />
-                <ActionTile label="Laporan" icon={BarChart3} onPress={() => router.push(route("reports"))} />
+              </View>
+              <Text style={styles.heroAmount}>{formatRupiah(heroSales)}</Text>
+              <Text style={[styles.heroSub, { color: palette.darkCaption }]}>
+                Laba {formatRupiah(heroProfit)} · {heroTransactions} trx
+              </Text>
+              <View style={styles.heroSplitWrap}>
+                <ProportionalSplitBar
+                  leftLabel="Jasa servis"
+                  leftValue={heroServices}
+                  rightLabel="Sparepart"
+                  rightValue={heroParts}
+                />
               </View>
             </Card>
-          </View>
+          </AnimatedReveal>
 
-          {summary.syncedAt || offline.lastSyncedAt ? (
-            <Text style={[styles.syncFootNote, { color: palette.caption }]}>
-              Terakhir diperbarui: {formatDateTime(summary.syncedAt || offline.lastSyncedAt || "")}
-            </Text>
+          {hasPeriodSales ? (
+            <AnimatedReveal delay={70} distance={10}>
+              <Card>
+                <View style={styles.cardHeadBetween}>
+                  <Text style={[styles.cardHeading, { color: palette.text }]}>Daily Pulse</Text>
+                  <Text style={[styles.cardMeta, { color: palette.caption }]}>Ringkasan sepekan</Text>
+                </View>
+                <DailyPulseChart
+                  data={lastSeven}
+                  selectedIndex={activeDayIndex}
+                  onSelectIndex={setSelectedDayIndex}
+                />
+              </Card>
+            </AnimatedReveal>
+          ) : (
+            <StateView
+              kind="empty"
+              title="Belum ada transaksi di periode ini"
+              message="Catat servis pertama lewat Kasir untuk memantau omzet harian dan stok terpakai."
+              actionLabel="Buka kasir servis"
+              onAction={() => router.push(route("cashier"))}
+            />
+          )}
+
+          <AnimatedReveal delay={100} distance={10}>
+            <Card>
+              <Text style={[styles.cardHeading, { color: palette.text }]}>Kesehatan stok</Text>
+              <StockHealthBar
+                safe={inventoryStats.safe}
+                low={inventoryStats.low}
+                out={inventoryStats.out}
+                onSelectStatus={(picked) => router.push(route("spareparts", { status: picked }))}
+              />
+            </Card>
+          </AnimatedReveal>
+
+          {recentTx.length > 0 ? (
+            <AnimatedReveal delay={130} distance={10}>
+              <Card>
+                <SectionTitle
+                  title="Transaksi terbaru"
+                  action="Lihat semua"
+                  onAction={() => router.push(route("transactions"))}
+                />
+                {recentTx.map((item, idx) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    onPress={() => router.push(route("transaction-detail", { id: item.id }))}
+                    style={[
+                      styles.txRow,
+                      idx < recentTx.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                    ]}
+                  >
+                    <View style={[styles.txIconTile, { backgroundColor: palette.raised }]}>
+                      <Smartphone size={18} color={palette.textSecondary} strokeWidth={2} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                        {transactionHeadline(item)}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
+                        {item.invoice_no} · {formatTimeOnly(item.created_at)}
+                      </Text>
+                    </View>
+                    <View style={styles.txRight}>
+                      <Text style={[styles.txAmount, { color: palette.text }]}>{formatRupiah(item.total)}</Text>
+                      <Chip
+                        label={statusLabel(item.status)}
+                        tone={item.status === "paid" ? "success" : item.status === "cancelled" ? "danger" : "warning"}
+                        small
+                      />
+                    </View>
+                  </Pressable>
+                ))}
+              </Card>
+            </AnimatedReveal>
           ) : null}
         </>
-      ) : null}
+      )}
+
+      <Modal
+        visible={alertsOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setAlertsOpen(false)}
+      >
+        <Pressable accessible={false} onPress={() => setAlertsOpen(false)} style={styles.sheetBackdrop}>
+          <Pressable
+            accessible={false}
+            onPress={() => undefined}
+            style={[styles.sheetCard, { backgroundColor: palette.surface, borderColor: palette.borderStrong }]}
+          >
+            <View style={styles.sheetHead}>
+              <Text style={[styles.sheetTitle, { color: palette.text }]}>Pengingat toko</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Tutup pengingat" onPress={() => setAlertsOpen(false)} style={styles.iconHit}>
+                <X size={20} color={palette.textSecondary} />
+              </Pressable>
+            </View>
+
+            {offline.queue.length > 0 ? (
+              <Callout
+                title={`${offline.queue.length} transaksi offline menunggu`}
+                message="Buka antrean offline untuk mengirim transaksi saat koneksi aktif."
+                tone="warning"
+              />
+            ) : null}
+
+            {lowStockItems.length === 0 ? (
+              <BodyText muted>Semua sparepart berada di batas stok aman.</BodyText>
+            ) : (
+              <View style={styles.alertList}>
+                {lowStockItems.slice(0, 6).map((part, idx) => (
+                  <Pressable
+                    key={part.id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setAlertsOpen(false);
+                      router.push(route("stock-card", { id: part.id }));
+                    }}
+                    style={[
+                      styles.alertItemRow,
+                      idx < Math.min(lowStockItems.length, 6) - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: palette.raised,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                        {part.name}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: palette.caption }]}>
+                        {part.sku} · Sisa {part.stockQty} unit
+                      </Text>
+                    </View>
+                    <Chip
+                      label={part.stockStatus === "habis" ? "Habis" : "Menipis"}
+                      tone={part.stockStatus === "habis" ? "danger" : "warning"}
+                      small
+                    />
+                  </Pressable>
+                ))}
+              </View>
+            )}
+
+            <View style={styles.sheetActions}>
+              {lowStockItems.length > 0 ? (
+                <Button
+                  label="Lihat semua stok minim"
+                  fullWidth
+                  pill
+                  onPress={() => {
+                    setAlertsOpen(false);
+                    router.push(route("spareparts", { status: "Menipis" }));
+                  }}
+                />
+              ) : null}
+              {offline.queue.length > 0 ? (
+                <Button
+                  label="Buka antrean offline"
+                  variant="secondary"
+                  fullWidth
+                  pill
+                  onPress={() => {
+                    setAlertsOpen(false);
+                    router.push(route("offline-queue"));
+                  }}
+                />
+              ) : null}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </AppShell>
   );
 }
 
-function ActionTile({ label, icon: Icon, onPress }: { label: string; icon: typeof Plus; onPress: () => void }) {
+const FOLDER_PAGE_SIZE = 16;
+const SWIPE_ACTION_WIDTH = 136;
+
+type SortMode = "name" | "stock_asc" | "stock_desc" | "price_desc";
+
+const SORT_LABELS: Record<SortMode, string> = {
+  name: "Nama A-Z",
+  stock_asc: "Stok terendah",
+  stock_desc: "Stok terbanyak",
+  price_desc: "Harga tertinggi",
+};
+
+const SwipeablePartRow = memo(function SwipeablePartRow({
+  part,
+  isLast,
+  bulkMode,
+  selected,
+  isSwipedOpen,
+  onSwipeOpen,
+  onSwipeClose,
+  onPress,
+  onLongPress,
+  onEdit,
+  onDelete,
+}: {
+  part: SparepartDto;
+  isLast: boolean;
+  bulkMode: boolean;
+  selected: boolean;
+  isSwipedOpen: boolean;
+  onSwipeOpen: () => void;
+  onSwipeClose: () => void;
+  onPress: () => void;
+  onLongPress: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const palette = useThemeColors();
+  const [translateX] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    const target = !bulkMode && isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0;
+    Animated.spring(translateX, {
+      toValue: target,
+      useNativeDriver: true,
+      bounciness: 0,
+      speed: 22,
+    }).start();
+  }, [bulkMode, isSwipedOpen, translateX]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gesture) =>
+          !bulkMode && Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+        onPanResponderMove: (_evt, gesture) => {
+          const base = isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0;
+          const clamped = Math.max(-SWIPE_ACTION_WIDTH, Math.min(0, base + gesture.dx));
+          translateX.setValue(clamped);
+        },
+        onPanResponderRelease: (_evt, gesture) => {
+          const base = isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0;
+          const finalX = base + gesture.dx;
+          if (finalX < -SWIPE_ACTION_WIDTH * 0.42 || gesture.vx < -0.35) {
+            onSwipeOpen();
+            Animated.spring(translateX, {
+              toValue: -SWIPE_ACTION_WIDTH,
+              useNativeDriver: true,
+              bounciness: 0,
+              speed: 22,
+            }).start();
+          } else {
+            onSwipeClose();
+            Animated.spring(translateX, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 0,
+              speed: 22,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          onSwipeClose();
+          Animated.spring(translateX, {
+            toValue: 0,
+            useNativeDriver: true,
+            bounciness: 0,
+            speed: 22,
+          }).start();
+        },
+      }),
+    [bulkMode, isSwipedOpen, onSwipeClose, onSwipeOpen, translateX],
+  );
+
+  const statusTone = part.stockStatus === "habis" ? "danger" : part.stockStatus === "menipis" ? "warning" : "success";
+  const statusDot =
+    part.stockStatus === "habis"
+      ? palette.danger
+      : part.stockStatus === "menipis"
+        ? palette.warning
+        : palette.success;
+  const metaText = [part.sku, part.phoneBrands ? part.phoneBrands.replaceAll(" / ", ", ") : ""].filter(Boolean).join(" · ");
+
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      accessibilityRole="button"
-      onPress={onPress}
+    <View
       style={[
-        styles.actionTile,
-        { borderColor: palette.border, backgroundColor: palette.bg },
+        styles.swipeContainer,
+        !isLast && { borderBottomWidth: 1, borderBottomColor: palette.raised },
       ]}
     >
-      <View style={[styles.actionTileIcon, { backgroundColor: palette.yellowSoft }]}>
-        <Icon size={17} color={palette.dark} />
-      </View>
-      <Text style={[styles.actionText, { color: palette.text }]}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
+      {!bulkMode ? (
+        <View style={styles.swipeActionsBack}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${part.name}`}
+            onPress={() => {
+              onSwipeClose();
+              onEdit();
+            }}
+            style={[styles.swipeEditTile, { backgroundColor: "#E8ECEA" }]}
+          >
+            <Pencil size={17} color={palette.text} strokeWidth={2} />
+            <Text style={[styles.swipeEditLabel, { color: palette.text }]}>Edit</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Hapus ${part.name}`}
+            onPress={() => {
+              onSwipeClose();
+              onDelete();
+            }}
+            style={[styles.swipeDeleteTile, { backgroundColor: palette.danger }]}
+          >
+            <Trash2 size={17} color="#FFFFFF" strokeWidth={2} />
+            <Text style={styles.swipeDeleteLabel}>Hapus</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
-const FOLDER_PAGE_SIZE = 12;
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.swipeFront,
+          {
+            backgroundColor: selected ? palette.tealSoft : palette.surface,
+            transform: [{ translateX }],
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole={bulkMode ? "checkbox" : "button"}
+          accessibilityState={bulkMode ? { checked: selected } : undefined}
+          onPress={() => {
+            if (isSwipedOpen) {
+              onSwipeClose();
+              return;
+            }
+            onPress();
+          }}
+          onLongPress={onLongPress}
+          delayLongPress={280}
+          style={styles.partRowPress}
+        >
+          {bulkMode ? (
+            <View
+              style={[
+                styles.bulkCircle,
+                {
+                  borderColor: selected ? palette.primary : palette.borderStrong,
+                  backgroundColor: selected ? palette.primary : palette.surface,
+                },
+              ]}
+            >
+              {selected ? <Check size={14} color="#FFFFFF" strokeWidth={2.8} /> : null}
+            </View>
+          ) : null}
+
+          <View style={styles.partRowMain}>
+            <Text style={[styles.partRowTitle, { color: palette.text }]} numberOfLines={2}>
+              {part.name}
+            </Text>
+            <Text style={[styles.partRowMeta, { color: palette.textSecondary }]} numberOfLines={1}>
+              {metaText}
+            </Text>
+            <View style={styles.partRowFoot}>
+              <View style={styles.partRowBadges}>
+                <Chip label={statusLabel(part.stockStatus)} tone={statusTone} dotColor={statusDot} small />
+                <View style={[styles.stockTag, { backgroundColor: palette.raised }]}>
+                  <Text style={[styles.stockTagText, { color: palette.textSecondary }]}>Stok {part.stockQty}</Text>
+                </View>
+              </View>
+              <Text
+                style={[
+                  styles.partRowPrice,
+                  { color: part.sellPriceMissing ? palette.caption : palette.text },
+                ]}
+              >
+                {part.sellPriceMissing ? "Harga belum diisi" : formatRupiah(part.sellPrice)}
+              </Text>
+            </View>
+          </View>
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+});
 
 export function SparepartsScreen({
   initialQuery = "",
   initialCategory = "",
+  initialStatus = "",
 }: {
   initialQuery?: string;
   initialCategory?: string;
+  initialStatus?: string;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const palette = useThemeColors();
+  const { highContrast } = useAccessibility();
+
   const [query, setQuery] = useState(initialQuery);
   const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState(initialCategory || "Semua kategori");
   const [brand, setBrand] = useState("Semua merek");
-  const [status, setStatus] = useState("Semua status");
+  const [status, setStatus] = useState(
+    ["Aman", "Menipis", "Habis"].includes(initialStatus) ? initialStatus : "Semua",
+  );
+  const [sortMode, setSortMode] = useState<SortMode>("name");
   const [customFolders, setCustomFolders] = useState<string[]>([]);
   const [toggledFolders, setToggledFolders] = useState<Record<string, boolean>>({});
   const [folderLimits, setFolderLimits] = useState<Record<string, number>>({});
   const [folderModal, setFolderModal] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [swipedPartId, setSwipedPartId] = useState<string | null>(null);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingBulk, setDeletingBulk] = useState(false);
 
   const listQuery = useSpareparts();
   const allParts = useMemo(() => listQuery.data?.data ?? [], [listQuery.data]);
@@ -893,42 +892,47 @@ export function SparepartsScreen({
     [allParts, customFolders],
   );
 
-  const hasActiveFilter = Boolean(
+  const counts = useMemo(() => {
+    let safe = 0;
+    let low = 0;
+    let out = 0;
+    for (const part of allParts) {
+      if (part.stockStatus === "habis") out += 1;
+      else if (part.stockStatus === "menipis") low += 1;
+      else safe += 1;
+    }
+    return { all: allParts.length, safe, low, out };
+  }, [allParts]);
+
+  const shouldAutoExpand = Boolean(
     deferredQuery.trim() ||
       category !== "Semua kategori" ||
       brand !== "Semua merek" ||
-      status !== "Semua status",
+      status === "Menipis" ||
+      status === "Habis",
   );
 
   const shown = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
-    return allParts.filter((part) => {
+    const filtered = allParts.filter((part) => {
       const text = `${part.name} ${part.sku} ${part.supplierCode} ${part.category} ${part.phoneBrands} ${part.partBrand}`.toLowerCase();
       const matchQuery = !q || text.includes(q);
       const matchCategory = category === "Semua kategori" || part.category === category;
       const matchBrand = brand === "Semua merek" || part.phoneBrands.toLowerCase().includes(brand.toLowerCase());
       const matchStatus =
-        status === "Semua status" ||
+        status === "Semua" ||
         (status === "Aman" && part.stockStatus === "aman") ||
         (status === "Menipis" && part.stockStatus === "menipis") ||
         (status === "Habis" && part.stockStatus === "habis");
       return matchQuery && matchCategory && matchBrand && matchStatus;
     });
-  }, [allParts, deferredQuery, category, brand, status]);
-
-  const summary = useMemo(() => {
-    let totalUnits = 0;
-    let inventoryValue = 0;
-    let alertCount = 0;
-    let missingPriceCount = 0;
-    for (const item of allParts) {
-      totalUnits += item.stockQty;
-      inventoryValue += item.stockQty * item.costPrice;
-      if (item.stockStatus !== "aman") alertCount += 1;
-      if (item.sellPriceMissing) missingPriceCount += 1;
-    }
-    return { totalUnits, inventoryValue, alertCount, missingPriceCount };
-  }, [allParts]);
+    return [...filtered].sort((a, b) => {
+      if (sortMode === "stock_asc") return a.stockQty - b.stockQty || a.name.localeCompare(b.name, "id");
+      if (sortMode === "stock_desc") return b.stockQty - a.stockQty || a.name.localeCompare(b.name, "id");
+      if (sortMode === "price_desc") return b.sellPrice - a.sellPrice || a.name.localeCompare(b.name, "id");
+      return a.name.localeCompare(b.name, "id");
+    });
+  }, [allParts, deferredQuery, category, brand, status, sortMode]);
 
   const grouped = useMemo(() => {
     const byCategory = new Map<string, SparepartDto[]>();
@@ -941,7 +945,9 @@ export function SparepartsScreen({
       .map((name) => {
         const items = byCategory.get(name) ?? [];
         const unitCount = items.reduce((total, item) => total + item.stockQty, 0);
-        return { name, items, unitCount };
+        const lowCount = items.filter((item) => item.stockStatus === "menipis").length;
+        const outCount = items.filter((item) => item.stockStatus === "habis").length;
+        return { name, items, unitCount, lowCount, outCount };
       })
       .filter(
         (group) =>
@@ -954,7 +960,7 @@ export function SparepartsScreen({
 
   function isFolderOpen(name: string) {
     if (name in toggledFolders) return toggledFolders[name];
-    if (hasActiveFilter) return true;
+    if (shouldAutoExpand) return true;
     return name === defaultOpenFolder;
   }
 
@@ -967,17 +973,159 @@ export function SparepartsScreen({
     setFolderLimits((prev) => ({ ...prev, [name]: (prev[name] ?? FOLDER_PAGE_SIZE) + 20 }));
   }
 
+  function cycleSortMode() {
+    const order: SortMode[] = ["name", "stock_asc", "stock_desc", "price_desc"];
+    const next = order[(order.indexOf(sortMode) + 1) % order.length];
+    setSortMode(next);
+  }
+
+  function enterBulkMode(initialId?: string) {
+    setSwipedPartId(null);
+    setBulkMode(true);
+    setSelectedIds(initialId ? [initialId] : []);
+  }
+
+  function exitBulkMode() {
+    setBulkMode(false);
+    setSelectedIds([]);
+  }
+
+  function toggleSelectPart(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  function confirmDeleteSingle(part: SparepartDto) {
+    Alert.alert(
+      "Hapus sparepart?",
+      `${part.name} (${part.sku}) akan dihapus dari daftar aktif. Jika pernah dipakai di transaksi, data diarsipkan agar laporan dan nota lama tetap utuh.`,
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Hapus",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await logixApi.deleteSparepart(part.id);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
+                queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+              ]);
+            } catch (error) {
+              Alert.alert("Gagal menghapus sparepart", errorMessage(error));
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  function confirmBulkDelete() {
+    if (!selectedIds.length || deletingBulk) return;
+    Alert.alert(
+      `Hapus ${selectedIds.length} sparepart?`,
+      "Barang terpilih akan dihapus dari daftar aktif. Barang yang pernah masuk transaksi otomatis diarsipkan agar laporan laba dan nota lama tetap utuh.",
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: `Hapus (${selectedIds.length})`,
+          style: "destructive",
+          onPress: async () => {
+            setDeletingBulk(true);
+            try {
+              await Promise.all(selectedIds.map((id) => logixApi.deleteSparepart(id)));
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
+                queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+              ]);
+              exitBulkMode();
+            } catch (error) {
+              Alert.alert("Sebagian barang gagal dihapus", errorMessage(error));
+            } finally {
+              setDeletingBulk(false);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  const allShownIds = useMemo(() => shown.map((p) => p.id), [shown]);
+  const allShownSelected = allShownIds.length > 0 && selectedIds.length === allShownIds.length;
+
+  const headerLeft = bulkMode ? (
+    <View style={styles.bulkHeadLeft}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Batalkan mode pilih"
+        onPress={exitBulkMode}
+        style={styles.iconHit}
+      >
+        <X size={22} color={palette.text} strokeWidth={2.2} />
+      </Pressable>
+      <Text style={[styles.bulkHeadTitle, { color: palette.text }]}>{selectedIds.length} dipilih</Text>
+    </View>
+  ) : undefined;
+
+  const headerRight = bulkMode ? (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => setSelectedIds(allShownSelected ? [] : allShownIds)}
+      style={styles.selectAllHit}
+    >
+      <Text style={[styles.selectAllText, { color: palette.primary }]}>
+        {allShownSelected ? "Batal semua" : "Pilih semua"}
+      </Text>
+    </Pressable>
+  ) : (
+    <>
+      <Button
+        label="Tambah"
+        icon={Plus}
+        compact
+        pill
+        onPress={() => router.push(route("part-form"))}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Menu lainnya untuk stok"
+        onPress={() => setMenuOpen(true)}
+        style={styles.overflowBtn}
+      >
+        <Ellipsis size={22} color={palette.text} strokeWidth={2.2} />
+      </Pressable>
+    </>
+  );
+
+  const bulkBottomBar = bulkMode ? (
+    <>
+      <Pressable accessibilityRole="button" onPress={exitBulkMode} style={styles.bulkCancelHit}>
+        <Text style={[styles.bulkCancelText, { color: palette.text }]}>Batal</Text>
+      </Pressable>
+      <Button
+        label={`Hapus (${selectedIds.length})`}
+        icon={Trash2}
+        variant="dangerSolid"
+        compact
+        pill
+        loading={deletingBulk}
+        disabled={selectedIds.length === 0}
+        onPress={confirmBulkDelete}
+      />
+    </>
+  ) : undefined;
+
   return (
-    <PageFrame
+    <AppShell
       screen="spareparts"
-      eyebrow="Inventaris"
-      title="Master sparepart"
-      description="Cari sparepart, kelola stok masuk atau keluar, impor CSV/Excel, dan buka kartu stok."
+      title="Stok sparepart"
+      headerLeft={headerLeft}
+      headerRight={headerRight}
+      bottomBarOverride={bulkBottomBar}
       refreshing={listQuery.isRefetching}
       onRefresh={() => void listQuery.refetch()}
     >
       {listQuery.isLoading ? (
-        <StateView kind="loading" title="Memuat daftar sparepart" message="Mengambil daftar stok terbaru." />
+        <StateView kind="loading" title="Memuat daftar sparepart" message="Mengambil stok terbaru dari server." />
       ) : listQuery.isError ? (
         <StateView
           kind="error"
@@ -988,187 +1136,327 @@ export function SparepartsScreen({
         />
       ) : (
         <>
-          <View style={styles.statsGrid}>
-            <StatCard label="Total SKU" value={String(allParts.length)} note={`${summary.totalUnits} unit tersedia`} />
-            <StatCard label="Nilai persediaan" value={formatCompactRupiah(summary.inventoryValue)} note="Stok dikali modal" />
-          </View>
-
-          {summary.alertCount > 0 || summary.missingPriceCount > 0 ? (
-            <Callout
-              title={`${summary.alertCount} item stok minim atau habis`}
-              message={
-                summary.missingPriceCount > 0
-                  ? `${summary.missingPriceCount} barang belum memiliki harga jual. Ketuk status di bawah untuk menyaring.`
-                  : "Semua harga jual sudah terisi. Restok barang yang menipis agar transaksi tidak tertunda."
-              }
-              tone="warning"
-            />
-          ) : null}
-
-          <Card>
-            <Field
-              label="Cari sparepart"
+          <View
+            style={[
+              styles.searchPill,
+              {
+                backgroundColor: palette.surface,
+                borderColor: highContrast ? palette.borderStrong : palette.border,
+              },
+              !highContrast && shadows.soft,
+            ]}
+          >
+            <Search size={18} color={palette.caption} strokeWidth={2} />
+            <TextInput
+              accessibilityLabel="Cari sparepart atau SKU"
+              placeholder="Cari sparepart atau SKU..."
+              placeholderTextColor={palette.placeholder}
               value={query}
               onChangeText={setQuery}
-              placeholder="Nama utuh, SKU, kategori, merek HP, kode..."
               returnKeyType="search"
-              keyboardScrollOffset={110}
+              style={[styles.searchInput, { color: palette.text }]}
             />
-
-            <View style={styles.stockToolbar}>
-              <Button
-                label="Tambah sparepart"
-                icon={Plus}
-                fullWidth
-                onPress={() => router.push(route("part-form"))}
-              />
-              <View style={styles.toolbarPair}>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    label="Stok masuk"
-                    icon={ArrowDownLeft}
-                    variant="secondary"
-                    compact
-                    fullWidth
-                    onPress={() => router.push(route("stock-in"))}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    label="Stok keluar"
-                    icon={ArrowUpRight}
-                    variant="secondary"
-                    compact
-                    fullWidth
-                    onPress={() => router.push(route("stock-out"))}
-                  />
-                </View>
-              </View>
-              <ScrollView
-                horizontal
-                keyboardShouldPersistTaps="handled"
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.utilityChipsRow}
+            {query ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hapus pencarian"
+                onPress={() => setQuery("")}
+                style={styles.searchClearBtn}
               >
-                <Button label="Impor CSV/Excel" icon={FileSpreadsheet} variant="ghost" compact onPress={() => router.push(route("spareparts-import"))} />
-                <Button label="Cocokkan tipe HP" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
-                <Button label="Folder baru" icon={Plus} variant="ghost" compact onPress={() => setFolderModal(true)} />
-              </ScrollView>
-            </View>
-
-            <View style={styles.filters}>
-              <Dropdown label="Kategori" value={category} options={["Semua kategori", ...allCategories]} onSelect={setCategory} />
-              <Dropdown label="Merek HP" value={brand} options={["Semua merek", ...PHONE_BRANDS]} onSelect={setBrand} />
-            </View>
-
-            <View style={styles.statusWrap}>
-              <Text style={[styles.hudLabel, { color: palette.textSecondary }]}>STATUS STOK</Text>
-              {["Semua status", "Aman", "Menipis", "Habis"].map((item) => (
-                <Chip
-                  key={item}
-                  label={item}
-                  selected={status === item}
-                  tone={item === "Aman" ? "success" : item === "Menipis" ? "warning" : item === "Habis" ? "danger" : "default"}
-                  small
-                  onPress={() => setStatus(item)}
-                />
-              ))}
-              {query || category !== "Semua kategori" || brand !== "Semua merek" || status !== "Semua status" ? (
-                <Button
-                  label="Reset filter"
-                  variant="ghost"
-                  compact
-                  onPress={() => {
-                    setQuery("");
-                    setCategory("Semua kategori");
-                    setBrand("Semua merek");
-                    setStatus("Semua status");
-                  }}
-                />
-              ) : null}
-            </View>
-
-            <Divider />
-            <BodyText muted style={{ fontSize: 13 }}>
-              Menampilkan {shown.length} dari {allParts.length} SKU.
-            </BodyText>
-
-            {shown.length === 0 ? (
-              <StateView
-                kind="empty"
-                title={allParts.length === 0 ? "Belum ada sparepart terdaftar" : "Tidak ada sparepart yang cocok"}
-                message={
-                  allParts.length === 0
-                    ? "Tambahkan sparepart pertama atau impor dari file CSV/Excel Anda."
-                    : "Ubah kata kunci pencarian atau bersihkan filter status dan kategori."
-                }
-                actionLabel={allParts.length === 0 ? "Tambah sparepart" : "Reset filter"}
-                onAction={() => {
-                  if (allParts.length === 0) router.push(route("part-form"));
-                  else {
-                    setQuery("");
-                    setCategory("Semua kategori");
-                    setBrand("Semua merek");
-                    setStatus("Semua status");
-                  }
-                }}
-              />
+                <X size={16} color={palette.textSecondary} />
+              </Pressable>
             ) : (
-              grouped.map(({ name, items, unitCount }) => {
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Urutkan: ${SORT_LABELS[sortMode]}`}
+                onPress={cycleSortMode}
+                style={styles.searchClearBtn}
+              >
+                <SlidersHorizontal
+                  size={17}
+                  color={sortMode !== "name" ? palette.primary : palette.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.compactFiltersRow}>
+            <Dropdown
+              label="Kategori"
+              value={category}
+              options={["Semua kategori", ...allCategories]}
+              onSelect={setCategory}
+              compact
+              active={category !== "Semua kategori"}
+            />
+            <Dropdown
+              label="Merek HP"
+              value={brand}
+              options={["Semua merek", ...PHONE_BRANDS]}
+              onSelect={setBrand}
+              compact
+              active={brand !== "Semua merek"}
+            />
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.statusChipRow}
+          >
+            <Chip
+              label={`Semua ${counts.all}`}
+              selected={status === "Semua"}
+              onPress={() => setStatus("Semua")}
+            />
+            <Chip
+              label={`Aman ${counts.safe}`}
+              selected={status === "Aman"}
+              dotColor={palette.success}
+              onPress={() => setStatus("Aman")}
+            />
+            <Chip
+              label={`Menipis ${counts.low}`}
+              selected={status === "Menipis"}
+              dotColor={palette.copper}
+              onPress={() => setStatus("Menipis")}
+            />
+            <Chip
+              label={`Habis ${counts.out}`}
+              selected={status === "Habis"}
+              dotColor={palette.danger}
+              onPress={() => setStatus("Habis")}
+            />
+          </ScrollView>
+
+          {sortMode !== "name" ? (
+            <View style={styles.sortMetaRow}>
+              <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
+                Urutan: {SORT_LABELS[sortMode]}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => setSortMode("name")}>
+                <Text style={[styles.resetLink, { color: palette.primary }]}>Reset urutan</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {shown.length === 0 ? (
+            <StateView
+              kind="empty"
+              title={allParts.length === 0 ? "Belum ada sparepart terdaftar" : "Tidak ada sparepart yang cocok"}
+              message={
+                allParts.length === 0
+                  ? "Tambahkan sparepart pertama atau impor dari file CSV/Excel."
+                  : "Ubah kata kunci pencarian atau reset filter aktif."
+              }
+              actionLabel={allParts.length === 0 ? "Tambah sparepart" : "Reset filter"}
+              onAction={() => {
+                if (allParts.length === 0) router.push(route("part-form"));
+                else {
+                  setQuery("");
+                  setCategory("Semua kategori");
+                  setBrand("Semua merek");
+                  setStatus("Semua");
+                }
+              }}
+            />
+          ) : (
+            <View style={styles.foldersStack}>
+              {grouped.map(({ name, items, unitCount, lowCount, outCount }) => {
                 const isOpen = isFolderOpen(name);
                 const visibleLimit = folderLimits[name] ?? FOLDER_PAGE_SIZE;
                 const visibleItems = isOpen ? items.slice(0, visibleLimit) : [];
                 const remaining = items.length - visibleItems.length;
+                const visual = categoryVisual(name);
+                const CatIcon = visual.icon;
+
+                let statusSummaryLabel = "Aman";
+                let statusSummaryTone: "success" | "warning" | "danger" = "success";
+                if (outCount > 0 && lowCount > 0) {
+                  statusSummaryLabel = `${outCount} habis · ${lowCount} menipis`;
+                  statusSummaryTone = "danger";
+                } else if (outCount > 0) {
+                  statusSummaryLabel = `${outCount} habis`;
+                  statusSummaryTone = "danger";
+                } else if (lowCount > 0) {
+                  statusSummaryLabel = `${lowCount} menipis`;
+                  statusSummaryTone = "warning";
+                }
+
                 return (
-                  <View key={name} style={[styles.folderGroup, { borderColor: palette.border }]}>
+                  <View
+                    key={name}
+                    style={[
+                      styles.folderCard,
+                      {
+                        backgroundColor: palette.surface,
+                        borderColor: highContrast ? palette.borderStrong : palette.border,
+                      },
+                      !highContrast && shadows.card,
+                    ]}
+                  >
                     <TouchableOpacity
                       activeOpacity={0.78}
                       accessibilityRole="button"
+                      accessibilityState={{ expanded: isOpen }}
                       onPress={() => toggleFolder(name)}
-                      style={[styles.folderHead, { backgroundColor: palette.bg }]}
+                      style={styles.folderHead}
                     >
-                      {isOpen ? <ChevronDown size={17} color={palette.primary} /> : <ChevronRight size={17} color={palette.primary} />}
-                      <Text style={[styles.folderTitle, { color: palette.text }]}>{name}</Text>
-                      <Text style={[styles.folderCount, { color: palette.caption }]}>{items.length} SKU</Text>
-                      <Text style={[styles.folderTotal, { color: palette.textSecondary }]}>
-                        {unitCount} unit
-                      </Text>
+                      <View style={[styles.catTile, { backgroundColor: visual.bg }]}>
+                        <CatIcon size={19} color={visual.fg} strokeWidth={2} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={[styles.folderName, { color: palette.text }]} numberOfLines={1}>
+                          {name}
+                        </Text>
+                        <Text style={[styles.folderMeta, { color: palette.textSecondary }]} numberOfLines={1}>
+                          {items.length} SKU · {unitCount} unit
+                        </Text>
+                      </View>
+                      <Chip label={statusSummaryLabel} tone={statusSummaryTone} small />
+                      {isOpen ? (
+                        <ChevronUp size={18} color={palette.textSecondary} />
+                      ) : (
+                        <ChevronDown size={18} color={palette.textSecondary} />
+                      )}
                     </TouchableOpacity>
+
                     {isOpen ? (
-                      <View style={styles.folderBody}>
+                      <View style={[styles.folderItemsWrap, { borderTopColor: palette.raised }]}>
                         {visibleItems.length > 0 ? (
                           <>
-                            {visibleItems.map((part) => (
-                              <PartCard
+                            {visibleItems.map((part, idx) => (
+                              <SwipeablePartRow
                                 key={part.id}
                                 part={part}
-                                query={deferredQuery}
-                                flat
-                                onPress={() => router.push(route("stock-card", { id: part.id }))}
+                                isLast={idx === visibleItems.length - 1 && remaining <= 0}
+                                bulkMode={bulkMode}
+                                selected={selectedIds.includes(part.id)}
+                                isSwipedOpen={swipedPartId === part.id}
+                                onSwipeOpen={() => setSwipedPartId(part.id)}
+                                onSwipeClose={() => setSwipedPartId((curr) => (curr === part.id ? null : curr))}
+                                onPress={() => {
+                                  if (bulkMode) toggleSelectPart(part.id);
+                                  else router.push(route("stock-card", { id: part.id }));
+                                }}
+                                onLongPress={() => {
+                                  if (!bulkMode) enterBulkMode(part.id);
+                                  else toggleSelectPart(part.id);
+                                }}
+                                onEdit={() => router.push(route("part-form", { id: part.id }))}
+                                onDelete={() => confirmDeleteSingle(part)}
                               />
                             ))}
                             {remaining > 0 ? (
-                              <Button
-                                label={`Tampilkan ${Math.min(remaining, 20)} SKU lagi (${remaining} tersisa)`}
-                                variant="secondary"
-                                compact
-                                fullWidth
-                                onPress={() => showMoreInFolder(name)}
-                              />
+                              <View style={styles.showMoreWrap}>
+                                <Button
+                                  label={`Tampilkan ${Math.min(remaining, 20)} lagi (${remaining} tersisa)`}
+                                  variant="ghost"
+                                  compact
+                                  fullWidth
+                                  onPress={() => showMoreInFolder(name)}
+                                />
+                              </View>
                             ) : null}
                           </>
                         ) : (
-                          <Text style={[styles.emptyFolder, { color: palette.caption }]}>
-                            Folder kosong. Tambahkan barang ke kategori ini lewat tombol Tambah barang.
+                          <Text style={[styles.emptyFolderText, { color: palette.caption }]}>
+                            Folder kosong. Tambahkan barang ke kategori ini lewat tombol Tambah.
                           </Text>
                         )}
                       </View>
                     ) : null}
                   </View>
                 );
-              })
-            )}
-          </Card>
+              })}
+            </View>
+          )}
+
+          <Modal
+            visible={menuOpen}
+            transparent
+            statusBarTranslucent
+            animationType="fade"
+            onRequestClose={() => setMenuOpen(false)}
+          >
+            <Pressable accessible={false} onPress={() => setMenuOpen(false)} style={styles.sheetBackdrop}>
+              <Pressable
+                accessible={false}
+                onPress={() => undefined}
+                style={[styles.sheetCard, { backgroundColor: palette.surface, borderColor: palette.borderStrong }]}
+              >
+                <View style={styles.sheetHead}>
+                  <Text style={[styles.sheetTitle, { color: palette.text }]}>Aksi stok</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Tutup menu" onPress={() => setMenuOpen(false)} style={styles.iconHit}>
+                    <X size={20} color={palette.textSecondary} />
+                  </Pressable>
+                </View>
+
+                {[
+                  {
+                    label: "Stok masuk",
+                    icon: ArrowDownLeft,
+                    color: palette.primary,
+                    onPress: () => router.push(route("stock-in")),
+                  },
+                  {
+                    label: "Stok keluar",
+                    icon: ArrowUpRight,
+                    color: palette.warning,
+                    onPress: () => router.push(route("stock-out")),
+                  },
+                  {
+                    label: "Impor CSV/Excel",
+                    icon: FileSpreadsheet,
+                    color: palette.primary,
+                    onPress: () => router.push(route("spareparts-import")),
+                  },
+                  {
+                    label: "Cocokkan tipe HP",
+                    icon: Link2,
+                    color: palette.primary,
+                    onPress: () => router.push(route("compatibility-extract")),
+                  },
+                  {
+                    label: "Folder kategori baru",
+                    icon: FolderPlus,
+                    color: palette.primary,
+                    onPress: () => setFolderModal(true),
+                  },
+                  {
+                    label: "Pilih untuk hapus",
+                    icon: Trash2,
+                    color: palette.danger,
+                    onPress: () => enterBulkMode(),
+                  },
+                ].map((item, idx, arr) => {
+                  const MenuIcon = item.icon;
+                  return (
+                    <Pressable
+                      key={item.label}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setMenuOpen(false);
+                        item.onPress();
+                      }}
+                      style={[
+                        styles.menuRow,
+                        idx < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                      ]}
+                    >
+                      <MenuIcon size={18} color={item.color} strokeWidth={2} />
+                      <Text style={[styles.menuRowText, { color: item.color === palette.danger ? palette.danger : palette.text }]}>
+                        {item.label}
+                      </Text>
+                      <ChevronRight size={17} color={palette.caption} />
+                    </Pressable>
+                  );
+                })}
+              </Pressable>
+            </Pressable>
+          </Modal>
 
           <EntryModal
             visible={folderModal}
@@ -1187,7 +1475,7 @@ export function SparepartsScreen({
           />
         </>
       )}
-    </PageFrame>
+    </AppShell>
   );
 }
 
@@ -1196,20 +1484,15 @@ export function PartFormScreen({ partId }: { partId?: string }) {
   const existingQuery = useSparepart(partId);
   const existing = existingQuery.data;
 
-  return (
-    <PageFrame
-      screen="part-form"
-      eyebrow="Master sparepart"
-      title={editing ? "Edit sparepart" : "Tambah sparepart"}
-      description="Simpan nama barang utuh, SKU, harga modal/jual, dan ambang stok minim."
-    >
-      {editing && existingQuery.isLoading ? (
+  if (editing && existingQuery.isLoading) {
+    return (
+      <AppShell screen="part-form" title="Edit sparepart">
         <StateView kind="loading" title="Memuat detail sparepart" />
-      ) : (
-        <PartFormBody key={existing?.id ?? "new"} partId={partId} existing={existing} />
-      )}
-    </PageFrame>
-  );
+      </AppShell>
+    );
+  }
+
+  return <PartFormBody key={existing?.id ?? "new"} partId={partId} existing={existing} />;
 }
 
 function PartFormBody({ partId, existing }: { partId?: string; existing?: SparepartDto }) {
@@ -1232,8 +1515,8 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
   );
   const [partBrand, setPartBrand] = useState(existing?.partBrand ?? "");
   const [rack, setRack] = useState(existing?.shelfLocation ?? "");
-  const [cost, setCost] = useState(String(existing?.costPrice ?? 0));
-  const [sell, setSell] = useState(String(existing?.sellPrice ?? 0));
+  const [cost, setCost] = useState(existing ? formatDigitsWithDots(String(existing.costPrice)) : "");
+  const [sell, setSell] = useState(existing && existing.sellPrice > 0 ? formatDigitsWithDots(String(existing.sellPrice)) : "");
   const [stock, setStock] = useState(String(existing?.stockQty ?? 0));
   const [lowAt, setLowAt] = useState(String(existing?.lowStockThreshold ?? 1));
   const [safeAt, setSafeAt] = useState(String(existing?.safeStockThreshold ?? 2));
@@ -1248,11 +1531,11 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
   const lowRef = useRef<TextInputRef>(null);
   const safeRef = useRef<TextInputRef>(null);
 
-  const parsedCost = Number(cost.replace(/[^\d]/g, "")) || 0;
-  const parsedSell = Number(sell.replace(/[^\d]/g, "")) || 0;
-  const parsedStock = Number(stock.replace(/[^\d]/g, "")) || 0;
-  const parsedLow = Number(lowAt.replace(/[^\d]/g, "")) || 0;
-  const parsedSafe = Number(safeAt.replace(/[^\d]/g, "")) || 0;
+  const parsedCost = parseMoney(cost);
+  const parsedSell = parseMoney(sell);
+  const parsedStock = parseMoney(stock);
+  const parsedLow = parseMoney(lowAt);
+  const parsedSafe = parseMoney(safeAt);
 
   async function save() {
     if (saving) return;
@@ -1293,186 +1576,199 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
     }
   }
 
-  async function archivePart() {
+  function deletePart() {
     if (!partId) return;
-    Alert.alert("Arsipkan sparepart?", `Barang ${sku} tidak akan tampil di daftar aktif.`, [
-      { text: "Batal", style: "cancel" },
-      {
-        text: "Arsipkan",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await logixApi.deleteSparepart(partId);
-            await queryClient.invalidateQueries({ queryKey: ["spareparts"] });
-            router.replace(route("spareparts"));
-          } catch (error) {
-            Alert.alert("Gagal mengarsipkan", errorMessage(error));
-          }
+    Alert.alert(
+      "Hapus sparepart?",
+      `Barang ${sku} akan dihapus dari daftar aktif. Jika sudah masuk transaksi, data otomatis diarsipkan agar laporan tetap utuh.`,
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Hapus",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await logixApi.deleteSparepart(partId);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
+                queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+              ]);
+              router.replace(route("spareparts"));
+            } catch (error) {
+              Alert.alert("Gagal menghapus", errorMessage(error));
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   return (
-    <Card>
-      <SectionTitle title="Informasi barang" />
-      <Field
-        label="Nama barang utuh"
-        value={name}
-        onChangeText={setName}
-        placeholder="Contoh: LCD+TS REDMI NOTE 10 BLACK ORI SUPER/47152"
-        returnKeyType="next"
-        submitBehavior="submit"
-        onSubmitEditing={() => skuRef.current?.focus()}
-      />
-      <View style={styles.filters}>
+    <AppShell
+      screen="part-form"
+      title={editing ? "Edit sparepart" : "Tambah sparepart"}
+      stickyFooter={
+        <Button
+          label={editing ? "Simpan perubahan" : "Simpan barang"}
+          pill
+          fullWidth
+          loading={saving}
+          onPress={() => void save()}
+        />
+      }
+    >
+      <Card>
+        <SectionTitle title="Informasi barang" />
         <Field
-          inputRef={skuRef}
-          label="SKU"
-          value={sku}
-          onChangeText={setSku}
-          placeholder="SKU-076"
-          autoCapitalize="characters"
+          label="Nama barang"
+          value={name}
+          onChangeText={setName}
+          placeholder="Contoh: LCD Redmi Note 10 ORI Super"
           returnKeyType="next"
           submitBehavior="submit"
-          onSubmitEditing={() => shopRef.current?.focus()}
+          onSubmitEditing={() => skuRef.current?.focus()}
         />
-        <Field
-          inputRef={shopRef}
-          label="Toko / cabang"
-          value={shop}
-          onChangeText={setShop}
-          placeholder="Kyy"
-          returnKeyType="next"
-        />
-      </View>
-      <View style={styles.filters}>
-        <Dropdown label="Kategori" value={category} options={[...DEFAULT_CATEGORIES]} onSelect={setCategory} />
-        <Field
-          label="Merek part"
-          value={partBrand}
-          onChangeText={setPartBrand}
-          placeholder="ORI Super / Black Meetoo"
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => rackRef.current?.focus()}
-        />
-      </View>
-      <Field
-        inputRef={rackRef}
-        label="Lokasi rak"
-        value={rack}
-        onChangeText={setRack}
-        placeholder="Contoh: Rak A2"
-        returnKeyType="next"
-        submitBehavior="submit"
-        onSubmitEditing={() => costRef.current?.focus()}
-      />
-      <View style={styles.filters}>
-        <Field
-          inputRef={costRef}
-          label="Harga modal (Rp)"
-          value={cost}
-          onChangeText={(v) => setCost(cleanDigits(v))}
-          keyboardType="numeric"
-          placeholder="0"
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => sellRef.current?.focus()}
-        />
-        <Field
-          inputRef={sellRef}
-          label="Harga jual (Rp)"
-          value={sell}
-          onChangeText={(v) => setSell(cleanDigits(v))}
-          keyboardType="numeric"
-          placeholder="0 (belum diisi)"
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => stockRef.current?.focus()}
-        />
-      </View>
-      <View style={styles.filters}>
-        <Field
-          inputRef={stockRef}
-          label={editing ? "Stok saat ini" : "Stok awal"}
-          value={stock}
-          onChangeText={(v) => setStock(cleanDigits(v))}
-          keyboardType="numeric"
-          placeholder="0"
-          returnKeyType="next"
-          submitBehavior="submit"
-          keyboardScrollOffset={84}
-          onSubmitEditing={() => lowRef.current?.focus()}
-        />
-        <Field
-          inputRef={lowRef}
-          label="Menipis <="
-          value={lowAt}
-          onChangeText={(v) => setLowAt(cleanDigits(v))}
-          keyboardType="numeric"
-          placeholder="1"
-          returnKeyType="next"
-          submitBehavior="submit"
-          keyboardScrollOffset={84}
-          onSubmitEditing={() => safeRef.current?.focus()}
-        />
-        <Field
-          inputRef={safeRef}
-          label="Aman >="
-          value={safeAt}
-          onChangeText={(v) => setSafeAt(cleanDigits(v))}
-          keyboardType="numeric"
-          placeholder="2"
-          returnKeyType="done"
-          keyboardScrollOffset={84}
-        />
-      </View>
-
-      <SectionTitle title="Merek HP kompatibel" />
-      <View style={styles.wrapRow}>
-        {PHONE_BRANDS.map((item) => (
-          <Chip
-            key={item}
-            label={item}
-            selected={brands.includes(item)}
-            onPress={() =>
-              setBrands((current) => (current.includes(item) ? current.filter((b) => b !== item) : [...current, item]))
-            }
-            small
+        <View style={styles.filters}>
+          <Field
+            inputRef={skuRef}
+            label="SKU"
+            value={sku}
+            onChangeText={setSku}
+            placeholder="SKU-076"
+            autoCapitalize="characters"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => shopRef.current?.focus()}
           />
-        ))}
-      </View>
-
-      <Callout
-        title={parsedSell === 0 ? "Harga jual belum diisi" : `Perkiraan margin: ${formatRupiah(parsedSell - parsedCost)}`}
-        message={
-          parsedSell === 0
-            ? "Barang tetap bisa disimpan dan akan ditandai agar dilengkapi sebelum dijual di kasir."
-            : `Status otomatis: ${parsedStock <= 0 ? "Habis" : parsedStock <= parsedLow || parsedStock < parsedSafe ? "Menipis" : "Aman"}.`
-        }
-        tone={parsedSell === 0 ? "warning" : "info"}
-      />
-
-      <View style={styles.formActionsStack}>
-        <Button label={editing ? "Simpan perubahan" : "Simpan barang"} fullWidth loading={saving} onPress={() => void save()} />
-        <View style={styles.toolbarPair}>
-          <View style={{ flex: 1 }}>
-            <Button label="Batal" variant="ghost" compact fullWidth onPress={() => router.back()} />
-          </View>
-          {editing ? (
-            <View style={{ flex: 1 }}>
-              <Button label="Arsipkan" icon={Trash2} variant="danger" compact fullWidth onPress={() => void archivePart()} />
-            </View>
-          ) : null}
+          <Field
+            inputRef={shopRef}
+            label="Toko / cabang"
+            value={shop}
+            onChangeText={setShop}
+            placeholder="Kyy"
+            returnKeyType="next"
+          />
         </View>
-      </View>
-      {editing ? (
-        <Text style={[styles.rowSub, { color: palette.caption }]}>
-          Mengubah jumlah stok di formulir ini otomatis mencatat riwayat penyesuaian di kartu stok.
-        </Text>
-      ) : null}
-    </Card>
+        <View style={styles.filters}>
+          <Dropdown label="Kategori" value={category} options={[...DEFAULT_CATEGORIES]} onSelect={setCategory} />
+          <Field
+            label="Merek part"
+            value={partBrand}
+            onChangeText={setPartBrand}
+            placeholder="ORI Super / Meetoo"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => rackRef.current?.focus()}
+          />
+        </View>
+        <Field
+          inputRef={rackRef}
+          label="Lokasi rak"
+          value={rack}
+          onChangeText={setRack}
+          placeholder="Contoh: Rak A2"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => costRef.current?.focus()}
+        />
+        <View style={styles.filters}>
+          <Field
+            inputRef={costRef}
+            label="Harga modal (Rp)"
+            value={cost}
+            onChangeText={(v) => setCost(formatDigitsWithDots(v))}
+            keyboardType="numeric"
+            placeholder="0"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => sellRef.current?.focus()}
+          />
+          <Field
+            inputRef={sellRef}
+            label="Harga jual (Rp)"
+            value={sell}
+            onChangeText={(v) => setSell(formatDigitsWithDots(v))}
+            keyboardType="numeric"
+            placeholder="Belum diisi"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => stockRef.current?.focus()}
+          />
+        </View>
+        <View style={styles.filters}>
+          <Field
+            inputRef={stockRef}
+            label={editing ? "Stok saat ini" : "Stok awal"}
+            value={stock}
+            onChangeText={(v) => setStock(cleanDigits(v))}
+            keyboardType="numeric"
+            placeholder="0"
+            returnKeyType="next"
+            submitBehavior="submit"
+            keyboardScrollOffset={84}
+            onSubmitEditing={() => lowRef.current?.focus()}
+          />
+          <Field
+            inputRef={lowRef}
+            label="Batas menipis"
+            value={lowAt}
+            onChangeText={(v) => setLowAt(cleanDigits(v))}
+            keyboardType="numeric"
+            placeholder="1"
+            returnKeyType="next"
+            submitBehavior="submit"
+            keyboardScrollOffset={84}
+            onSubmitEditing={() => safeRef.current?.focus()}
+          />
+          <Field
+            inputRef={safeRef}
+            label="Batas aman"
+            value={safeAt}
+            onChangeText={(v) => setSafeAt(cleanDigits(v))}
+            keyboardType="numeric"
+            placeholder="2"
+            returnKeyType="done"
+            keyboardScrollOffset={84}
+          />
+        </View>
+
+        <SectionTitle title="Merek HP kompatibel" />
+        <View style={styles.wrapRow}>
+          {PHONE_BRANDS.map((item) => (
+            <Chip
+              key={item}
+              label={item}
+              selected={brands.includes(item)}
+              onPress={() =>
+                setBrands((current) => (current.includes(item) ? current.filter((b) => b !== item) : [...current, item]))
+              }
+              small
+            />
+          ))}
+        </View>
+
+        <Callout
+          title={parsedSell === 0 ? "Harga jual belum diisi" : `Perkiraan margin: ${formatRupiah(parsedSell - parsedCost)}`}
+          message={
+            parsedSell === 0
+              ? "Lengkapi harga jual sebelum sparepart dipakai di transaksi kasir."
+              : `Status stok: ${parsedStock <= 0 ? "Habis" : parsedStock <= parsedLow || parsedStock < parsedSafe ? "Menipis" : "Aman"}.`
+          }
+          tone={parsedSell === 0 ? "warning" : "info"}
+        />
+
+        {editing ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={deletePart}
+            style={styles.deleteTextBtn}
+          >
+            <Trash2 size={16} color={palette.danger} />
+            <Text style={[styles.deleteTextLabel, { color: palette.danger }]}>Hapus sparepart</Text>
+          </Pressable>
+        ) : null}
+      </Card>
+    </AppShell>
   );
 }
 
@@ -1486,6 +1782,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
 
   const [selectedId, setSelectedId] = useState(initialPartId ?? "");
   const [search, setSearch] = useState("");
+  const [pickerFocused, setPickerFocused] = useState(false);
   const [quantity, setQuantity] = useState("1");
   const [unitCostInput, setUnitCostInput] = useState<string | null>(null);
   const [supplier, setSupplier] = useState("");
@@ -1493,18 +1790,19 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const selected = parts.find((item) => item.id === selectedId) ?? parts[0];
-  const unitCost = unitCostInput ?? (selected && incoming ? String(selected.costPrice) : "");
+  const selected = parts.find((item) => item.id === selectedId) ?? (initialPartId ? undefined : parts[0]);
+  const unitCost = unitCostInput ?? (selected && incoming ? formatDigitsWithDots(String(selected.costPrice)) : "");
 
   const filteredParts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return parts.slice(0, 12);
+    if (!q && !pickerFocused) return [];
+    if (!q) return parts.slice(0, 8);
     return parts
       .filter((item) => `${item.sku} ${item.name} ${item.category}`.toLowerCase().includes(q))
-      .slice(0, 15);
-  }, [parts, search]);
+      .slice(0, 10);
+  }, [parts, search, pickerFocused]);
 
-  const qtyNum = Number(quantity.replace(/[^\d]/g, "")) || 0;
+  const qtyNum = parseMoney(quantity);
 
   async function submit() {
     if (!selected || saving) return;
@@ -1523,7 +1821,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
         sparepartId: selected.id,
         movementType: incoming ? "in" : "out",
         qty: qtyNum,
-        ...(incoming && unitCost ? { unitCost: Number(unitCost.replace(/[^\d]/g, "")) || 0, updateCostPrice: true } : {}),
+        ...(incoming && unitCost ? { unitCost: parseMoney(unitCost), updateCostPrice: true } : {}),
         ...(incoming && supplier.trim() ? { supplier: supplier.trim() } : {}),
         reason: reason.trim() || undefined,
         note: note.trim() || undefined,
@@ -1547,14 +1845,20 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
   }
 
   return (
-    <PageFrame
+    <AppShell
       screen={incoming ? "stock-in" : "stock-out"}
-      eyebrow="Mutasi stok"
       title={incoming ? "Barang masuk" : "Barang keluar"}
-      description={
-        incoming
-          ? "Catat pembelian atau restok barang dengan cepat."
-          : "Catat pengeluaran sparepart di luar transaksi servis (rusak, hilang, retur)."
+      stickyFooter={
+        selected ? (
+          <Button
+            label={incoming ? "Simpan stok masuk" : "Simpan stok keluar"}
+            icon={incoming ? ArrowDownLeft : ArrowUpRight}
+            pill
+            fullWidth
+            loading={saving}
+            onPress={() => void submit()}
+          />
+        ) : undefined
       }
     >
       {partsQuery.isLoading ? (
@@ -1570,48 +1874,70 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
       ) : (
         <Card>
           <SectionTitle title={incoming ? "Pilih barang masuk" : "Pilih barang keluar"} />
-          <Field
-            label="Cari barang (SKU atau nama)"
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Ketik SKU atau nama barang..."
-            returnKeyType="search"
-            keyboardScrollOffset={170}
-          />
-          <View style={styles.pickerList}>
-            {filteredParts.map((item) => {
-              const active = item.id === selected.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setSelectedId(item.id);
-                    setUnitCostInput(null);
-                  }}
-                  style={[
-                    styles.pickerRow,
-                    { borderColor: active ? palette.dark : palette.border, backgroundColor: active ? palette.yellowSoft : palette.bg },
-                  ]}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
-                      {item.sku} · {item.name}
-                    </Text>
-                    <Text style={[styles.rowSub, { color: palette.caption }]}>
-                      Stok {item.stockQty} unit · Modal {formatRupiah(item.costPrice)}
-                    </Text>
-                  </View>
-                  {active ? <Check size={16} color={palette.primary} /> : null}
-                </Pressable>
-              );
-            })}
+
+          <View style={[styles.selectedPartBox, { backgroundColor: palette.tealSoft, borderColor: `${palette.primary}33` }]}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={[styles.rowTitle, { color: palette.primary }]} numberOfLines={2}>
+                {selected.name}
+              </Text>
+              <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
+                {selected.sku} · Stok {selected.stockQty} unit · Modal {formatRupiah(selected.costPrice)}
+              </Text>
+            </View>
           </View>
 
+          <Field
+            label="Ganti barang"
+            value={search}
+            onChangeText={(value) => {
+              setSearch(value);
+              setPickerFocused(true);
+            }}
+            onFocus={() => setPickerFocused(true)}
+            placeholder="Cari SKU atau nama sparepart..."
+            returnKeyType="search"
+            keyboardScrollOffset={160}
+          />
+
+          {filteredParts.length > 0 ? (
+            <View style={[styles.pickerList, { borderColor: palette.border, backgroundColor: palette.surface }]}>
+              {filteredParts.map((item, idx) => {
+                const active = item.id === selected.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setSelectedId(item.id);
+                      setUnitCostInput(null);
+                      setSearch("");
+                      setPickerFocused(false);
+                    }}
+                    style={[
+                      styles.pickerRow,
+                      idx < filteredParts.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                      active && { backgroundColor: palette.tealSoft },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: palette.caption }]}>
+                        {item.sku} · Stok {item.stockQty} · Modal {formatRupiah(item.costPrice)}
+                      </Text>
+                    </View>
+                    {active ? <Check size={16} color={palette.primary} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+
           <Callout
-            title={`Stok saat ini: ${selected.stockQty} unit`}
-            message={`Setelah disimpan: ${incoming ? selected.stockQty + qtyNum : Math.max(0, selected.stockQty - qtyNum)} unit (${selected.sku}).`}
+            title={`Stok setelah mutasi: ${incoming ? selected.stockQty + qtyNum : Math.max(0, selected.stockQty - qtyNum)} unit`}
+            message={`Stok saat ini ${selected.stockQty} unit (${selected.sku}).`}
             tone={!incoming && qtyNum > selected.stockQty ? "danger" : "info"}
           />
 
@@ -1628,7 +1954,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
               <Field
                 label="Harga modal (Rp)"
                 value={unitCost}
-                onChangeText={(v) => setUnitCostInput(cleanDigits(v))}
+                onChangeText={(v) => setUnitCostInput(formatDigitsWithDots(v))}
                 keyboardType="numeric"
                 returnKeyType="next"
                 keyboardScrollOffset={80}
@@ -1661,19 +1987,9 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
             returnKeyType="done"
             keyboardScrollOffset={92}
           />
-
-          <View style={styles.buttonRow}>
-            <Button label="Batal" variant="ghost" onPress={() => router.back()} />
-            <Button
-              label={incoming ? "Simpan stok masuk" : "Simpan stok keluar"}
-              icon={incoming ? ArrowDownLeft : ArrowUpRight}
-              loading={saving}
-              onPress={() => void submit()}
-            />
-          </View>
         </Card>
       )}
-    </PageFrame>
+    </AppShell>
   );
 }
 
@@ -1753,12 +2069,42 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
     }
   }
 
+  function handleDelete() {
+    if (!part) return;
+    Alert.alert(
+      "Hapus sparepart?",
+      `${part.name} akan dihapus dari daftar aktif. Riwayat transaksi lama tetap aman.`,
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Hapus",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await logixApi.deleteSparepart(part.id);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
+                queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+              ]);
+              router.replace(route("spareparts"));
+            } catch (error) {
+              Alert.alert("Gagal menghapus", errorMessage(error));
+            }
+          },
+        },
+      ],
+    );
+  }
+
   return (
-    <PageFrame
+    <AppShell
       screen="stock-card"
-      eyebrow="Kartu stok"
       title={part ? part.sku : "Kartu stok"}
-      description={part?.name ?? "Riwayat mutasi masuk, keluar, retur, dan penyesuaian per sparepart."}
+      headerRight={
+        part ? (
+          <Button label="Edit" variant="secondary" compact pill onPress={() => router.push(route("part-form", { id: part.id }))} />
+        ) : undefined
+      }
       refreshing={detailQuery.isRefetching || movementsQuery.isRefetching}
       onRefresh={() => {
         void detailQuery.refetch();
@@ -1771,16 +2117,15 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
         <StateView
           kind="empty"
           title="Sparepart tidak ditemukan"
-          message="Pilih sparepart dari Master Sparepart untuk melihat kartu stoknya."
-          actionLabel="Buka daftar sparepart"
+          message="Pilih sparepart dari halaman Stok untuk membuka kartu stok."
+          actionLabel="Buka Stok"
           onAction={() => router.push(route("spareparts"))}
         />
       ) : (
         <>
           <Card>
-            <SectionTitle title="Ringkasan barang" action="Edit barang" onAction={() => router.push(route("part-form", { id: part.id }))} />
             <Text style={[styles.modelTitle, { color: palette.text }]}>{part.name}</Text>
-            <Text style={[styles.rowSub, { color: palette.caption }]}>
+            <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
               {part.sku} · {part.category}
               {part.partBrand ? ` · ${part.partBrand}` : ""}
               {part.shelfLocation ? ` · Rak ${part.shelfLocation}` : ""}
@@ -1793,8 +2138,8 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                 tone={part.stockStatus === "habis" ? "danger" : part.stockStatus === "menipis" ? "warning" : "success"}
               />
               <StatCard
-                label="Modal / Jual"
-                value={part.sellPriceMissing ? "Jual belum diisi" : formatRupiah(part.sellPrice)}
+                label="Harga jual"
+                value={part.sellPriceMissing ? "Belum diisi" : formatRupiah(part.sellPrice)}
                 note={`Modal ${formatRupiah(part.costPrice)}`}
                 tone={part.sellPriceMissing ? "warning" : "primary"}
               />
@@ -1807,34 +2152,26 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
 
           <Card>
             <SectionTitle
-              title={`Kompatibel dengan ${part.compatibleModels.length} tipe HP`}
+              title={`Tipe HP cocok (${part.compatibleModels.length})`}
               action="Atur manual"
               onAction={openCompatModal}
             />
             {part.compatibleModels.length === 0 ? (
               <BodyText muted style={{ fontSize: 13 }}>
-                Belum ada tipe HP yang terhubung ke sparepart ini.
+                Belum ada tipe HP terhubung ke sparepart ini.
               </BodyText>
             ) : (
               <View style={styles.wrapRow}>
                 {part.compatibleModels.map((model) => (
-                  <Chip
-                    key={model.id}
-                    label={`${model.brand} ${model.modelName}`}
-                    small
-                  />
+                  <Chip key={model.id} label={`${model.brand} ${model.modelName}`} small />
                 ))}
               </View>
             )}
-            <View style={styles.wrapRow}>
-              <Button label="Atur tipe HP" variant="secondary" compact onPress={openCompatModal} />
-              <Button label="Cocokkan otomatis" variant="ghost" compact onPress={() => router.push(route("compatibility-extract"))} />
-            </View>
           </Card>
 
           <Card>
             <SectionTitle title="Riwayat mutasi" />
-            <View style={styles.wrapRow}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusChipRow}>
               {(
                 [
                   ["all", "Semua"],
@@ -1846,7 +2183,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
               ).map(([key, label]) => (
                 <Chip key={key} label={label} selected={typeFilter === key} onPress={() => setTypeFilter(key)} small />
               ))}
-            </View>
+            </ScrollView>
             <View style={styles.wrapRow}>
               {(
                 [
@@ -1866,7 +2203,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                 Belum ada catatan mutasi untuk filter ini.
               </BodyText>
             ) : (
-              movements.map((movement) => {
+              movements.map((movement, idx) => {
                 const positive = movement.movement_type === "in" || movement.movement_type === "return";
                 const tone =
                   movement.movement_type === "out"
@@ -1875,18 +2212,24 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                       ? palette.primary
                       : palette.success;
                 return (
-                  <View key={movement.id} style={[styles.movement, { borderBottomColor: palette.border }]}>
-                    <View style={[styles.movementIcon, { borderColor: `${tone}88` }]}>
-                      <Text style={{ color: tone, fontWeight: "800" }}>
+                  <View
+                    key={movement.id}
+                    style={[
+                      styles.movement,
+                      idx < movements.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                    ]}
+                  >
+                    <View style={[styles.movementIcon, { backgroundColor: `${tone}18` }]}>
+                      <Text style={{ color: tone, fontWeight: "700" }}>
                         {movement.movement_type === "out" ? "-" : movement.movement_type === "adjust" ? "~" : "+"}
                       </Text>
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={[styles.rowTitle, { color: palette.text }]}>
-                        {movement.reason || movement.movement_type.toUpperCase()}
+                        {movement.reason || movement.movement_type}
                       </Text>
                       <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
-                        Dicatat oleh {movement.recorded_by}
+                        {movement.recorded_by}
                         {movement.note ? ` · ${movement.note}` : ""}
                       </Text>
                       <Text style={[styles.rowSub, { color: palette.caption }]}>{formatDateTime(movement.created_at)}</Text>
@@ -1901,6 +2244,11 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
             )}
           </Card>
 
+          <Pressable accessibilityRole="button" onPress={handleDelete} style={styles.deleteTextBtn}>
+            <Trash2 size={16} color={palette.danger} />
+            <Text style={[styles.deleteTextLabel, { color: palette.danger }]}>Hapus sparepart</Text>
+          </Pressable>
+
           <Modal
             visible={compatOpen}
             transparent
@@ -1914,8 +2262,8 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
             <ModalKeyboardFrame>
               <View style={[styles.compatModalCard, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
                 <Text style={[styles.compatModalTitle, { color: palette.text }]}>Atur tipe HP kompatibel</Text>
-                <BodyText muted style={{ fontSize: 12 }}>
-                  Pilih satu atau beberapa tipe HP untuk {part.sku} ({compatSelected.length} dipilih).
+                <BodyText muted style={{ fontSize: 13 }}>
+                  {part.sku} · {compatSelected.length} dipilih
                 </BodyText>
                 <Field
                   label="Cari tipe HP atau kode model"
@@ -1925,8 +2273,8 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                   returnKeyType="search"
                   keyboardScrollOffset={120}
                 />
-                <View style={styles.pickerList}>
-                  {filteredModels.map((model) => {
+                <View style={[styles.pickerList, { borderColor: palette.border }]}>
+                  {filteredModels.map((model, idx) => {
                     const checked = compatSelected.includes(model.id);
                     return (
                       <Pressable
@@ -1940,10 +2288,8 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                         }
                         style={[
                           styles.pickerRow,
-                          {
-                            borderColor: checked ? palette.dark : palette.border,
-                            backgroundColor: checked ? palette.yellowSoft : palette.bg,
-                          },
+                          idx < filteredModels.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                          checked && { backgroundColor: palette.tealSoft },
                         ]}
                       >
                         <View style={{ flex: 1, minWidth: 0 }}>
@@ -1954,7 +2300,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                             {model.model_codes || "Tanpa kode"}
                           </Text>
                         </View>
-                        {checked ? <Check size={16} color={palette.dark} /> : null}
+                        {checked ? <Check size={16} color={palette.primary} /> : null}
                       </Pressable>
                     );
                   })}
@@ -1963,19 +2309,20 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                   <Button
                     label="Batal"
                     variant="ghost"
+                    compact
                     onPress={() => {
                       Keyboard.dismiss();
                       setCompatOpen(false);
                     }}
                   />
-                  <Button label="Simpan" loading={savingCompat} onPress={() => void saveCompatibility()} />
+                  <Button label="Simpan" compact pill loading={savingCompat} onPress={() => void saveCompatibility()} />
                 </View>
               </View>
             </ModalKeyboardFrame>
           </Modal>
         </>
       )}
-    </PageFrame>
+    </AppShell>
   );
 }
 
@@ -1991,7 +2338,13 @@ export function ImportScreen() {
 
   async function chooseFile() {
     const result = await DocumentPicker.getDocumentAsync({
-      type: ["text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*"],
+      type: [
+        "text/csv",
+        "text/comma-separated-values",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "*/*",
+      ],
       copyToCacheDirectory: true,
       multiple: false,
     });
@@ -2033,7 +2386,7 @@ export function ImportScreen() {
         sellPrice: row.sellPrice,
       }));
     if (validRows.length === 0) {
-      Alert.alert("Tidak ada baris valid", "Perbaiki kolom SKU atau angka pada file Anda lalu coba lagi.");
+      Alert.alert("Tidak ada baris valid", "Perbaiki kolom SKU atau angka pada file lalu coba lagi.");
       return;
     }
     setCommitting(true);
@@ -2050,7 +2403,7 @@ export function ImportScreen() {
       Alert.alert(
         "Impor selesai",
         `${result.createdCount} barang baru, ${result.updatedCount} diperbarui, ${result.skippedCount} dilewati.`,
-        [{ text: "Buka Master Sparepart", onPress: () => router.replace(route("spareparts")) }],
+        [{ text: "Buka Stok", onPress: () => router.replace(route("spareparts")) }],
       );
     } catch (error) {
       Alert.alert("Impor gagal", errorMessage(error));
@@ -2060,22 +2413,17 @@ export function ImportScreen() {
   }
 
   return (
-    <PageFrame
-      screen="spareparts-import"
-      eyebrow="Master sparepart"
-      title="Impor CSV / Excel"
-      description="Unggah file berkolom Toko, SKU, Nama, Kategori, Merek HP, Merek Part, Stok, Menipis, Aman, Modal, Jual."
-    >
+    <AppShell screen="spareparts-import" title="Impor CSV / Excel">
       <Card>
-        <SectionTitle title="1. Pilih file spreadsheet" />
+        <SectionTitle title="Pilih file spreadsheet" />
         <Callout
           title={pickedFile ? pickedFile.name : "Belum ada file dipilih"}
-          message="Margin dan status dihitung otomatis. SKU dipakai agar barang tidak ganda."
+          message="Kolom: Toko, SKU, Nama, Kategori, Merek HP, Merek Part, Stok, Menipis, Aman, Modal, Jual."
           tone={pickedFile ? "success" : "info"}
         />
         <View style={styles.buttonRow}>
-          <Button label="Pilih file CSV / Excel" icon={FileSpreadsheet} variant="secondary" onPress={() => void chooseFile()} />
-          <Button label="Pratinjau isi file" loading={loading} disabled={!pickedFile} onPress={() => void runPreview()} />
+          <Button label="Pilih file" icon={FileSpreadsheet} variant="secondary" compact onPress={() => void chooseFile()} />
+          <Button label="Pratinjau file" compact pill loading={loading} disabled={!pickedFile} onPress={() => void runPreview()} />
         </View>
       </Card>
 
@@ -2088,15 +2436,15 @@ export function ImportScreen() {
             <StatCard label="Harga jual 0" value={String(preview.missingPriceCount)} tone={preview.missingPriceCount > 0 ? "warning" : "primary"} />
           </View>
           <Card>
-            <SectionTitle title="2. Aturan SKU yang sudah ada" />
+            <SectionTitle title="Aturan SKU yang sudah ada" />
             <View style={styles.wrapRow}>
               <Chip label="Perbarui yang sudah ada" selected={mode === "update"} onPress={() => setMode("update")} />
               <Chip label="Lewati SKU yang sudah ada" selected={mode === "skip"} onPress={() => setMode("skip")} />
             </View>
             <Divider />
-            <SectionTitle title={`Pratinjau (${Math.min(preview.rows.length, 15)} dari ${preview.totalRows} baris)`} />
+            <SectionTitle title={`Pratinjau (${Math.min(preview.rows.length, 15)} dari ${preview.totalRows})`} />
             {preview.rows.slice(0, 15).map((row) => (
-              <View key={`${row.rowNumber}-${row.sku}`} style={[styles.previewRow, { borderBottomColor: palette.border }]}>
+              <View key={`${row.rowNumber}-${row.sku}`} style={[styles.previewRow, { borderBottomColor: palette.raised }]}>
                 <View style={styles.miniRow}>
                   <Text style={[styles.rowTitle, { color: palette.text, flex: 1 }]} numberOfLines={1}>
                     #{row.rowNumber} · {row.sku || "(SKU kosong)"}
@@ -2121,13 +2469,14 @@ export function ImportScreen() {
             ))}
             <Button
               label={`Simpan ${preview.newCount + (mode === "update" ? preview.existingCount : 0)} baris valid`}
+              pill
               loading={committing}
               onPress={() => void commitImport()}
             />
           </Card>
         </>
       ) : null}
-    </PageFrame>
+    </AppShell>
   );
 }
 
@@ -2173,8 +2522,8 @@ export function CompatibilityExtractScreen() {
         queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
         queryClient.invalidateQueries({ queryKey: ["compatibility-extract"] }),
       ]);
-      Alert.alert("Kompatibilitas disimpan", `${res.linksAttempted} tautan kompatibilitas ditambahkan untuk ${res.processedParts} barang.`, [
-        { text: "Kembali ke stok", onPress: () => router.replace(route("spareparts")) },
+      Alert.alert("Kompatibilitas disimpan", `${res.linksAttempted} tautan ditambahkan untuk ${res.processedParts} barang.`, [
+        { text: "Kembali ke Stok", onPress: () => router.replace(route("spareparts")) },
       ]);
     } catch (error) {
       Alert.alert("Gagal menyimpan", errorMessage(error));
@@ -2184,21 +2533,26 @@ export function CompatibilityExtractScreen() {
   }
 
   return (
-    <PageFrame
+    <AppShell
       screen="compatibility-extract"
-      eyebrow="Kompatibilitas"
-      title="Cocokkan dari nama barang"
-      description="Tinjau pasangan tipe HP yang dibaca otomatis dari nama sparepart sebelum disimpan."
+      title="Cocokkan tipe HP"
       refreshing={proposalsQuery.isRefetching}
       onRefresh={() => void proposalsQuery.refetch()}
+      stickyFooter={
+        entries.length > 0 ? (
+          <Button
+            label={`Simpan ${selectedIds.length} usulan terpilih`}
+            pill
+            fullWidth
+            loading={saving}
+            disabled={selectedIds.length === 0}
+            onPress={() => void applySelected()}
+          />
+        ) : undefined
+      }
     >
-      <Callout
-        title="Pratinjau sebelum simpan"
-        message="Tidak ada tautan yang disimpan otomatis. Centang barang yang usulannya sesuai, lalu simpan sekaligus."
-        tone="info"
-      />
       {proposalsQuery.isLoading ? (
-        <StateView kind="loading" title="Mencocokkan nama sparepart" message="Mencari tipe HP yang cocok dengan nama barang." />
+        <StateView kind="loading" title="Mencocokkan nama sparepart" message="Mencari tipe HP yang cocok." />
       ) : proposalsQuery.isError ? (
         <StateView
           kind="error"
@@ -2212,7 +2566,7 @@ export function CompatibilityExtractScreen() {
           kind="empty"
           title="Semua barang sudah terhubung ke tipe HP"
           message="Belum ada kecocokan baru dari daftar sparepart saat ini."
-          actionLabel="Kembali ke Master Sparepart"
+          actionLabel="Kembali ke Stok"
           onAction={() => router.push(route("spareparts"))}
         />
       ) : (
@@ -2224,7 +2578,7 @@ export function CompatibilityExtractScreen() {
               setDeselectedIds(selectedIds.length === entries.length ? allEntryIds : [])
             }
           />
-          {entries.map((entry) => {
+          {entries.map((entry, idx) => {
             const idVal = entry.sparepartId ?? entry.name;
             const checked = selectedIds.includes(idVal);
             const newModels = entry.models.filter((m) => !m.alreadyLinked);
@@ -2238,15 +2592,21 @@ export function CompatibilityExtractScreen() {
                     current.includes(idVal) ? current.filter((item) => item !== idVal) : [...current, idVal],
                   )
                 }
-                style={[styles.suggestionCard, { borderBottomColor: palette.border }]}
+                style={[
+                  styles.suggestionCard,
+                  idx < entries.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                ]}
               >
                 <View
                   style={[
-                    styles.checkBox,
-                    { borderColor: checked ? palette.dark : palette.borderStrong, backgroundColor: checked ? palette.yellow : "transparent" },
+                    styles.bulkCircle,
+                    {
+                      borderColor: checked ? palette.primary : palette.borderStrong,
+                      backgroundColor: checked ? palette.primary : palette.surface,
+                    },
                   ]}
                 >
-                  {checked ? <Check size={14} color={palette.dark} /> : null}
+                  {checked ? <Check size={14} color="#FFFFFF" strokeWidth={2.8} /> : null}
                 </View>
                 <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
                   <Text style={[styles.rowTitle, { color: palette.text }]}>{entry.name}</Text>
@@ -2260,375 +2620,537 @@ export function CompatibilityExtractScreen() {
               </Pressable>
             );
           })}
-          <Button
-            label={`Simpan ${selectedIds.length} usulan terpilih`}
-            loading={saving}
-            disabled={selectedIds.length === 0}
-            onPress={() => void applySelected()}
-          />
         </Card>
       )}
-    </PageFrame>
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  heroBand: {
-    position: "relative",
-    width: "100%",
-    paddingBottom: 6,
-  },
-  heroYellowBackdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 108,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-  },
-  heroInner: {
-    width: "100%",
-    maxWidth: 720,
-    alignSelf: "center",
-    paddingHorizontal: space[4],
-    paddingTop: 4,
-    gap: 16,
-  },
-  folderTopRow: {
+  dashBrandRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
+    gap: 10,
   },
-  todayPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.chip,
+  dashBrandCopy: {
+    flex: 1,
+    minWidth: 0,
   },
-  todayPillText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  miniPeriodRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  miniPeriodBtn: {
-    minWidth: 36,
-    minHeight: 28,
-    paddingHorizontal: 9,
-    borderRadius: radius.chip,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  miniPeriodText: {
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  inlineLinkHit: {
-    minHeight: 34,
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  inlineLinkText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  folderSubtitle: {
+  dashBrandSub: {
     fontSize: 12,
     fontWeight: "500",
-    marginTop: -6,
+    lineHeight: 15,
   },
-  ringsRow: {
-    flexDirection: "row",
-    justifyContent: "space-around",
+  dashBrandGreeting: {
+    fontSize: 19,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+    lineHeight: 23,
+  },
+  bellBtn: {
+    width: 44,
+    height: 44,
     alignItems: "center",
-    paddingVertical: 2,
+    justifyContent: "center",
+    position: "relative",
   },
-  folderFootStrip: {
+  bellDot: {
+    position: "absolute",
+    top: 9,
+    right: 9,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    borderWidth: 1.5,
+  },
+  searchOuter: {
+    zIndex: 10,
+  },
+  searchPill: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
-    borderTopWidth: 1,
-    paddingTop: 12,
-    marginTop: 2,
+    gap: 10,
+    paddingHorizontal: 14,
   },
-  folderFootCell: {
+  searchInput: {
     flex: 1,
-    alignItems: "center",
-    gap: 2,
+    minWidth: 0,
+    fontSize: 16,
+    paddingVertical: 8,
   },
-  folderFootDiv: {
-    width: 1,
-    height: 28,
-  },
-  folderFootLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-  folderFootVal: {
-    fontSize: 15,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  catSectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 2,
-  },
-  catSectionLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  catCountPill: {
-    minWidth: 22,
-    height: 20,
-    borderRadius: radius.chip,
-    borderWidth: 1,
-    paddingHorizontal: 6,
+  searchClearBtn: {
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
   },
-  catCountText: {
-    fontSize: 11,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  catCardsRow: {
-    flexDirection: "row",
-    gap: 14,
-  },
-  featuredCatCard: {
-    borderRadius: radius.card,
-    padding: 16,
-    minHeight: 206,
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  catIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  catBadgeDark: {
-    alignSelf: "flex-start",
-    borderWidth: 1,
-    borderRadius: radius.chip,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  catBadgeDarkText: {
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-  catBadgeLight: {
-    alignSelf: "flex-start",
-    borderRadius: radius.chip,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  catBadgeLightText: {
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-  catTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "700",
-  },
-  catProgressWrap: {
-    gap: 7,
-  },
-  catMetric: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.3,
-    fontVariant: ["tabular-nums"],
-  },
-  recentSection: {
-    gap: 10,
-  },
-  ordersCard: {
+  suggestionsCard: {
+    marginTop: 6,
     borderRadius: radius.row,
     borderWidth: 1,
     overflow: "hidden",
   },
-  orderRow: {
-    minHeight: 62,
+  suggestionRow: {
+    minHeight: 52,
     paddingHorizontal: 14,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  periodTrack: {
+    flexDirection: "row",
+    padding: 4,
+    borderRadius: radius.pill,
+    gap: 4,
+  },
+  periodSeg: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  periodSegText: {
+    fontSize: 13,
+  },
+  heroCard: {
+    padding: space[5],
+    gap: 6,
+  },
+  heroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  heroLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  trendPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(224,137,43,0.2)",
+  },
+  trendPillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  heroAmount: {
+    color: "#FFFFFF",
+    fontSize: 30,
+    fontWeight: "700",
+    letterSpacing: -0.6,
+    fontVariant: ["tabular-nums"],
+  },
+  heroSub: {
+    fontSize: 13,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+  },
+  heroSplitWrap: {
+    marginTop: 10,
+  },
+  cardHeadBetween: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  cardHeading: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  cardMeta: {
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  txRow: {
+    minHeight: 62,
     paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  orderIconTile: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+  txIconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
-  orderNo: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  orderCustomer: {
-    fontSize: 13,
-    fontWeight: "400",
-  },
-  orderRight: {
+  txRight: {
     alignItems: "flex-end",
     gap: 4,
   },
-  orderPrice: {
-    fontSize: 13,
+  txAmount: {
+    fontSize: 14,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  seeAllPill: {
-    alignSelf: "center",
-    minHeight: 36,
-    paddingHorizontal: 20,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+  overflowBtn: {
+    width: 42,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 2,
   },
-  seeAllText: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-  },
-  pressedScale: {
-    transform: [{ scale: 0.97 }],
-    opacity: 0.92,
-  },
-  stockToolbar: { gap: 10 },
-  toolbarPair: { flexDirection: "row", gap: 10 },
-  utilityChipsRow: { flexDirection: "row", gap: 8, paddingVertical: 2 },
-  formActionsStack: { gap: 10, marginTop: 4 },
-  statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  periodRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  chartBars: { height: 150, flexDirection: "row", alignItems: "flex-end", gap: 8, paddingTop: 8 },
-  chartColumn: { flex: 1, minWidth: 0, alignItems: "center", gap: 6, height: "100%", justifyContent: "flex-end" },
-  barTrack: { flex: 1, width: "100%", maxWidth: 28, borderBottomWidth: 1, justifyContent: "flex-end" },
-  bar: { width: "100%", borderTopLeftRadius: 8, borderTopRightRadius: 8, minHeight: 5 },
-  chartLabel: { fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  dayDetail: {
-    borderWidth: 1,
-    borderRadius: radius.field,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+  bulkHeadLeft: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 6,
+  },
+  bulkHeadTitle: {
+    fontSize: 19,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  selectAllHit: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 6,
+  },
+  selectAllText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  bulkCancelHit: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  bulkCancelText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  compactFiltersRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  statusChipRow: {
+    flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    paddingVertical: 2,
   },
-  dayDetailDate: { fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  dayDetailVal: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  alertRow: {
-    minHeight: 58,
+  sortMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: -6,
+  },
+  resetLink: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  foldersStack: {
+    gap: 12,
+  },
+  folderCard: {
+    borderRadius: radius.card,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  folderHead: {
+    minHeight: 68,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  catTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  folderName: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  folderMeta: {
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  folderItemsWrap: {
+    borderTopWidth: 1,
+  },
+  swipeContainer: {
+    position: "relative",
+    overflow: "hidden",
+  },
+  swipeActionsBack: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: SWIPE_ACTION_WIDTH,
+    flexDirection: "row",
+  },
+  swipeEditTile: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  swipeEditLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  swipeDeleteTile: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  swipeDeleteLabel: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  swipeFront: {
+    width: "100%",
+  },
+  partRowPress: {
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  bulkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.8,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  partRowMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 5,
+  },
+  partRowTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 19,
+  },
+  partRowMeta: {
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  partRowFoot: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  partRowBadges: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 1,
+  },
+  stockTag: {
+    minHeight: 28,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    justifyContent: "center",
+  },
+  stockTagText: {
+    fontSize: 11,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  partRowPrice: {
+    fontSize: 14,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    flexShrink: 0,
+  },
+  showMoreWrap: {
+    padding: 10,
+  },
+  emptyFolderText: {
+    padding: 16,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(20,24,31,0.48)",
+    justifyContent: "flex-end",
+    padding: space[4],
+  },
+  sheetCard: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
+    borderRadius: radius.sheet,
+    borderWidth: 1,
+    padding: space[4],
+    gap: 6,
+  },
+  sheetHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBottom: 6,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+  },
+  iconHit: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  alertList: {
+    gap: 2,
+  },
+  alertItemRow: {
+    minHeight: 52,
     paddingVertical: 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderBottomWidth: 1,
   },
-  rowTitle: { fontSize: 13, fontWeight: "700", lineHeight: 18 },
-  rowSub: { fontSize: 12, lineHeight: 17 },
-  rowValue: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  twoCols: { flexDirection: "row", flexWrap: "wrap", gap: space[3] },
-  halfCard: { flex: 1, minWidth: 220 },
-  donutWrap: { alignItems: "center", justifyContent: "center", alignSelf: "center", marginVertical: 4 },
-  donutCenter: { position: "absolute", alignItems: "center", justifyContent: "center" },
-  donutValue: { fontSize: 12, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  miniRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  actionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  actionTile: {
-    width: "46%",
-    flexGrow: 1,
-    minHeight: 56,
-    padding: 10,
-    borderWidth: 1,
-    borderRadius: radius.tile,
+  sheetActions: {
+    gap: 8,
+    marginTop: 8,
+  },
+  menuRow: {
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
+    gap: 12,
+  },
+  menuRowText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  filters: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  wrapRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
-  actionTileIcon: {
-    width: 34,
-    height: 34,
+  deleteTextBtn: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+  deleteTextLabel: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  selectedPartBox: {
+    padding: 12,
+    borderRadius: radius.field,
+    borderWidth: 1,
+  },
+  pickerList: {
+    borderRadius: radius.field,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  pickerRow: {
+    minHeight: 52,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  statsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  modelTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    lineHeight: 22,
+  },
+  movement: {
+    minHeight: 60,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  movementIcon: {
+    width: 32,
+    height: 32,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  actionText: { fontSize: 12, fontWeight: "700", flexShrink: 1 },
-  wrapRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  statusWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 },
-  hudLabel: { fontFamily: "monospace", fontSize: 10, fontWeight: "800", letterSpacing: 1 },
-  folderGroup: { borderWidth: 1, borderRadius: radius.field, overflow: "hidden" },
-  folderHead: { minHeight: 48, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8 },
-  folderBody: { padding: 10, gap: 10 },
-  folderTitle: { fontSize: 13, fontWeight: "800" },
-  folderCount: { fontSize: 11, flex: 1 },
-  folderTotal: { fontSize: 11, fontFamily: "monospace" },
-  emptyFolder: { fontSize: 12, padding: 8 },
-  buttonRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
-  modelTitle: { fontSize: 15, fontWeight: "700", lineHeight: 21 },
-  movement: {
-    minHeight: 72,
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  rowTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 19,
   },
-  movementIcon: { width: 34, height: 34, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  previewRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, gap: 4 },
-  suggestionCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  rowSub: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontVariant: ["tabular-nums"],
   },
-  checkBox: { width: 24, height: 24, borderWidth: 1, borderRadius: 6, alignItems: "center", justifyContent: "center", marginTop: 2 },
-  pickerList: { gap: 7 },
-  pickerRow: {
-    minHeight: 54,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+  rowValue: {
+    fontSize: 14,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  compatModalCard: {
     borderWidth: 1,
-    borderRadius: radius.field,
+    borderRadius: radius.sheet,
+    padding: space[4],
+    gap: 12,
+  },
+  compatModalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  buttonRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 4,
+  },
+  previewRow: {
+    paddingVertical: 10,
+    gap: 4,
+    borderBottomWidth: 1,
+  },
+  miniRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
-  kpiStrip: {
+  suggestionCard: {
+    paddingVertical: 12,
     flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: radius.field,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
+    alignItems: "flex-start",
+    gap: 12,
   },
-  kpiCell: { flex: 1, alignItems: "center", gap: 2, minWidth: 0, paddingHorizontal: 4 },
-  kpiDiv: { width: 1, height: 26 },
-  kpiLabel: { fontSize: 9, fontWeight: "700", letterSpacing: 0.4 },
-  kpiValue: { fontSize: 13, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  rankBarItem: { gap: 4, paddingVertical: 4 },
-  syncFootNote: { fontSize: 11, textAlign: "center", paddingBottom: 4 },
-  compatModalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
-  compatModalTitle: { fontSize: 18, fontWeight: "700" },
 });

@@ -490,6 +490,12 @@ export const DEFAULT_CATEGORIES = [
   "Lain",
 ] as const;
 
+export function formatDigitsWithDots(raw: string) {
+  const digits = raw.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
+  if (!digits) return "";
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 export function formatRupiah(value: number | null | undefined) {
   const num = Number(value ?? 0);
   const abs = Math.abs(Math.round(num));

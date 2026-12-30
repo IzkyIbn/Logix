@@ -14,77 +14,126 @@ export function Dropdown({
   options,
   onSelect,
   placeholder = "Pilih",
+  compact = false,
+  active = false,
 }: {
-  label: string;
+  label?: string;
   value: string;
   options: string[];
   onSelect: (value: string) => void;
   placeholder?: string;
+  compact?: boolean;
+  active?: boolean;
 }) {
   const palette = useThemeColors();
   const [open, setOpen] = useState(false);
+
   return (
     <View style={styles.dropdownWrap}>
-      <Text style={[styles.hudLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
+      {!compact && label ? (
+        <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label}</Text>
+      ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}: ${value || placeholder}`}
+        accessibilityLabel={`${label ?? placeholder}: ${value || placeholder}`}
         accessibilityState={{ expanded: open }}
-        onPress={() =>
-          setOpen((current) => {
-            if (!current) Keyboard.dismiss();
-            return !current;
-          })
-        }
-        style={[styles.dropdownTrigger, { borderColor: palette.borderStrong, backgroundColor: palette.bg }]}
+        onPress={() => {
+          Keyboard.dismiss();
+          setOpen(true);
+        }}
+        style={[
+          styles.dropdownTrigger,
+          compact && styles.dropdownCompact,
+          {
+            borderColor: active ? `${palette.primary}44` : palette.borderStrong,
+            backgroundColor: active ? palette.tealSoft : palette.surface,
+          },
+        ]}
       >
         <Text
-          style={[styles.dropdownValue, { color: value ? palette.text : palette.textMuted }]}
+          style={[
+            styles.dropdownValue,
+            compact && styles.dropdownValueCompact,
+            { color: active ? palette.primary : value ? palette.text : palette.placeholder },
+          ]}
           numberOfLines={1}
         >
           {value || placeholder}
         </Text>
-        {open ? <ChevronUp size={17} color={palette.text} /> : <ChevronDown size={17} color={palette.text} />}
+        {open ? (
+          <ChevronUp size={16} color={active ? palette.primary : palette.textSecondary} />
+        ) : (
+          <ChevronDown size={16} color={active ? palette.primary : palette.textSecondary} />
+        )}
       </Pressable>
-      {open ? (
-        <View style={[styles.dropdownList, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}>
-          <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }}>
-            {options.map((option) => (
-              <Pressable
-                key={option}
-                accessibilityRole="button"
-                accessibilityState={{ selected: value === option }}
-                onPress={() => {
-                  onSelect(option);
-                  setOpen(false);
-                }}
-                style={[
-                  styles.dropdownOption,
-                  { borderBottomColor: palette.border },
-                  value === option && { backgroundColor: palette.yellowSoft },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.optionText,
-                    { color: value === option ? palette.yellowText : palette.textSecondary },
-                    value === option && styles.optionTextSelected,
-                  ]}
-                >
-                  {option}
-                </Text>
+
+      <Modal
+        visible={open}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}
+      >
+        <Pressable
+          accessible={false}
+          onPress={() => setOpen(false)}
+          style={styles.selectBackdrop}
+        >
+          <Pressable
+            accessible={false}
+            onPress={() => undefined}
+            style={[
+              styles.selectSheet,
+              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+            ]}
+          >
+            <View style={[styles.selectHead, { borderBottomColor: palette.border }]}>
+              <Text style={[styles.selectTitle, { color: palette.text }]}>{label ?? placeholder}</Text>
+              <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.selectClose}>
+                <Text style={[styles.selectCloseText, { color: palette.primary }]}>Tutup</Text>
               </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 340 }}>
+              {options.map((option) => {
+                const selected = value === option;
+                return (
+                  <Pressable
+                    key={option}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      onSelect(option);
+                      setOpen(false);
+                    }}
+                    style={[
+                      styles.dropdownOption,
+                      { borderBottomColor: palette.raised },
+                      selected && { backgroundColor: palette.tealSoft },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.optionText,
+                        { color: selected ? palette.primary : palette.text },
+                        selected && styles.optionTextSelected,
+                      ]}
+                    >
+                      {option}
+                    </Text>
+                    {selected ? <Check size={16} color={palette.primary} strokeWidth={2.5} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
 
 export const PartCard = memo(function PartCard({
   part,
-  query = "",
   selected = false,
   flat = false,
   onPress,
@@ -102,19 +151,13 @@ export const PartCard = memo(function PartCard({
   const palette = useThemeColors();
   const status = statusLabel(part.stockStatus);
   const tone = part.stockStatus === "habis" ? "danger" : part.stockStatus === "menipis" ? "warning" : "success";
-  const brands = part.phoneBrands
-    ? part.phoneBrands
-        .split(/[/|,]/)
-        .map((item) => item.trim())
-        .filter(Boolean)
-    : [];
-  const trimmedQuery = query.trim();
-  const matched = Boolean(
-    trimmedQuery &&
-      `${part.name} ${part.sku} ${part.phoneBrands} ${part.partBrand} ${part.supplierCode}`
-        .toLowerCase()
-        .includes(trimmedQuery.toLowerCase()),
-  );
+  const dotColor =
+    part.stockStatus === "habis"
+      ? palette.danger
+      : part.stockStatus === "menipis"
+        ? palette.warning
+        : palette.success;
+  const metaParts = [part.sku, part.phoneBrands ? part.phoneBrands.replaceAll(" / ", ", ") : ""].filter(Boolean);
 
   const content = (
     <>
@@ -123,71 +166,34 @@ export const PartCard = memo(function PartCard({
           <Text style={[styles.partName, { color: palette.text }]} numberOfLines={2}>
             {part.name}
           </Text>
-          <Text style={[styles.sku, { color: palette.caption }]} numberOfLines={1}>
-            {part.sku}
-            {part.supplierCode ? ` · KODE ${part.supplierCode}` : ""}
-            {part.shelfLocation ? ` · RAK ${part.shelfLocation}` : ""}
+          <Text style={[styles.sku, { color: palette.textSecondary }]} numberOfLines={1}>
+            {metaParts.join(" · ")}
           </Text>
         </View>
-        <Chip label={status} tone={tone} small />
       </View>
 
-      <View style={styles.chipRow}>
-        <Chip label={part.category} small />
-        {brands.slice(0, 2).map((brand) => (
-          <Chip key={brand} label={brand} small />
-        ))}
-        {part.partBrand ? <Chip label={part.partBrand} tone="purple" small /> : null}
-        {part.sellPriceMissing ? <Chip label="Harga jual belum diisi" tone="warning" small /> : null}
-      </View>
-
-      {matched ? (
-        <View
+      <View style={styles.partFoot}>
+        <View style={styles.chipRow}>
+          <Chip label={status} tone={tone} dotColor={dotColor} small />
+          <View style={[styles.stockPill, { backgroundColor: palette.raised }]}>
+            <Text style={[styles.stockPillText, { color: palette.textSecondary }]}>Stok {part.stockQty}</Text>
+          </View>
+        </View>
+        <Text
           style={[
-            styles.compatBadge,
-            { borderColor: `${palette.warning}44`, backgroundColor: palette.yellowSoft },
+            styles.priceText,
+            { color: part.sellPriceMissing ? palette.caption : palette.text },
           ]}
         >
-          <Check size={13} color={palette.yellowText} strokeWidth={2.6} />
-          <Text style={[styles.compatText, { color: palette.yellowText }]}>
-            Cocok dengan pencarian: {trimmedQuery}
-          </Text>
-        </View>
-      ) : null}
-
-      <Divider />
-      <View style={styles.partFoot}>
-        <View>
-          <Text style={[styles.stockLabel, { color: palette.caption }]}>STOK</Text>
-          <Text
-            style={[
-              styles.stockValue,
-              {
-                color:
-                  part.stockStatus === "habis"
-                    ? palette.danger
-                    : part.stockStatus === "menipis"
-                      ? palette.orangeText
-                      : palette.text,
-              },
-            ]}
-          >
-            {part.stockQty}{" "}
-            <Text style={[styles.stockMin, { color: palette.caption }]}>
-              / min {part.lowStockThreshold} · aman {part.safeStockThreshold}
-            </Text>
-          </Text>
-        </View>
-        <View style={styles.priceBox}>
-          <Text style={[styles.stockLabel, { color: palette.caption }]}>JUAL</Text>
-          <Text style={[styles.priceText, { color: part.sellPriceMissing ? palette.orangeText : palette.text }]}>
-            {part.sellPriceMissing ? "Belum diisi" : formatRupiah(part.sellPrice)}
-          </Text>
-        </View>
+          {part.sellPriceMissing ? "Harga belum diisi" : formatRupiah(part.sellPrice)}
+        </Text>
       </View>
 
       {actionLabel && onAction ? (
-        <Button label={actionLabel} compact variant="secondary" onPress={onAction} />
+        <>
+          <Divider />
+          <Button label={actionLabel} compact variant="secondary" onPress={onAction} />
+        </>
       ) : null}
     </>
   );
@@ -197,7 +203,7 @@ export const PartCard = memo(function PartCard({
       flat={flat}
       style={[
         styles.partCard,
-        selected && { borderColor: palette.dark, backgroundColor: palette.yellowSoft },
+        selected && { borderColor: palette.primary, backgroundColor: palette.tealSoft },
       ]}
     >
       {onPress ? (
@@ -227,13 +233,13 @@ export function ModelCard({
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       onPress={onPress}
-      style={[styles.modelCard, { borderBottomColor: palette.border }]}
+      style={[styles.modelCard, { borderBottomColor: palette.raised }]}
     >
-      <View style={[styles.modelGlyph, { backgroundColor: palette.yellowSoft }]}>
+      <View style={[styles.modelGlyph, { backgroundColor: palette.tealSoft }]}>
         {photoUri ? (
           <Image source={{ uri: photoUri }} style={styles.modelThumb} resizeMode="cover" />
         ) : (
-          <Smartphone size={18} color={palette.dark} />
+          <Smartphone size={18} color={palette.primary} />
         )}
       </View>
       <View style={styles.modelCopy}>
@@ -246,7 +252,7 @@ export function ModelCard({
         </Text>
         <Text style={[styles.modelCamera, { color: palette.textSecondary }]} numberOfLines={1}>
           {model.camera_count} lensa
-          {model.camera_shape ? ` · ${model.camera_shape.replace("_", " ")}` : ""}
+          {model.camera_shape ? ` · ${model.camera_shape.replaceAll("_", " ")}` : ""}
           {model.sparepart_count ? ` · ${model.sparepart_count} sparepart cocok` : ""}
         </Text>
       </View>
@@ -299,26 +305,26 @@ function EntryModalBody({
       ]}
     >
       <Text style={[styles.modalTitle, { color: palette.text }]}>{title}</Text>
-      <Text style={[styles.hudLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
+      <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label}</Text>
       <TextInput
         ref={inputRef}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder ?? label}
-        placeholderTextColor={palette.textMuted}
+        placeholderTextColor={palette.placeholder}
         returnKeyType="done"
         onFocus={() => keyboardScroll?.onInputFocus(cardRef.current, 24)}
         onBlur={() => keyboardScroll?.onInputBlur(cardRef.current)}
         onSubmitEditing={onSubmit}
         style={[
           styles.modalInput,
-          { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
+          { color: palette.text, backgroundColor: palette.surface, borderColor: palette.borderStrong },
         ]}
       />
       <View style={styles.modalActions}>
         <Button label="Batal" variant="ghost" compact onPress={onCancel} />
-        <Button label="Simpan" compact disabled={!value.trim()} onPress={onSubmit} />
+        <Button label="Simpan" compact pill disabled={!value.trim()} onPress={onSubmit} />
       </View>
     </View>
   );
@@ -393,10 +399,10 @@ export function QuantityControl({
         onPress={() => onChange(Math.max(0, value - 1))}
         style={[
           styles.quantityButton,
-          { borderColor: palette.borderStrong, backgroundColor: palette.yellowSoft },
+          { borderColor: palette.borderStrong, backgroundColor: palette.surface },
         ]}
       >
-        <Minus size={16} color={palette.dark} />
+        <Minus size={15} color={palette.textSecondary} strokeWidth={2.2} />
       </Pressable>
       <Text style={[styles.quantityValue, { color: palette.text }]}>{value}</Text>
       <Pressable
@@ -411,17 +417,20 @@ export function QuantityControl({
         }}
         style={[
           styles.quantityButton,
-          { borderColor: palette.yellow, backgroundColor: palette.yellow },
+          {
+            borderColor: value > 0 ? palette.primary : palette.borderStrong,
+            backgroundColor: value > 0 ? palette.primary : palette.surface,
+          },
         ]}
       >
-        <Plus size={16} color={palette.dark} />
+        <Plus size={15} color={value > 0 ? "#FFFFFF" : palette.textSecondary} strokeWidth={2.3} />
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  hudLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4 },
+  fieldLabel: { fontSize: 13, fontWeight: "600" },
   dropdownWrap: { gap: 6, minWidth: 0, flex: 1 },
   dropdownTrigger: {
     minHeight: 48,
@@ -433,41 +442,64 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
+  dropdownCompact: {
+    minHeight: 44,
+    borderRadius: radius.field,
+    paddingHorizontal: 12,
+  },
   dropdownValue: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: "600" },
-  dropdownList: { borderWidth: 1, borderRadius: radius.field, overflow: "hidden" },
-  dropdownOption: {
-    minHeight: 46,
+  dropdownValueCompact: { fontSize: 13, fontWeight: "600" },
+  selectBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(20,24,31,0.48)",
     justifyContent: "center",
-    paddingHorizontal: 14,
+    paddingHorizontal: space[4],
+  },
+  selectSheet: {
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    borderRadius: radius.card,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  selectHead: {
+    minHeight: 52,
+    paddingHorizontal: space[4],
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  selectTitle: { fontSize: 16, fontWeight: "700" },
+  selectClose: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
+  selectCloseText: { fontSize: 14, fontWeight: "700" },
+  dropdownOption: {
+    minHeight: 48,
+    paddingHorizontal: space[4],
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     borderBottomWidth: 1,
   },
   optionText: { fontSize: 14 },
   optionTextSelected: { fontWeight: "700" },
   partCard: { padding: 14, gap: 10, borderRadius: radius.row },
-  compatBadge: {
-    minHeight: 30,
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    borderRadius: radius.chip,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  compatText: { fontSize: 11, fontWeight: "700", flexShrink: 1 },
   cardPress: { gap: 10 },
   partHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   partCopy: { flex: 1, minWidth: 0, gap: 3 },
   partName: { fontSize: 14, lineHeight: 19, fontWeight: "700" },
-  sku: { fontSize: 11, fontVariant: ["tabular-nums"] },
+  sku: { fontSize: 12, fontVariant: ["tabular-nums"] },
   chipRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
-  partFoot: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 12 },
-  stockLabel: { fontSize: 10, fontWeight: "700", letterSpacing: 0.4, marginBottom: 2 },
-  stockValue: { fontSize: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  stockMin: { fontSize: 11, fontWeight: "500" },
-  priceBox: { alignItems: "flex-end" },
+  stockPill: {
+    minHeight: 28,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    justifyContent: "center",
+  },
+  stockPillText: { fontSize: 11, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  partFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   priceText: { fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
   modelCard: {
     minHeight: 72,
@@ -490,17 +522,17 @@ const styles = StyleSheet.create({
   modelName: { fontSize: 14, fontWeight: "700" },
   modelCamera: { fontSize: 12 },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
-  modalTitle: { fontSize: 19, fontWeight: "700" },
+  modalTitle: { fontSize: 18, fontWeight: "700" },
   modalInput: { minHeight: 48, borderWidth: 1, borderRadius: radius.field, paddingHorizontal: 14, fontSize: 16 },
   modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 },
-  quantityControl: { flexDirection: "row", alignItems: "center", gap: 8 },
+  quantityControl: { flexDirection: "row", alignItems: "center", gap: 10 },
   quantityButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  quantityValue: { minWidth: 24, textAlign: "center", fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  quantityValue: { minWidth: 20, textAlign: "center", fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
 });

@@ -19,7 +19,13 @@ import {
   StockCardScreen,
   StockMoveScreen,
 } from "@/features/stoky/screens/inventory";
-import { ProfileScreen, ReportsScreen, ShopSettingsScreen } from "@/features/stoky/screens/misc";
+import {
+  ProfileScreen,
+  ReportsScreen,
+  ShopInfoScreen,
+  ShopSettingsScreen,
+  TechniciansScreen,
+} from "@/features/stoky/screens/misc";
 import {
   LearningSummaryScreen,
   ScanCameraScreen,
@@ -37,6 +43,7 @@ export function FeatureScreen({ screen: explicitScreen }: { screen?: string }) {
     screen?: string | string[];
     q?: string | string[];
     category?: string | string[];
+    status?: string | string[];
     sku?: string | string[];
     id?: string | string[];
     model?: string | string[];
@@ -47,12 +54,13 @@ export function FeatureScreen({ screen: explicitScreen }: { screen?: string }) {
   const screen = explicitScreen ?? single(params.screen) ?? "dashboard";
   const query = single(params.q) ?? "";
   const category = single(params.category) ?? "";
+  const status = single(params.status) ?? "";
 
   switch (screen) {
     case "dashboard":
       return <DashboardScreen />;
     case "spareparts":
-      return <SparepartsScreen initialQuery={query} initialCategory={category} />;
+      return <SparepartsScreen initialQuery={query} initialCategory={category} initialStatus={status} />;
     case "part-form":
       return <PartFormScreen partId={single(params.id) ?? single(params.partId)} />;
     case "stock-in":
@@ -93,17 +101,16 @@ export function FeatureScreen({ screen: explicitScreen }: { screen?: string }) {
       return <ProfileScreen />;
     case "shop-settings":
       return <ShopSettingsScreen />;
+    case "shop-info":
+      return <ShopInfoScreen />;
+    case "technicians":
+      return <TechniciansScreen />;
     default:
       return (
-        <AppShell
-          screen={screen}
-          eyebrow="Logix"
-          title="Halaman tidak ditemukan"
-          description="Rute yang diminta tidak tersedia di aplikasi ini."
-        >
+        <AppShell screen={screen} title="Halaman tidak ditemukan">
           <Card>
-            <BodyText muted>Gunakan menu bawah untuk membuka beranda, stok, kasir, atau pindai.</BodyText>
-            <Button label="Kembali ke beranda" onPress={() => router.push("/")} />
+            <BodyText muted>Gunakan menu bawah untuk membuka Beranda, Stok, Pindai, Transaksi, atau Toko.</BodyText>
+            <Button label="Kembali ke Beranda" pill onPress={() => router.push("/")} />
           </Card>
         </AppShell>
       );

@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { Alert, Keyboard, Modal, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { LogOut, Trash2 } from "lucide-react-native";
+import { ChevronRight, LogOut, Trash2 } from "lucide-react-native";
 import { Button, Field, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
 import { radius, space } from "@/theme/tokens";
 
-export function SignOutButton() {
+export function SignOutButton({ row = false }: { row?: boolean }) {
+  const palette = useThemeColors();
   const [pending, setPending] = useState(false);
 
   async function runSignOut() {
@@ -28,6 +29,27 @@ export function SignOutButton() {
     ]);
   }
 
+  if (row) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ busy: pending }}
+        disabled={pending}
+        onPress={confirmSignOut}
+        style={styles.listRow}
+      >
+        <Text style={[styles.listRowText, { color: palette.text }]}>
+          {pending ? "Keluar..." : "Keluar dari akun"}
+        </Text>
+        {pending ? (
+          <ActivityIndicator size="small" color={palette.primary} />
+        ) : (
+          <ChevronRight size={18} color={palette.caption} />
+        )}
+      </Pressable>
+    );
+  }
+
   return (
     <Button
       label={pending ? "Keluar..." : "Keluar dari akun"}
@@ -40,7 +62,7 @@ export function SignOutButton() {
   );
 }
 
-export function DeleteAccountButton() {
+export function DeleteAccountButton({ row = false }: { row?: boolean }) {
   const palette = useThemeColors();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -80,13 +102,24 @@ export function DeleteAccountButton() {
 
   return (
     <>
-      <Button
-        label="Hapus akun permanen"
-        icon={Trash2}
-        variant="danger"
-        fullWidth
-        onPress={() => setOpen(true)}
-      />
+      {row ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setOpen(true)}
+          style={styles.listRow}
+        >
+          <Text style={[styles.listRowText, { color: palette.danger }]}>Hapus akun permanen</Text>
+          <ChevronRight size={18} color={palette.caption} />
+        </Pressable>
+      ) : (
+        <Button
+          label="Hapus akun permanen"
+          icon={Trash2}
+          variant="danger"
+          fullWidth
+          onPress={() => setOpen(true)}
+        />
+      )}
 
       <Modal visible={open} transparent statusBarTranslucent animationType="fade" onRequestClose={closeModal}>
         <ModalKeyboardFrame>
@@ -98,7 +131,7 @@ export function DeleteAccountButton() {
           >
             <Text style={[styles.title, { color: palette.danger }]}>Hapus akun permanen?</Text>
             <Text style={[styles.body, { color: palette.textSecondary }]}>
-              Akun dan sesi aktif Anda akan dihapus permanen. Data katalog dan foto referensi AI kamera di database bersama tetap tersimpan. Masukkan kata sandi akun Anda untuk konfirmasi.
+              Akun dan sesi aktif Anda akan dihapus permanen. Data katalog dan foto referensi kamera di database bersama tetap tersimpan. Masukkan kata sandi untuk konfirmasi.
             </Text>
 
             <Field
@@ -108,7 +141,7 @@ export function DeleteAccountButton() {
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="Masukkan kata sandi Anda"
+              placeholder="Masukkan kata sandi"
               editable={!deleting}
               returnKeyType="done"
               keyboardScrollOffset={84}
@@ -122,7 +155,7 @@ export function DeleteAccountButton() {
                 accessibilityRole="alert"
                 style={[
                   styles.errorBox,
-                  { backgroundColor: palette.dangerSoft, borderColor: `${palette.danger}44` },
+                  { backgroundColor: palette.dangerSoft, borderColor: `${palette.danger}33` },
                 ]}
               >
                 <Text style={[styles.errorText, { color: palette.danger }]}>{error}</Text>
@@ -137,7 +170,7 @@ export function DeleteAccountButton() {
                 <Button
                   label={deleting ? "Menghapus..." : "Hapus akun"}
                   icon={Trash2}
-                  variant="danger"
+                  variant="dangerSolid"
                   fullWidth
                   loading={deleting}
                   disabled={!password}
@@ -153,6 +186,17 @@ export function DeleteAccountButton() {
 }
 
 const styles = StyleSheet.create({
+  listRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  listRowText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
   card: {
     borderWidth: 1,
     borderRadius: radius.sheet,
@@ -169,7 +213,7 @@ const styles = StyleSheet.create({
   },
   errorBox: {
     borderWidth: 1,
-    borderRadius: radius.tile,
+    borderRadius: radius.field,
     padding: 10,
   },
   errorText: {
