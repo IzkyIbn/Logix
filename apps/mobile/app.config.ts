@@ -30,7 +30,7 @@ function devApiPort() {
 export default (): ExpoConfig => ({
   name: starter.name,
   slug: starter.id,
-  version: "1.0.0",
+  version: "1.1.0",
   platforms: ["ios", "android"],
   scheme: starter.scheme,
   orientation: "portrait",
@@ -43,7 +43,7 @@ export default (): ExpoConfig => ({
     package: appId,
     softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
-      backgroundColor: "#212121",
+      backgroundColor: "#123A3A",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -57,10 +57,10 @@ export default (): ExpoConfig => ({
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#212121",
+        backgroundColor: "#123A3A",
         image: "./assets/images/splash-icon.png",
-        imageWidth: 160,
-        dark: { backgroundColor: "#212121" },
+        imageWidth: 180,
+        dark: { backgroundColor: "#123A3A" },
       },
     ],
   ],

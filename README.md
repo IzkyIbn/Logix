@@ -24,7 +24,7 @@ Logix membantu teknisi dan pemilik toko servis HP mengelola persediaan sparepart
 
 File APK versi terbaru tersedia di halaman [Releases](https://github.com/IzkyIbn/Logix/releases/latest).
 
-1. Buka halaman Releases lalu unduh file `Logix-v1.0.0.apk` (atau versi terbaru).
+1. Buka halaman Releases lalu unduh file `Logix-v1.1.0.apk` (atau versi terbaru).
 2. Buka file APK di HP Android Anda dan izinkan pemasangan dari sumber tidak dikenal bila diminta.
 3. Jalankan Logix, buat akun baru dengan username, lalu mulai gunakan aplikasi.
 

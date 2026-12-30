@@ -17,32 +17,22 @@ export function LogixLogo({ size = 40 }: { size?: number }) {
   );
 }
 
-// Monochrome emblem for white-paper receipts matching the Logix L and circuit mark.
+// Monochrome emblem for white-paper receipts matching the geometric split-L circuit mark.
 export function LogixReceiptMark({ size = 34, color = colors.ink }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="Logo Logix">
       <Path
-        d="M17 12 H24 A2 2 0 0 1 26 14 V44 H47 A2 2 0 0 1 49 46 V52 A2 2 0 0 1 47 54 H22 A7 7 0 0 1 15 47 V14 A2 2 0 0 1 17 12 Z"
+        d="M17 19 L29 7 V36 L17 48 Z"
         fill={color}
       />
       <Path
-        d="M25.5 41 L32 34.5 V27"
-        stroke={color}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
+        d="M20 51 L32 39 H51 L39 51 Z"
+        fill={color}
       />
-      <Circle cx="32" cy="23.5" r="3.6" stroke={color} strokeWidth="2.6" fill="none" />
-      <Path
-        d="M29 44.5 L35.5 38 H42"
-        stroke={color}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <Circle cx="45.8" cy="38" r="3.6" stroke={color} strokeWidth="2.6" fill="none" />
+      <Path d="M23 18 V35" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
+      <Circle cx="23" cy="17" r="2.2" fill="#FFFFFF" />
+      <Path d="M35 45 H45" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
+      <Circle cx="45" cy="45" r="2.2" fill="#FFFFFF" />
     </Svg>
   );
 }
@@ -50,6 +40,6 @@ export function LogixReceiptMark({ size = 34, color = colors.ink }: { size?: num
 const styles = StyleSheet.create({
   wrap: {
     overflow: "hidden",
-    backgroundColor: "#14181F",
+    backgroundColor: "#123A3A",
   },
 });
