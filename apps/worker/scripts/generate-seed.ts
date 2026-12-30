@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { rawSpareparts } from "../../mobile/src/features/stoky/parts-seed";
+import { rawSpareparts } from "./parts-seed";
 import { POPULAR_PHONE_MODELS } from "../src/data/popular-models";
 import { extractCompatibilityFromName } from "../src/lib/compatibility";
 

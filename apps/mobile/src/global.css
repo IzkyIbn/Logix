@@ -2,50 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Stoky HUD theme tokens (HSL channels), shared across all screens. */
+/* Warm Yellow, Charcoal, and Warm White theme tokens (DESIGN.md) */
 @layer base {
   :root {
-    --background: 222 54% 5%;
-    --foreground: 218 100% 95%;
-    --card: 221 41% 11%;
-    --card-foreground: 218 100% 95%;
-    --popover: 221 41% 11%;
-    --popover-foreground: 218 100% 95%;
-    --primary: 186 100% 52%;
-    --primary-foreground: 199 73% 6%;
-    --secondary: 221 38% 15%;
-    --secondary-foreground: 218 100% 95%;
-    --muted: 221 38% 15%;
-    --muted-foreground: 215 18% 58%;
-    --accent: 186 54% 18%;
-    --accent-foreground: 186 100% 74%;
-    --destructive: 353 100% 68%;
-    --destructive-foreground: 218 100% 98%;
-    --border: 221 35% 22%;
-    --input: 221 35% 22%;
-    --ring: 186 100% 74%;
-    --radius: 0.875rem;
+    --background: 0 0% 97%;
+    --foreground: 0 0% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 11%;
+    --primary: 42 98% 66%;
+    --primary-foreground: 0 0% 11%;
+    --secondary: 43 88% 89%;
+    --secondary-foreground: 42 94% 26%;
+    --muted: 40 17% 95%;
+    --muted-foreground: 0 0% 39%;
+    --accent: 43 88% 89%;
+    --accent-foreground: 42 94% 26%;
+    --destructive: 0 74% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 93%;
+    --input: 0 0% 93%;
+    --ring: 0 0% 11%;
+    --radius: 1.5rem;
   }
 
   .dark:root {
-    --background: 222 54% 5%;
-    --foreground: 218 100% 95%;
-    --card: 221 41% 11%;
-    --card-foreground: 218 100% 95%;
-    --popover: 221 41% 11%;
-    --popover-foreground: 218 100% 95%;
-    --primary: 186 100% 52%;
-    --primary-foreground: 199 73% 6%;
-    --secondary: 221 38% 15%;
-    --secondary-foreground: 218 100% 95%;
-    --muted: 221 38% 15%;
-    --muted-foreground: 215 18% 58%;
-    --accent: 186 54% 18%;
-    --accent-foreground: 186 100% 74%;
-    --destructive: 353 100% 68%;
-    --destructive-foreground: 218 100% 98%;
-    --border: 221 35% 22%;
-    --input: 221 35% 22%;
-    --ring: 186 100% 74%;
+    --background: 0 0% 97%;
+    --foreground: 0 0% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 11%;
+    --primary: 42 98% 66%;
+    --primary-foreground: 0 0% 11%;
+    --secondary: 43 88% 89%;
+    --secondary-foreground: 42 94% 26%;
+    --muted: 40 17% 95%;
+    --muted-foreground: 0 0% 39%;
+    --accent: 43 88% 89%;
+    --accent-foreground: 42 94% 26%;
+    --destructive: 0 74% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 93%;
+    --input: 0 0% 93%;
+    --ring: 0 0% 11%;
   }
 }

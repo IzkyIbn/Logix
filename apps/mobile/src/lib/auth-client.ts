@@ -1,36 +1,253 @@
-import { expoClient } from "@better-auth/expo/client";
-import { adminClient } from "better-auth/client/plugins";
-import { createAuthClient } from "better-auth/react";
+import { useSyncExternalStore } from "react";
+import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
-import { ac, roles } from "@starter/shared/permissions";
 import { siteConfig } from "@starter/shared/site";
 import { API_URL } from "@/lib/api-url";
 
-// Better Auth on the Express API. expoClient stores the session cookie in
-// SecureStore and sends expo-origin (the app's scheme, or exp://… in Expo Go)
-// on every auth request, because native requests carry no Origin header.
-// cookiePrefix must equal the API's advanced.cookiePrefix (siteConfig.id), or
-// the session cookie is never stored.
-//
-// adminClient shares the access control, so screens can hide what a role
-// cannot use. It is a convenience only: the API checks every request.
-export const authClient = createAuthClient({
-  baseURL: API_URL,
-  plugins: [
-    expoClient({
-      scheme: siteConfig.scheme,
-      storagePrefix: siteConfig.id,
-      cookiePrefix: siteConfig.id,
-      storage: SecureStore,
-    }),
-    adminClient({ ac, roles }),
-  ],
-});
+export type AuthUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: "owner" | "technician";
+  phone: string | null;
+  avatarKey: string | null;
+  avatarUrl: string | null;
+  isActive: boolean;
+};
 
-export type Session = typeof authClient.$Infer.Session;
+export type Session = {
+  token: string;
+  user: AuthUser;
+};
 
-// Re-reads the session, e.g. after the API answers 401. The root layout's
-// guards then send a signed-out user to sign-in.
-export function refreshSession() {
-  authClient.$store.notify("$sessionSignal");
+type AuthState = {
+  data: Session | null;
+  isPending: boolean;
+};
+
+const TOKEN_KEY = `${siteConfig.id}_auth_token`;
+const USER_KEY = `${siteConfig.id}_auth_user`;
+
+let state: AuthState = { data: null, isPending: true };
+let hydrated = false;
+const listeners = new Set<() => void>();
+
+function emit() {
+  listeners.forEach((listener) => listener());
 }
+
+function setState(next: AuthState) {
+  state = next;
+  emit();
+}
+
+function appOrigin() {
+  return Linking.createURL("", { scheme: siteConfig.scheme });
+}
+
+async function persistSession(session: Session | null) {
+  if (!session) {
+    await Promise.all([
+      SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined),
+      SecureStore.deleteItemAsync(USER_KEY).catch(() => undefined),
+    ]);
+    return;
+  }
+  await Promise.all([
+    SecureStore.setItemAsync(TOKEN_KEY, session.token).catch(() => undefined),
+    SecureStore.setItemAsync(USER_KEY, JSON.stringify(session.user)).catch(() => undefined),
+  ]);
+}
+
+async function validateTokenWithServer(token: string): Promise<AuthUser | "unauthorized" | "offline"> {
+  try {
+    const response = await fetch(new URL("/api/auth/session", API_URL).toString(), {
+      method: "GET",
+      credentials: "omit",
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${token}`,
+        "expo-origin": appOrigin(),
+      },
+    });
+    if (response.status === 401 || response.status === 403) return "unauthorized";
+    if (!response.ok) return "offline";
+    const json = (await response.json()) as { data?: { user?: AuthUser } };
+    return json.data?.user ?? "offline";
+  } catch {
+    return "offline";
+  }
+}
+
+export async function hydrateSession() {
+  if (hydrated) return;
+  hydrated = true;
+  try {
+    const [token, rawUser] = await Promise.all([
+      SecureStore.getItemAsync(TOKEN_KEY).catch(() => null),
+      SecureStore.getItemAsync(USER_KEY).catch(() => null),
+    ]);
+    if (!token) {
+      setState({ data: null, isPending: false });
+      return;
+    }
+    const cachedUser = rawUser ? (JSON.parse(rawUser) as AuthUser) : null;
+    if (cachedUser) {
+      setState({ data: { token, user: cachedUser }, isPending: false });
+    }
+    const serverResult = await validateTokenWithServer(token);
+    if (serverResult === "unauthorized") {
+      await persistSession(null);
+      setState({ data: null, isPending: false });
+    } else if (serverResult === "offline") {
+      setState({ data: cachedUser ? { token, user: cachedUser } : null, isPending: false });
+    } else {
+      const next = { token, user: serverResult };
+      await persistSession(next);
+      setState({ data: next, isPending: false });
+    }
+  } catch {
+    setState({ data: null, isPending: false });
+  }
+}
+
+export function getTokenSync() {
+  return state.data?.token ?? null;
+}
+
+export async function getToken() {
+  if (state.data?.token) return state.data.token;
+  return SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
+}
+
+export async function updateSessionUser(user: AuthUser) {
+  if (!state.data) return;
+  const next: Session = { token: state.data.token, user };
+  await persistSession(next);
+  setState({ data: next, isPending: false });
+}
+
+export async function clearSession() {
+  await persistSession(null);
+  setState({ data: null, isPending: false });
+}
+
+export async function refreshSession() {
+  const token = await getToken();
+  if (!token) {
+    setState({ data: null, isPending: false });
+    return;
+  }
+  const result = await validateTokenWithServer(token);
+  if (result === "unauthorized") {
+    await clearSession();
+  } else if (result !== "offline") {
+    const next: Session = { token, user: result };
+    await persistSession(next);
+    setState({ data: next, isPending: false });
+  }
+}
+
+async function authPost<T>(path: string, body: Record<string, unknown>) {
+  const response = await fetch(new URL(path, API_URL).toString(), {
+    method: "POST",
+    credentials: "omit",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "expo-origin": appOrigin(),
+    },
+    body: JSON.stringify(body),
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | { data?: T; error?: { code?: string; message?: string } }
+    | null;
+  if (!response.ok || !payload?.data) {
+    return {
+      data: null,
+      error: {
+        code: payload?.error?.code ?? "HTTP_ERROR",
+        message: payload?.error?.message ?? "Permintaan tidak dapat diproses.",
+      },
+    };
+  }
+  return { data: payload.data, error: null };
+}
+
+export async function getBootstrapStatus(): Promise<{ hasOwner: boolean; offline?: boolean }> {
+  try {
+    const response = await fetch(new URL("/api/auth/status", API_URL).toString(), {
+      method: "GET",
+      credentials: "omit",
+      headers: { accept: "application/json", "expo-origin": appOrigin() },
+    });
+    if (!response.ok) return { hasOwner: false, offline: true };
+    const json = (await response.json()) as { data?: { hasOwner: boolean } };
+    return { hasOwner: Boolean(json.data?.hasOwner) };
+  } catch {
+    return { hasOwner: false, offline: true };
+  }
+}
+
+export const authClient = {
+  useSession(): AuthState {
+    if (!hydrated) void hydrateSession();
+    return useSyncExternalStore(
+      (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      () => state,
+      () => state,
+    );
+  },
+
+  async getToken() {
+    return getToken();
+  },
+
+  signIn: {
+    async email({ email, password }: { email: string; password: string }) {
+      const result = await authPost<{ token: string; user: AuthUser }>("/api/auth/login", { email, password });
+      if (result.data) {
+        const session: Session = { token: result.data.token, user: result.data.user };
+        await persistSession(session);
+        setState({ data: session, isPending: false });
+      }
+      return result;
+    },
+  },
+
+  signUp: {
+    async email({ name, email, password, phone }: { name: string; email: string; password: string; phone?: string }) {
+      const result = await authPost<{ token: string; user: AuthUser }>("/api/auth/register", {
+        name,
+        email,
+        password,
+        ...(phone ? { phone } : {}),
+      });
+      if (result.data) {
+        const session: Session = { token: result.data.token, user: result.data.user };
+        await persistSession(session);
+        setState({ data: session, isPending: false });
+      }
+      return result;
+    },
+  },
+
+  async signOut() {
+    const token = await getToken();
+    if (token) {
+      await fetch(new URL("/api/auth/logout", API_URL).toString(), {
+        method: "POST",
+        credentials: "omit",
+        headers: {
+          accept: "application/json",
+          authorization: `Bearer ${token}`,
+          "expo-origin": appOrigin(),
+        },
+      }).catch(() => undefined);
+    }
+    await clearSession();
+  },
+};

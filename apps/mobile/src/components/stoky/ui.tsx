@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -11,28 +12,101 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
-import { colors, radius, space, type } from "@/theme/tokens";
+import { AlertCircle, Inbox, RefreshCw, type LucideIcon } from "lucide-react-native";
+import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
+import { colors, radius, shadows, space, type } from "@/theme/tokens";
 
-export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+export function Card({
+  children,
+  style,
+  tone = "light",
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  tone?: "light" | "dark" | "yellow";
+}) {
+  const palette = useThemeColors();
+  const { highContrast } = useAccessibility();
+  const bg =
+    tone === "dark" ? palette.dark : tone === "yellow" ? palette.yellow : palette.surface;
+  const border =
+    tone === "dark"
+      ? palette.darkLine
+      : tone === "yellow"
+        ? palette.yellow
+        : highContrast
+          ? palette.borderStrong
+          : palette.border;
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: bg, borderColor: border },
+        !highContrast && tone === "light" && shadows.card,
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
-export function SectionTitle({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+export function SectionTitle({
+  title,
+  count,
+  action,
+  onAction,
+  tone = "light",
+}: {
+  title: string;
+  count?: number;
+  action?: string;
+  onAction?: () => void;
+  tone?: "light" | "dark";
+}) {
+  const palette = useThemeColors();
+  const titleColor = tone === "dark" ? palette.darkText : palette.text;
+  const actionColor = tone === "dark" ? palette.yellow : palette.yellowText;
   return (
     <View style={styles.sectionHead}>
-      <Text style={styles.hud}>{title.toUpperCase()}</Text>
-      {action ? (
+      <View style={styles.sectionTitleGroup}>
+        <Text style={[styles.sectionLabel, { color: titleColor }]}>{title.toUpperCase()}</Text>
+        {count !== undefined ? (
+          <View
+            style={[
+              styles.countBadge,
+              {
+                borderColor: tone === "dark" ? palette.darkLine : palette.borderStrong,
+                backgroundColor: tone === "dark" ? "transparent" : palette.surface,
+              },
+            ]}
+          >
+            <Text style={[styles.countBadgeText, { color: titleColor }]}>{count}</Text>
+          </View>
+        ) : null}
+      </View>
+      {action && onAction ? (
         <Pressable accessibilityRole="button" onPress={onAction} style={styles.linkHit}>
-          <Text style={styles.linkText}>{action}</Text>
+          <Text style={[styles.linkText, { color: actionColor }]}>{action}</Text>
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-export function BodyText({ children, muted = false, style }: { children: ReactNode; muted?: boolean; style?: StyleProp<TextStyle> }) {
-  return <Text style={[styles.body, muted && styles.muted, style]}>{children}</Text>;
+export function BodyText({
+  children,
+  muted = false,
+  style,
+}: {
+  children: ReactNode;
+  muted?: boolean;
+  style?: StyleProp<TextStyle>;
+}) {
+  const palette = useThemeColors();
+  return (
+    <Text style={[styles.body, { color: muted ? palette.textSecondary : palette.text }, style]}>{children}</Text>
+  );
 }
 
 export function Button({
@@ -42,33 +116,69 @@ export function Button({
   variant = "primary",
   disabled = false,
   compact = false,
+  loading = false,
 }: {
   label: string;
   onPress?: () => void;
   icon?: LucideIcon;
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "dark";
   disabled?: boolean;
   compact?: boolean;
+  loading?: boolean;
 }) {
+  const palette = useThemeColors();
+  const isDisabled = disabled || loading;
+  const fg =
+    variant === "primary"
+      ? palette.text
+      : variant === "dark"
+        ? palette.yellow
+        : variant === "danger"
+          ? palette.danger
+          : variant === "secondary"
+            ? palette.yellowText
+            : palette.textSecondary;
+  const bg =
+    variant === "primary"
+      ? palette.yellow
+      : variant === "dark"
+        ? palette.dark
+        : variant === "secondary"
+          ? palette.yellowSoft
+          : variant === "danger"
+            ? palette.dangerSoft
+            : "transparent";
+  const border =
+    variant === "primary"
+      ? palette.yellow
+      : variant === "dark"
+        ? palette.dark
+        : variant === "secondary"
+          ? palette.yellowSoft
+          : variant === "danger"
+            ? `${palette.danger}44`
+            : "transparent";
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      disabled={isDisabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         compact && styles.buttonCompact,
-        variant === "primary" && styles.buttonPrimary,
-        variant === "secondary" && styles.buttonSecondary,
-        variant === "ghost" && styles.buttonGhost,
-        variant === "danger" && styles.buttonDanger,
-        pressed && !disabled && styles.buttonPressed,
-        disabled && styles.disabled,
+        { backgroundColor: bg, borderColor: border },
+        pressed && !isDisabled && styles.buttonPressed,
+        isDisabled && styles.disabled,
       ]}
     >
-      {Icon ? <Icon size={compact ? 15 : 17} color={variant === "primary" ? colors.onPrimary : variant === "danger" ? colors.danger : colors.primary} strokeWidth={2.2} /> : null}
-      <Text style={[styles.buttonText, variant === "primary" && styles.primaryButtonText, variant === "danger" && styles.dangerText]}>{label}</Text>
+      {loading ? (
+        <ActivityIndicator size="small" color={fg} />
+      ) : Icon ? (
+        <Icon size={compact ? 15 : 17} color={fg} strokeWidth={2.3} />
+      ) : null}
+      <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -86,17 +196,54 @@ export function Chip({
   onPress?: () => void;
   small?: boolean;
 }) {
-  const tint = tone === "warning" ? colors.warning : tone === "success" ? colors.success : tone === "danger" ? colors.danger : tone === "purple" ? colors.purple : colors.primary;
+  const palette = useThemeColors();
+  const fg =
+    tone === "warning"
+      ? palette.warning
+      : tone === "success"
+        ? palette.success
+        : tone === "danger"
+          ? palette.danger
+          : tone === "purple"
+            ? palette.yellow
+            : selected
+              ? palette.yellowText
+              : palette.textSecondary;
+  const bg =
+    tone === "warning"
+      ? palette.warningSoft
+      : tone === "success"
+        ? palette.successSoft
+        : tone === "danger"
+          ? palette.dangerSoft
+          : tone === "purple"
+            ? palette.dark
+            : selected
+              ? palette.yellowSoft
+              : palette.raised;
+  const border =
+    tone === "warning"
+      ? `${palette.warning}44`
+      : tone === "success"
+        ? `${palette.success}44`
+        : tone === "danger"
+          ? `${palette.danger}44`
+          : tone === "purple"
+            ? palette.dark
+            : selected
+              ? palette.yellow
+              : palette.border;
+
   const chipStyle = [
     styles.chip,
+    { borderColor: border, backgroundColor: bg },
     small && styles.chipSmall,
-    selected && { backgroundColor: `${tint}20`, borderColor: `${tint}66` },
-    !selected && tone !== "default" && { borderColor: `${tint}55`, backgroundColor: `${tint}0D` },
   ];
-  const textColor = selected || tone !== "default" ? tint : colors.textSecondary;
-  const content = <Text style={[styles.chipText, { color: textColor }, small && styles.chipSmallText]}>{label}</Text>;
+  const content = <Text style={[styles.chipText, { color: fg }, small && styles.chipSmallText]}>{label}</Text>;
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={chipStyle}>{content}</Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={chipStyle}>
+      {content}
+    </Pressable>
   ) : (
     <View style={chipStyle}>{content}</View>
   );
@@ -120,107 +267,324 @@ export function Field({
   keyboardType?: KeyboardTypeOptions;
   rightHint?: string;
 } & Omit<TextInputProps, "style" | "value" | "onChangeText" | "placeholder" | "multiline" | "keyboardType">) {
+  const palette = useThemeColors();
   return (
     <View style={styles.fieldWrap}>
       <View style={styles.fieldLabelRow}>
-        <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
-        {rightHint ? <Text style={styles.fieldHint}>{rightHint}</Text> : null}
+        <Text style={[styles.fieldLabel, { color: palette.textSecondary }]}>{label.toUpperCase()}</Text>
+        {rightHint ? <Text style={[styles.fieldHint, { color: palette.caption }]}>{rightHint}</Text> : null}
       </View>
       <TextInput
         accessibilityLabel={label}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={palette.textMuted}
         keyboardType={keyboardType}
         multiline={multiline}
         textAlignVertical={multiline ? "top" : "center"}
-        style={[styles.input, multiline && styles.inputMulti]}
+        style={[
+          styles.input,
+          { color: palette.text, backgroundColor: palette.bg, borderColor: palette.borderStrong },
+          multiline && styles.inputMulti,
+        ]}
         {...inputProps}
       />
     </View>
   );
 }
 
-export function StatCard({ label, value, note, tone = "primary" }: { label: string; value: string; note?: string; tone?: "primary" | "warning" | "success" | "danger" }) {
-  const color = tone === "warning" ? colors.warning : tone === "success" ? colors.success : tone === "danger" ? colors.danger : colors.text;
-  return (
-    <Card style={styles.statCard}>
-      <Text style={styles.hud}>{label.toUpperCase()}</Text>
+export function StatCard({
+  label,
+  value,
+  note,
+  tone = "primary",
+  onPress,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  tone?: "primary" | "warning" | "success" | "danger";
+  onPress?: () => void;
+}) {
+  const palette = useThemeColors();
+  const { highContrast } = useAccessibility();
+  const color =
+    tone === "warning"
+      ? palette.orangeText
+      : tone === "success"
+        ? palette.success
+        : tone === "danger"
+          ? palette.danger
+          : palette.text;
+  const inner = (
+    <>
+      <Text style={[styles.statLabel, { color: palette.caption }]}>{label.toUpperCase()}</Text>
       <Text style={[styles.statValue, { color }]}>{value}</Text>
-      {note ? <Text style={styles.statNote}>{note}</Text> : null}
-    </Card>
+      {note ? <Text style={[styles.statNote, { color: palette.textSecondary }]}>{note}</Text> : null}
+    </>
+  );
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={[
+          styles.card,
+          styles.statCard,
+          { backgroundColor: palette.surface, borderColor: highContrast ? palette.borderStrong : palette.border },
+          !highContrast && shadows.soft,
+        ]}
+      >
+        {inner}
+      </Pressable>
+    );
+  }
+  return <Card style={styles.statCard}>{inner}</Card>;
+}
+
+export function Divider({ tone = "light" }: { tone?: "light" | "dark" }) {
+  const palette = useThemeColors();
+  return (
+    <View
+      style={[
+        styles.divider,
+        { backgroundColor: tone === "dark" ? palette.darkLine : palette.border },
+      ]}
+    />
   );
 }
 
-export function Divider() {
-  return <View style={styles.divider} />;
-}
-
-export function Callout({ title, message, tone = "warning" }: { title: string; message: string; tone?: "warning" | "success" | "danger" | "info" }) {
-  const tint = tone === "success" ? colors.success : tone === "danger" ? colors.danger : tone === "info" ? colors.primary : colors.warning;
+export function Callout({
+  title,
+  message,
+  tone = "warning",
+}: {
+  title: string;
+  message: string;
+  tone?: "warning" | "success" | "danger" | "info";
+}) {
+  const palette = useThemeColors();
+  const accent =
+    tone === "success"
+      ? palette.success
+      : tone === "danger"
+        ? palette.danger
+        : tone === "info"
+          ? palette.yellowText
+          : palette.orangeText;
+  const bg =
+    tone === "success"
+      ? palette.successSoft
+      : tone === "danger"
+        ? palette.dangerSoft
+        : tone === "info"
+          ? palette.yellowSoft
+          : palette.orangeSoft;
   return (
-    <View style={[styles.callout, { borderLeftColor: tint, backgroundColor: `${tint}10` }]}>
-      <Text style={[styles.calloutTitle, { color: tint }]}>{title}</Text>
-      <Text style={styles.calloutBody}>{message}</Text>
+    <View style={[styles.callout, { borderColor: `${accent}33`, backgroundColor: bg }]}>
+      <Text style={[styles.calloutTitle, { color: accent }]}>{title}</Text>
+      <Text style={[styles.calloutBody, { color: palette.textSecondary }]}>{message}</Text>
     </View>
   );
 }
 
 export function KeyValue({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  const palette = useThemeColors();
   return (
     <View style={styles.keyValue}>
-      <Text style={styles.keyLabel}>{label}</Text>
-      <Text style={[styles.keyValueText, mono && styles.mono]}>{value}</Text>
+      <Text style={[styles.keyLabel, { color: palette.textSecondary }]}>{label}</Text>
+      <Text style={[styles.keyValueText, { color: palette.text }, mono && styles.tabular]}>{value}</Text>
     </View>
   );
 }
 
-export function SmallTextInput({ accessibilityLabel, style, ...props }: TextInputProps) {
-  return <TextInput accessibilityLabel={accessibilityLabel} placeholderTextColor={colors.textMuted} style={[styles.smallInput, style]} {...props} />;
+export function StateView({
+  kind,
+  title,
+  message,
+  actionLabel,
+  onAction,
+}: {
+  kind: "loading" | "empty" | "error";
+  title: string;
+  message?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  const palette = useThemeColors();
+  return (
+    <Card style={styles.stateBox}>
+      {kind === "loading" ? (
+        <ActivityIndicator size="small" color={palette.dark} />
+      ) : kind === "error" ? (
+        <AlertCircle size={24} color={palette.danger} />
+      ) : (
+        <Inbox size={24} color={palette.caption} />
+      )}
+      <Text style={[styles.stateTitle, { color: kind === "error" ? palette.danger : palette.text }]}>{title}</Text>
+      {message ? <Text style={[styles.stateMessage, { color: palette.textSecondary }]}>{message}</Text> : null}
+      {actionLabel && onAction ? (
+        <Button
+          label={actionLabel}
+          icon={kind === "error" ? RefreshCw : undefined}
+          variant={kind === "error" ? "secondary" : "primary"}
+          compact
+          onPress={onAction}
+        />
+      ) : null}
+    </Card>
+  );
 }
 
-export const uiStyles = styles;
+export function SmallTextInput({ accessibilityLabel, style, ...props }: TextInputProps) {
+  const palette = useThemeColors();
+  return (
+    <TextInput
+      accessibilityLabel={accessibilityLabel}
+      placeholderTextColor={palette.textMuted}
+      style={[
+        styles.smallInput,
+        { borderColor: palette.borderStrong, color: palette.text, backgroundColor: palette.bg },
+        style,
+      ]}
+      {...props}
+    />
+  );
+}
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.card, padding: space[4], gap: space[3] },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space[2] },
-  hud: { color: colors.text, fontSize: type.hud, fontWeight: "700", letterSpacing: 1.2 },
-  linkHit: { minHeight: 32, justifyContent: "center", paddingHorizontal: 4 },
-  linkText: { color: colors.primary, fontSize: type.caption, fontWeight: "700" },
-  body: { color: colors.text, fontSize: type.body, lineHeight: 22 },
-  muted: { color: colors.textSecondary },
-  button: { minHeight: 48, paddingHorizontal: space[4], borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space[2] },
-  buttonCompact: { minHeight: 38, paddingHorizontal: space[3] },
-  buttonPrimary: { backgroundColor: colors.primary, borderColor: colors.primary },
-  buttonSecondary: { backgroundColor: "transparent", borderColor: colors.primary },
-  buttonGhost: { backgroundColor: "transparent", borderColor: "transparent" },
-  buttonDanger: { backgroundColor: "transparent", borderColor: `${colors.danger}88` },
-  buttonPressed: { opacity: 0.72 },
+  card: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.card,
+    padding: space[4],
+    gap: space[3],
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[2],
+  },
+  sectionTitleGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 1,
+  },
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  countBadge: {
+    minWidth: 22,
+    height: 20,
+    borderRadius: radius.chip,
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  linkHit: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 6,
+  },
+  linkText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  body: {
+    fontSize: type.body,
+    lineHeight: 21,
+  },
+  button: {
+    minHeight: 46,
+    paddingHorizontal: space[4],
+    borderRadius: radius.tile,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space[2],
+  },
+  buttonCompact: {
+    minHeight: 44,
+    paddingHorizontal: space[3],
+  },
+  buttonPressed: {
+    transform: [{ scale: 0.97 }],
+    opacity: 0.9,
+  },
   disabled: { opacity: 0.45 },
-  buttonText: { color: colors.primary, fontSize: 13, fontWeight: "700" },
-  primaryButtonText: { color: colors.onPrimary },
-  dangerText: { color: colors.danger },
-  chip: { minHeight: 32, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.chip, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.raised, alignSelf: "flex-start", justifyContent: "center" },
+  buttonText: { fontSize: 13, fontWeight: "700" },
+  chip: {
+    minHeight: 34,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.chip,
+    borderWidth: 1,
+    alignSelf: "flex-start",
+    justifyContent: "center",
+  },
   chipSmall: { minHeight: 26, paddingHorizontal: 8, paddingVertical: 4 },
-  chipText: { fontSize: 11, fontWeight: "600" },
-  chipSmallText: { fontSize: 10 },
-  fieldWrap: { gap: 7, flex: 1, minWidth: 0 },
+  chipText: { fontSize: 11, fontWeight: "700" },
+  chipSmallText: { fontSize: 10, fontWeight: "700" },
+  fieldWrap: { gap: 6, flex: 1, minWidth: 0 },
   fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  fieldLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: "700", letterSpacing: 1.05 },
-  fieldHint: { color: colors.textMuted, fontSize: 10 },
-  input: { minHeight: 46, paddingHorizontal: 13, paddingVertical: 10, color: colors.text, backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.border, borderRadius: radius.field, fontSize: 14 },
-  inputMulti: { minHeight: 92, paddingTop: 12 },
-  statCard: { flex: 1, minWidth: 132, padding: 14, gap: 8 },
-  statValue: { fontFamily: "monospace", fontSize: 20, fontWeight: "700" },
-  statNote: { color: colors.textMuted, fontSize: 11, lineHeight: 16 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, width: "100%" },
-  callout: { borderLeftWidth: 3, borderRadius: radius.field, padding: 12, gap: 4 },
-  calloutTitle: { fontSize: 12, fontWeight: "700" },
-  calloutBody: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  keyValue: { minHeight: 34, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  keyLabel: { color: colors.textSecondary, fontSize: 12, flexShrink: 1 },
-  keyValueText: { color: colors.text, fontSize: 13, fontWeight: "600", textAlign: "right", flexShrink: 1 },
-  mono: { fontFamily: "monospace" },
-  smallInput: { minHeight: 42, borderColor: colors.border, borderWidth: 1, borderRadius: radius.field, paddingHorizontal: 12, color: colors.text, backgroundColor: colors.bg, fontSize: 14 },
+  fieldLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4 },
+  fieldHint: { fontSize: 11 },
+  input: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderRadius: radius.field,
+    fontSize: 16,
+  },
+  inputMulti: { minHeight: 96, paddingTop: 12 },
+  statCard: { flex: 1, minWidth: 140, padding: 14, gap: 6, borderRadius: radius.row },
+  statLabel: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
+  statValue: { fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  statNote: { fontSize: 12, lineHeight: 16 },
+  divider: { height: 1, width: "100%" },
+  callout: { borderWidth: 1, borderRadius: radius.tile, padding: 12, gap: 4 },
+  calloutTitle: { fontSize: 13, fontWeight: "700" },
+  calloutBody: { fontSize: 12, lineHeight: 18 },
+  keyValue: { minHeight: 36, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
+  keyLabel: { fontSize: 13, flexShrink: 1 },
+  keyValueText: { fontSize: 13, fontWeight: "700", textAlign: "right", flexShrink: 1 },
+  tabular: { fontVariant: ["tabular-nums"] },
+  smallInput: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: radius.field,
+    paddingHorizontal: 12,
+    fontSize: 16,
+  },
+  stateBox: {
+    alignItems: "center",
+    paddingVertical: space[6],
+    gap: space[2],
+  },
+  stateTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  stateMessage: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+  },
 });
+
+export const uiStyles = styles;

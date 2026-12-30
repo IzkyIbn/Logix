@@ -1,17 +1,28 @@
-import { DarkTheme, type Theme } from "expo-router";
+import { DefaultTheme, type Theme } from "expo-router";
 import { colors } from "@/theme/tokens";
 
 export const NAV_THEME: Record<"light" | "dark", Theme> = {
-  light: DarkTheme,
-  dark: {
-    ...DarkTheme,
+  light: {
+    ...DefaultTheme,
     colors: {
-      ...DarkTheme.colors,
+      ...DefaultTheme.colors,
       background: colors.bg,
       border: colors.border,
       card: colors.surface,
-      notification: colors.danger,
-      primary: colors.primary,
+      notification: colors.orange,
+      primary: colors.dark,
+      text: colors.text,
+    },
+  },
+  dark: {
+    ...DefaultTheme,
+    colors: {
+      ...DefaultTheme.colors,
+      background: colors.bg,
+      border: colors.border,
+      card: colors.surface,
+      notification: colors.orange,
+      primary: colors.dark,
       text: colors.text,
     },
   },

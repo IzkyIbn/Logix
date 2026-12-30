@@ -1,155 +1,857 @@
 import { useMemo, useRef, useState } from "react";
 import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
-import { ArrowLeft, Camera, Check, CircleHelp, ImagePlus, ScanLine, Search, Sparkles } from "lucide-react-native";
+import {
+  BookOpen,
+  Camera,
+  Check,
+  ChevronRight,
+  History,
+  ImagePlus,
+  Plus,
+  RefreshCw,
+  ScanLine,
+  Search,
+  ShoppingBag,
+  TrendingUp,
+} from "lucide-react-native";
 import { AppShell } from "@/components/stoky/app-shell";
-import { BodyText, Button, Callout, Card, Chip, Field, SectionTitle } from "@/components/stoky/ui";
+import {
+  BodyText,
+  Button,
+  Callout,
+  Card,
+  Chip,
+  Divider,
+  Field,
+  SectionTitle,
+  StatCard,
+  StateView,
+} from "@/components/stoky/ui";
+import { logixApi } from "@/features/logix/api";
+import {
+  getLastScanResult,
+  makeSyntheticScanResult,
+  setCashierPrefill,
+  setLastScanResult,
+} from "@/features/logix/cashier-draft";
+import {
+  useLearningSummary,
+  usePhoneModel,
+  usePhoneModels,
+  useScanHistory,
+} from "@/features/logix/hooks";
+import { PHONE_BRANDS, formatDateTime, type ScanResultDto, type SparepartDto } from "@/features/logix/types";
 import { Dropdown, ModelCard, PartCard } from "@/features/stoky/shared";
-import { phoneModels, spareparts, type PhoneModel } from "@/features/stoky/mock-data";
-import { colors, radius, space } from "@/theme/tokens";
+import { useThemeColors } from "@/lib/accessibility-context";
+import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
+import { radius } from "@/theme/tokens";
 
-const route = (screen: string, params?: Record<string, string>) => ({ pathname: "/[screen]" as const, params: { screen, ...params } });
-const questions = [
-  { prompt: "Ada sensor sidik jari di punggung?", answers: ["Tidak ada di punggung", "Ada di tengah bodi", "Ada di sisi perangkat"] },
-  { prompt: "Bentuk modul kameranya?", answers: ["Kotak", "Persegi panjang", "Bulat atau pil"] },
-  { prompt: "Flash berada di mana?", answers: ["Di dalam modul", "Di samping modul", "Di bawah modul"] },
-];
-const candidates = [phoneModels[0], phoneModels[1], phoneModels[3]];
+const route = (screen: string, params?: Record<string, string>) => ({
+  pathname: "/[screen]" as const,
+  params: { screen, ...params },
+});
+
+function prettyFeature(value: string) {
+  return value.replaceAll("_", " ").replaceAll("-", " ");
+}
 
 export function ScanCameraScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const palette = useThemeColors();
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [manual, setManual] = useState("");
-  const [manualShown, setManualShown] = useState(false);
-  const matches = useMemo(() => phoneModels.filter((item) => `${item.brand} ${item.name} ${item.code}`.toLowerCase().includes(manual.toLowerCase())), [manual]);
+  const [capturing, setCapturing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [photo, setPhoto] = useState<{ uri: string; mimeType?: string | null } | null>(null);
+
+  const [codeInput, setCodeInput] = useState("");
+  const [lookingUp, setLookingUp] = useState(false);
+  const [codeLookup, setCodeLookup] = useState<{
+    code: string;
+    codeMatch: string;
+    unregisteredCode: boolean;
+    candidates: { id: string; brand: string; modelName: string; code: string; score: number }[];
+    compatibleSpareparts: SparepartDto[];
+  } | null>(null);
+
   async function openCamera() {
     if (!permission?.granted) {
       const result = await requestPermission();
-      if (!result.granted) { Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk mengambil foto perangkat."); return; }
+      if (!result.granted) {
+        Alert.alert("Izin kamera belum diberikan", "Aktifkan izin kamera untuk memotret bagian belakang HP.");
+        return;
+      }
     }
     setPhoto(null);
     setCameraOpen(true);
   }
+
   async function capture() {
-    if (!cameraRef.current || busy) return;
-    setBusy(true);
+    if (!cameraRef.current || capturing) return;
+    setCapturing(true);
     try {
-      const result = await cameraRef.current.takePictureAsync({ quality: 0.85, base64: false });
-      if (result?.uri) { setPhoto(result.uri); setCameraOpen(false); }
-    } catch { Alert.alert("Foto gagal diambil", "Coba ulangi atau pilih gambar dari galeri."); }
-    finally { setBusy(false); }
+      // Compress before sending to Cloudflare Workers AI to stay comfortably within free tier limits.
+      const result = await cameraRef.current.takePictureAsync({ quality: 0.65, base64: false });
+      if (result?.uri) {
+        const picked = { uri: result.uri, mimeType: "image/jpeg" };
+        setPhoto(picked);
+        setCameraOpen(false);
+        await submitScan(picked);
+      }
+    } catch {
+      Alert.alert("Foto gagal diambil", "Coba ulangi atau pilih foto dari galeri.");
+    } finally {
+      setCapturing(false);
+    }
   }
+
   async function gallery() {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [4, 5], quality: 0.85 });
-    if (!result.canceled) { const uri = result.assets[0]?.uri; setPhoto(uri ?? null); setCameraOpen(false); if (uri) router.push(route("scan-result", { brand: "Xiaomi / Redmi", model: "Redmi Note 10", source: "Galeri" })); }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.65,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const picked = { uri: result.assets[0].uri, mimeType: result.assets[0].mimeType };
+      setPhoto(picked);
+      setCameraOpen(false);
+      await submitScan(picked);
+    }
   }
-  function showResult(source = "Kamera") { router.push(route("scan-result", { brand: "Xiaomi / Redmi", model: "Redmi Note 10", source })); }
-  return <AppShell screen="scan-camera" eyebrow="Pindai tipe HP" title="Kenali perangkat" description="Foto bagian belakang HP untuk melihat tipe dan sparepart yang cocok.">
-    <Card><SectionTitle title={cameraOpen ? "Kamera aktif" : "Panduan bingkai pindai"} />
-      {cameraOpen ? <View style={styles.cameraWrap}><CameraView ref={cameraRef} style={styles.camera} facing="back"><View style={styles.scanFrame}><View style={styles.scanLine} /></View><Text style={styles.cameraTip}>Masukkan modul kamera, flash, sidik jari, dan kode model</Text></CameraView></View> : photo ? <View style={styles.previewWrap}><Image source={{ uri: photo }} style={styles.previewImage} resizeMode="cover" /><Text style={styles.cameraTip}>Foto sudah dipilih. Lanjut untuk melihat hasil simulasi.</Text></View> : <View style={styles.previewWrap}><View style={styles.previewFrame}><View style={styles.scanCorners}><View style={styles.scanLine} /></View></View><Text style={styles.cameraTip}>Bingkai modul kamera, flash, dan kode model</Text></View>}
-      {cameraOpen ? <View style={styles.actions}><Button label="Tutup kamera" variant="ghost" onPress={() => setCameraOpen(false)} /><Button label={busy ? "Mengambil foto…" : "Ambil foto sekarang"} icon={Camera} disabled={busy} onPress={() => void capture()} /></View> : <View style={styles.actions}><Button label="Ambil foto" icon={Camera} variant="secondary" onPress={() => void openCamera()} /><Button label="Pilih dari galeri" icon={ImagePlus} variant="secondary" onPress={() => void gallery()} />{photo ? <Button label="Lanjutkan hasil pindai" icon={ScanLine} onPress={() => showResult("Galeri / Kamera")} /> : null}</View>}
-    </Card>
-    <Card><SectionTitle title="Tips hasil lebih jelas" />{["Lepas casing bila aman · kode model terlihat", "Gunakan cahaya rata · hindari pantulan langsung", "Ambil seluruh punggung HP · kamera, flash, dan sensor masuk"].map((item) => <View key={item} style={styles.tipRow}><View style={styles.tipDot} /><BodyText>{item}</BodyText></View>)}</Card>
-    <Card><SectionTitle title="Pencarian manual" /><BodyText muted>Bila kamera tidak tersedia, cari merek, nama model, atau kode model.</BodyText><Field label="Cari model atau kode" value={manual} onChangeText={(value) => { setManual(value); setManualShown(true); }} placeholder="Contoh: SM-A125F atau Y12" />
-      {manualShown && manual.length > 0 ? matches.length ? matches.slice(0, 5).map((item) => <Pressable key={item.id} onPress={() => router.push(route("scan-result", { brand: item.brand, model: item.name, source: "Manual" }))} style={styles.manualResult}><Search size={14} color={colors.primary} /><View style={{ flex: 1 }}><Text style={styles.manualName}>{item.brand} {item.name}</Text><Text style={styles.sub}>{item.code}</Text></View><Text style={styles.chevron}>›</Text></Pressable>) : <Callout title="Model belum ditemukan" message="Coba kode model lain atau tambahkan model baru ke katalog." tone="warning" /> : null}
-      <Button label="Pilih tipe HP dari katalog" variant="secondary" onPress={() => router.push(route("phone-models"))} />
-    </Card>
-  </AppShell>;
+
+  async function submitScan(file: { uri: string; mimeType?: string | null }) {
+    if (uploading) return;
+    setUploading(true);
+    try {
+      const scanResult = await logixApi.scanPhoto(file);
+      setLastScanResult({ ...scanResult, localPhotoUri: file.uri });
+      await queryClient.invalidateQueries({ queryKey: ["scan-history"] });
+      router.push(route("scan-result"));
+    } catch (error) {
+      Alert.alert("Pindai gagal diproses", errorMessage(error));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function lookupCode() {
+    const cleaned = codeInput.trim();
+    if (cleaned.length < 2 || lookingUp) return;
+    setLookingUp(true);
+    try {
+      const data = await logixApi.lookupScanCode(cleaned);
+      setCodeLookup(data);
+    } catch (error) {
+      Alert.alert("Pencarian kode gagal", errorMessage(error));
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
+  return (
+    <AppShell
+      screen="scan-camera"
+      eyebrow="Pindai tipe HP"
+      title="Kenali perangkat"
+      description="Potret punggung HP (modul kamera, flash, sidik jari, dan kode model) atau ketik kode modelnya."
+    >
+      <Card>
+        <SectionTitle title={cameraOpen ? "Kamera aktif" : "Bingkai pindai punggung HP"} />
+        {cameraOpen ? (
+          <View style={[styles.cameraWrap, { borderColor: palette.borderStrong }]}>
+            <CameraView ref={cameraRef} style={[styles.camera, { backgroundColor: palette.dark }]} facing="back">
+              <View
+                style={[
+                  styles.scanFrame,
+                  { borderColor: palette.yellow },
+                ]}
+              >
+                <View style={[styles.scanLine, { backgroundColor: palette.yellow }]} />
+              </View>
+              <Text style={[styles.cameraTip, { color: palette.darkText }]}>
+                Masukkan modul kamera, flash, sidik jari, dan kode model
+              </Text>
+            </CameraView>
+          </View>
+        ) : photo ? (
+          <View style={[styles.previewWrap, { borderColor: palette.border, backgroundColor: palette.dark }]}>
+            <Image source={{ uri: photo.uri }} style={styles.previewImage} resizeMode="cover" />
+            <Text style={[styles.cameraTip, { color: palette.darkText }]}>
+              {uploading ? "Mengirim ke Workers AI dan mencocokkan katalog..." : "Foto siap dikirim ulang jika diperlukan."}
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.previewWrap, { borderColor: palette.border, backgroundColor: palette.dark }]}>
+            <View style={[styles.previewFrame, { borderColor: palette.yellow }]}>
+              <View style={[styles.scanLine, { backgroundColor: palette.yellow }]} />
+            </View>
+            <Text style={[styles.cameraTip, { color: palette.darkCaption }]}>
+              Masukkan modul kamera, flash, sensor sidik jari, dan tulisan kode model ke bingkai.
+            </Text>
+          </View>
+        )}
+
+        {cameraOpen ? (
+          <View style={styles.actions}>
+            <Button label="Tutup kamera" variant="ghost" onPress={() => setCameraOpen(false)} />
+            <Button label={capturing ? "Mengambil..." : "Ambil & kenali"} icon={Camera} loading={capturing || uploading} onPress={() => void capture()} />
+          </View>
+        ) : (
+          <View style={styles.actions}>
+            <Button label="Buka kamera" icon={Camera} loading={uploading} onPress={() => void openCamera()} />
+            <Button label="Pilih dari galeri" icon={ImagePlus} variant="secondary" loading={uploading} onPress={() => void gallery()} />
+            {photo ? (
+              <Button label="Pindai ulang foto ini" icon={ScanLine} variant="ghost" loading={uploading} onPress={() => void submitScan(photo)} />
+            ) : null}
+          </View>
+        )}
+      </Card>
+
+      <Card>
+        <SectionTitle title="Ketik kode model manual" />
+        <BodyText muted style={{ fontSize: 13 }}>
+          Jika tulisan di punggung HP terbaca jelas (misalnya SM-A125F, M2101K7AG, CPH1853), ketik langsung di sini.
+        </BodyText>
+        <Field
+          label="Kode model HP"
+          value={codeInput}
+          onChangeText={setCodeInput}
+          placeholder="Contoh: SM-A125F"
+          autoCapitalize="characters"
+          onSubmitEditing={() => void lookupCode()}
+        />
+        <Button label="Cari kode model" icon={Search} variant="secondary" loading={lookingUp} disabled={codeInput.trim().length < 2} onPress={() => void lookupCode()} />
+
+        {codeLookup ? (
+          codeLookup.unregisteredCode ? (
+            <View style={{ gap: 8 }}>
+              <Callout
+                title={`Kode ${codeLookup.code} belum terdaftar`}
+                message="Tambahkan kode ini sebagai model HP baru agar pindaian berikutnya langsung mengenali."
+                tone="warning"
+              />
+              <Button
+                label={`Tambah model dengan kode ${codeLookup.code}`}
+                icon={Plus}
+                onPress={() => router.push(route("phone-model-form", { code: codeLookup.code }))}
+              />
+            </View>
+          ) : (
+            <View style={{ gap: 6 }}>
+              {codeLookup.candidates.map((item) => (
+                <Pressable
+                  key={`${item.id}-${item.code}`}
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    const parts = await logixApi.getPhoneModelSpareparts(item.id).catch(() => codeLookup.compatibleSpareparts);
+                    setLastScanResult(makeSyntheticScanResult({ ...item, compatibleSpareparts: parts }));
+                    router.push(route("scan-result"));
+                  }}
+                  style={[styles.manualResult, { borderBottomColor: palette.border }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.manualName, { color: palette.text }]}>
+                      {item.brand} {item.modelName}
+                    </Text>
+                    <Text style={[styles.sub, { color: palette.caption }]}>{item.code}</Text>
+                  </View>
+                  <ChevronRight size={18} color={palette.primary} />
+                </Pressable>
+              ))}
+            </View>
+          )
+        ) : null}
+      </Card>
+
+      <Card>
+        <SectionTitle title="Menu pindai & katalog" />
+        <View style={styles.wrapRow}>
+          <Button label="Riwayat pindai" icon={History} variant="secondary" compact onPress={() => router.push(route("scan-history"))} />
+          <Button label="Katalog HP populer" icon={BookOpen} variant="secondary" compact onPress={() => router.push(route("reference-catalog"))} />
+          <Button label="Ringkasan belajar" icon={TrendingUp} variant="secondary" compact onPress={() => router.push(route("learning-summary"))} />
+        </View>
+      </Card>
+    </AppShell>
+  );
 }
 
-export function ScanResultScreen({ brand: initialBrand, model: initialModel }: { brand?: string; model?: string }) {
+export function ScanResultScreen({ modelId }: { modelId?: string }) {
   const router = useRouter();
-  const [candidateIndex, setCandidateIndex] = useState(0);
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [answers, setAnswers] = useState<string[]>([]);
-  const [manual, setManual] = useState("");
-  const [showCorrection, setShowCorrection] = useState(false);
-  const [correctedModel, setCorrectedModel] = useState<PhoneModel | undefined>();
-  const selected = correctedModel ?? candidates[candidateIndex] ?? candidates[0];
-  const shownBrand = correctedModel?.brand ?? initialBrand ?? selected.brand;
-  const shownModel = correctedModel?.name ?? initialModel ?? selected.name;
-  const matchedParts = spareparts.filter((part) => part.phoneBrands.includes(selected.brand) || part.name.toLowerCase().includes(selected.name.toLowerCase()));
-  const chooseAnswer = (answer: string) => { setAnswers((current) => { const next = [...current]; next[questionIndex] = answer; return next; }); if (questionIndex < questions.length - 1) setQuestionIndex((current) => current + 1); };
-  return <AppShell screen="scan-result" eyebrow="Hasil pindai" title="Tipe HP ditemukan" description="Periksa hasil sebelum menambahkan sparepart ke transaksi.">
-    <Card><View style={styles.resultHead}><View style={styles.resultGlyph}><SmartphoneIcon /></View><View style={{ flex: 1 }}><Text style={styles.resultTitle}>{shownBrand} {shownModel}</Text><Text style={styles.sub}>Kode model {selected.code} · kandidat {candidateIndex + 1} dari 3</Text></View><Chip label="SIMULASI" tone="success" small /></View><Callout title="Kecocokan tinggi" message="Kode model dan susunan modul kamera sesuai dengan katalog referensi." tone="success" /><View style={styles.actions}><Button label="Bukan ini" variant="ghost" onPress={() => { if (candidateIndex < 2) { setCorrectedModel(undefined); setCandidateIndex((current) => current + 1); setQuestionIndex(0); setAnswers([]); } else setShowCorrection(true); }} /><Button label="Pilih tipe HP manual" variant="secondary" onPress={() => setShowCorrection(true)} /><Button label="Lihat sparepart cocok" icon={ArrowLeft} onPress={() => router.push(route("cashier"))} /></View>
-      {showCorrection ? <View style={styles.correctBox}><Text style={styles.questionTitle}>Pilih tipe HP yang benar</Text><Field label="Merek, model, atau kode" value={manual} onChangeText={setManual} placeholder="Misalnya OPPO Y12" />{phoneModels.filter((item) => `${item.brand} ${item.name} ${item.code}`.toLowerCase().includes(manual.toLowerCase())).slice(0, 4).map((item) => <Pressable key={item.id} onPress={() => { setCorrectedModel(item); setShowCorrection(false); Alert.alert("Koreksi tersimpan", `Model benar: ${item.brand} ${item.name}. Foto ini akan menjadi referensi berlabel.`); }} style={styles.manualResult}><Text style={styles.manualName}>{item.brand} {item.name}</Text><Text style={styles.sub}>{item.code}</Text><Check size={14} color={colors.primary} /></Pressable>)}</View> : null}
-    </Card>
-    <Card><View style={styles.sectionHead}><SectionTitle title="Pertanyaan penentu" /><Chip label={`${Math.min(questionIndex + 1, 3)} / 3`} small /></View><Text style={styles.questionTitle}>{questions[questionIndex].prompt}</Text>{questions[questionIndex].answers.map((answer) => <Pressable key={answer} onPress={() => chooseAnswer(answer)} style={[styles.answer, answers[questionIndex] === answer && styles.answerSelected]}><Text style={[styles.answerText, answers[questionIndex] === answer && styles.answerTextSelected]}>{answer}</Text>{answers[questionIndex] === answer ? <Check size={15} color={colors.primary} /> : null}</Pressable>)}<Button label="Lewati dan pilih manual" variant="ghost" compact onPress={() => setShowCorrection(true)} /></Card>
-    <Card><SectionTitle title={`Sparepart untuk ${selected.brand} ${selected.name}`} /><BodyText muted>{matchedParts.length} barang cocok · ditandai untuk diperiksa sebelum transaksi.</BodyText>{matchedParts.slice(0, 4).map((part) => <PartCard key={part.id} part={part} query={selected.name} actionLabel="Tambah ke kasir" onAction={() => router.push(route("cashier"))} />)}</Card>
-    <Button label="Lihat riwayat pindai" variant="secondary" onPress={() => router.push(route("scan-history"))} />
-  </AppShell>;
-}
+  const queryClient = useQueryClient();
+  const palette = useThemeColors();
+  const [resultOverride, setResultOverride] = useState<(ScanResultDto & { localPhotoUri?: string }) | null>(() => getLastScanResult());
+  const modelQuery = usePhoneModel(!resultOverride && modelId ? modelId : undefined);
+  const allModelsQuery = usePhoneModels();
 
-function SmartphoneIcon() { return <ScanLine size={24} color={colors.primary} />; }
+  const [showCorrection, setShowCorrection] = useState(false);
+  const [correctionSearch, setCorrectionSearch] = useState("");
+  const [correctCodeInput, setCorrectCodeInput] = useState("");
+  const [busyAction, setBusyAction] = useState(false);
+  const [confirmedLabel, setConfirmedLabel] = useState<string | null>(null);
+
+  const result = useMemo<(ScanResultDto & { localPhotoUri?: string }) | null>(() => {
+    if (resultOverride) return resultOverride;
+    if (!modelQuery.data) return null;
+    const m = modelQuery.data;
+    return makeSyntheticScanResult({
+      id: m.id,
+      brand: m.brand,
+      modelName: m.model_name,
+      code: m.codes[0]?.code ?? "",
+      compatibleSpareparts: m.compatibleSpareparts,
+    });
+  }, [resultOverride, modelQuery.data]);
+
+  const topCandidate = result?.candidates[0];
+  const allModels = useMemo(() => allModelsQuery.data?.data ?? [], [allModelsQuery.data]);
+  const filteredModels = useMemo(() => {
+    const q = correctionSearch.trim().toLowerCase();
+    if (!q) return allModels.slice(0, 8);
+    return allModels
+      .filter((item) => `${item.brand} ${item.model_name} ${item.model_codes ?? ""}`.toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [allModels, correctionSearch]);
+
+  async function answerQuestion(clarificationId: string, answer: string | null) {
+    if (!result?.scanLogId || busyAction) return;
+    setBusyAction(true);
+    try {
+      const res = await logixApi.answerClarification(result.scanLogId, clarificationId, answer);
+      setResultOverride({
+        ...result,
+        candidates: res.candidates.length ? res.candidates : result.candidates,
+        questions: result.questions.filter((q) => q.id !== clarificationId),
+        compatibleSpareparts: res.compatibleSpareparts,
+        manualRequired: res.candidates.length === 0,
+      });
+      if (res.decidedModelId) {
+        setConfirmedLabel("Tipe HP dipastikan dari jawaban ciri punggung.");
+      }
+    } catch (error) {
+      Alert.alert("Gagal mengirim jawaban", errorMessage(error));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function confirmTop() {
+    if (!result || !topCandidate || busyAction) return;
+    if (!result.scanLogId) {
+      setConfirmedLabel(`Dipilih: ${topCandidate.brand} ${topCandidate.modelName}`);
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const res = await logixApi.confirmScan(result.scanLogId, topCandidate.id);
+      setResultOverride({ ...result, compatibleSpareparts: res.compatibleSpareparts });
+      setConfirmedLabel(`Terkonfirmasi: ${res.brand} ${res.modelName}`);
+      await queryClient.invalidateQueries({ queryKey: ["scan-history"] });
+    } catch (error) {
+      Alert.alert("Konfirmasi gagal", errorMessage(error));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function applyCorrection(targetId: string, targetBrand: string, targetName: string, targetCode: string) {
+    if (!result || busyAction) return;
+    setBusyAction(true);
+    try {
+      if (result.scanLogId) {
+        const res = await logixApi.correctScan(result.scanLogId, targetId, correctCodeInput.trim() || undefined);
+        setResultOverride({
+          ...result,
+          candidates: [{ id: targetId, brand: targetBrand, modelName: targetName, code: correctCodeInput.trim() || targetCode, score: 1 }],
+          questions: [],
+          compatibleSpareparts: res.compatibleSpareparts,
+          manualRequired: false,
+          reason: res.message,
+        });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["scan-history"] }),
+          queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
+          queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
+        ]);
+        Alert.alert("Koreksi tersimpan", "Foto dan pasangan model tersimpan untuk meningkatkan pindaian berikutnya.");
+      } else {
+        const parts = await logixApi.getPhoneModelSpareparts(targetId);
+        setResultOverride(makeSyntheticScanResult({ id: targetId, brand: targetBrand, modelName: targetName, code: targetCode, compatibleSpareparts: parts }));
+      }
+      setShowCorrection(false);
+      setConfirmedLabel(`Dikoreksi ke ${targetBrand} ${targetName}`);
+    } catch (error) {
+      Alert.alert("Koreksi gagal disimpan", errorMessage(error));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  function addToCashier(part?: SparepartDto) {
+    if (!topCandidate) return;
+    setCashierPrefill({
+      phoneModelId: topCandidate.id,
+      phoneBrand: topCandidate.brand,
+      phoneModelName: topCandidate.modelName,
+      scanLogId: result?.scanLogId || undefined,
+      ...(part ? { spareparts: [{ id: part.id, qty: 1 }] } : {}),
+    });
+    router.push(route("cashier"));
+  }
+
+  const photoUri = resolveMediaUrl(result?.imageUrl) ?? result?.localPhotoUri ?? null;
+
+  return (
+    <AppShell screen="scan-result" eyebrow="Hasil pindai" title={topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Pilih tipe HP"} description="Periksa hasil pengenalan lalu masukkan sparepart cocok ke kasir.">
+      {!result && modelQuery.isLoading ? (
+        <StateView kind="loading" title="Memuat hasil pindai" />
+      ) : !result ? (
+        <StateView
+          kind="empty"
+          title="Belum ada hasil pindai aktif"
+          message="Ambil foto bagian belakang HP atau cari kode model terlebih dulu."
+          actionLabel="Buka kamera pindai"
+          onAction={() => router.push(route("scan-camera"))}
+        />
+      ) : (
+        <>
+          <Card>
+            {photoUri ? <Image source={{ uri: photoUri }} style={[styles.resultPhoto, { borderColor: palette.border }]} resizeMode="cover" /> : null}
+            <View style={styles.resultHead}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.resultTitle, { color: palette.text }]}>
+                  {topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Belum teridentifikasi"}
+                </Text>
+                <Text style={[styles.sub, { color: palette.caption }]}>
+                  {result.detectedCode ? `Kode terbaca: ${result.detectedCode}` : topCandidate?.code ? `Kode katalog: ${topCandidate.code}` : "Tanpa kode terbaca"}
+                  {topCandidate ? ` · Yakin ${Math.round(topCandidate.score * 100)}%` : ""}
+                </Text>
+              </View>
+              <Chip
+                label={result.matchMethod === "code" ? "KODE MODEL" : result.matchMethod === "camera" ? "CIRI PUNGGUNG" : "MANUAL"}
+                tone={result.manualRequired ? "warning" : "success"}
+                small
+              />
+            </View>
+
+            {result.reason ? (
+              <Callout
+                title={confirmedLabel ?? "Dasar identifikasi"}
+                message={result.reason}
+                tone={result.manualRequired ? "warning" : "success"}
+              />
+            ) : null}
+
+            {result.unregisteredCode && result.detectedCode ? (
+              <Button
+                label={`Kode ${result.detectedCode} belum terdaftar: tambah model baru`}
+                icon={Plus}
+                variant="secondary"
+                onPress={() => router.push(route("phone-model-form", { code: result.detectedCode! }))}
+              />
+            ) : null}
+
+            <View style={styles.actions}>
+              {topCandidate ? (
+                <Button label="Konfirmasi benar" icon={Check} compact loading={busyAction} onPress={() => void confirmTop()} />
+              ) : null}
+              <Button label="Bukan ini" variant="secondary" compact onPress={() => setShowCorrection((v) => !v)} />
+              {topCandidate ? (
+                <Button label="Buka di kasir" icon={ShoppingBag} variant="ghost" compact onPress={() => addToCashier()} />
+              ) : null}
+            </View>
+
+            {showCorrection ? (
+              <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
+                <Text style={[styles.questionTitle, { color: palette.text }]}>Pilih tipe HP yang benar</Text>
+                <Field label="Cari merek, model, atau kode" value={correctionSearch} onChangeText={setCorrectionSearch} placeholder="Contoh: Redmi Note 10 Pro atau SM-A125F" />
+                <Field label="Kode model tercetak (opsional, untuk dipelajari)" value={correctCodeInput} onChangeText={setCorrectCodeInput} placeholder="Contoh: SM-A125F" autoCapitalize="characters" />
+                {filteredModels.map((model) => (
+                  <Pressable
+                    key={model.id}
+                    accessibilityRole="button"
+                    onPress={() => void applyCorrection(model.id, model.brand, model.model_name, model.model_codes?.split(",")[0] ?? "")}
+                    style={[styles.manualResult, { borderBottomColor: palette.border }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.manualName, { color: palette.text }]}>
+                        {model.brand} {model.model_name}
+                      </Text>
+                      <Text style={[styles.sub, { color: palette.caption }]}>{model.model_codes ?? "Tanpa kode"}</Text>
+                    </View>
+                    <Check size={16} color={palette.primary} />
+                  </Pressable>
+                ))}
+                <Button label="Model belum ada? Tambah baru" icon={Plus} variant="ghost" compact onPress={() => router.push(route("phone-model-form", { code: result.detectedCode ?? "" }))} />
+              </View>
+            ) : null}
+          </Card>
+
+          {result.questions.length > 0 ? (
+            <Card>
+              <View style={styles.sectionHead}>
+                <SectionTitle title="Pertanyaan penentu" />
+                <Chip label={`${result.questions.length} tersisa`} tone="warning" small />
+              </View>
+              <Text style={[styles.questionTitle, { color: palette.text }]}>{result.questions[0].text}</Text>
+              {result.questions[0].options.map((option) => (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  disabled={busyAction}
+                  onPress={() => void answerQuestion(result.questions[0].id, option)}
+                  style={[styles.answer, { borderColor: palette.border, backgroundColor: palette.bg }]}
+                >
+                  <Text style={[styles.answerText, { color: palette.text }]}>{prettyFeature(option)}</Text>
+                  <ChevronRight size={16} color={palette.primary} />
+                </Pressable>
+              ))}
+              <Button
+                label="Lewati pertanyaan ini"
+                variant="ghost"
+                compact
+                onPress={() => void answerQuestion(result.questions[0].id, null)}
+              />
+            </Card>
+          ) : null}
+
+          <Card>
+            <SectionTitle title={`Sparepart cocok (${result.compatibleSpareparts.length})`} />
+            {result.compatibleSpareparts.length === 0 ? (
+              <BodyText muted style={{ fontSize: 13 }}>
+                Belum ada sparepart yang dipetakan untuk tipe HP ini. Anda bisa menjalankan Ekstrak Kompatibilitas atau memetakan di Master Sparepart.
+              </BodyText>
+            ) : (
+              result.compatibleSpareparts.map((part) => (
+                <PartCard
+                  key={part.id}
+                  part={part}
+                  actionLabel={part.stockQty > 0 && !part.sellPriceMissing ? "Tambah ke kasir" : "Buka kartu stok"}
+                  onAction={() => {
+                    if (part.stockQty > 0 && !part.sellPriceMissing) addToCashier(part);
+                    else router.push(route("stock-card", { id: part.id }));
+                  }}
+                />
+              ))
+            )}
+          </Card>
+
+          <View style={styles.actions}>
+            <Button label="Pindai lagi" icon={Camera} variant="secondary" onPress={() => router.push(route("scan-camera"))} />
+            <Button label="Riwayat pindai" icon={History} variant="ghost" onPress={() => router.push(route("scan-history"))} />
+          </View>
+        </>
+      )}
+    </AppShell>
+  );
+}
 
 export function ScanHistoryScreen() {
   const router = useRouter();
-  const [filter, setFilter] = useState("Semua");
-  const items = [{ model: "Redmi Note 10", code: "M2101K7AG", date: "Hari ini · 09:14", result: "Cocok", brand: "Xiaomi / Redmi" }, { model: "Galaxy A12", code: "SM-A125F", date: "Hari ini · 08:52", result: "Dikonfirmasi", brand: "Samsung" }, { model: "OPPO A3s", code: "CPH1853", date: "Kemarin · 15:22", result: "Dikoreksi", brand: "OPPO" }].filter((item) => filter === "Semua" || item.result === filter);
-  return <AppShell screen="scan-history" eyebrow="Pindai tipe HP" title="Riwayat pindai" description="Hasil, koreksi, dan model yang pernah dikenali.">
-    <View style={styles.wrapRow}>{["Semua", "Cocok", "Dikonfirmasi", "Dikoreksi"].map((item) => <Chip key={item} label={item} selected={filter === item} onPress={() => setFilter(item)} small />)}</View>
-    <Card><SectionTitle title={`${items.length} hasil terakhir`} action="Pindai lagi" onAction={() => router.push(route("scan-camera"))} />{items.map((item) => <Pressable key={item.code} onPress={() => router.push(route("scan-result", { brand: item.brand, model: item.model }))} style={styles.historyRow}><View style={styles.resultGlyph}><SmartphoneIcon /></View><View style={{ flex: 1 }}><Text style={styles.manualName}>{item.brand} {item.model}</Text><Text style={styles.sub}>{item.code} · {item.date}</Text></View><Chip label={item.result} tone={item.result === "Dikoreksi" ? "warning" : "success"} small /></Pressable>)}</Card>
-    <Button label="Ringkasan pembelajaran" icon={Sparkles} variant="secondary" onPress={() => router.push(route("learning-summary"))} />
-  </AppShell>;
+  const palette = useThemeColors();
+  const [filter, setFilter] = useState<"all" | "confirmed" | "corrected" | "pending">("all");
+  const historyQuery = useScanHistory();
+  const allItems = historyQuery.data ?? [];
+
+  const shown = allItems.filter((item) => {
+    if (filter === "corrected") return Boolean(item.is_corrected);
+    if (filter === "confirmed") return Boolean(item.confirmed_model_id) && !item.is_corrected;
+    if (filter === "pending") return !item.confirmed_model_id;
+    return true;
+  });
+
+  return (
+    <AppShell
+      screen="scan-history"
+      eyebrow="Pindai tipe HP"
+      title="Riwayat pindai"
+      description="Log foto pindai, kode model terbaca, pertanyaan penentu, dan hasil koreksi."
+      refreshing={historyQuery.isRefetching}
+      onRefresh={() => void historyQuery.refetch()}
+    >
+      <View style={styles.wrapRow}>
+        {(
+          [
+            ["all", "Semua"],
+            ["confirmed", "Terkonfirmasi"],
+            ["corrected", "Dikoreksi"],
+            ["pending", "Menunggu"],
+          ] as const
+        ).map(([key, label]) => (
+          <Chip key={key} label={label} selected={filter === key} onPress={() => setFilter(key)} small />
+        ))}
+      </View>
+
+      {historyQuery.isLoading ? (
+        <StateView kind="loading" title="Memuat riwayat pindai" />
+      ) : historyQuery.isError ? (
+        <StateView kind="error" title="Gagal memuat riwayat pindai" message={errorMessage(historyQuery.error)} actionLabel="Coba lagi" onAction={() => void historyQuery.refetch()} />
+      ) : shown.length === 0 ? (
+        <StateView
+          kind="empty"
+          title="Belum ada riwayat pindai"
+          message="Mulai memindai bagian belakang HP pelanggan untuk mencatat riwayat di sini."
+          actionLabel="Mulai pindai"
+          onAction={() => router.push(route("scan-camera"))}
+        />
+      ) : (
+        <Card>
+          <SectionTitle title={`${shown.length} catatan pindai`} action="Ringkasan belajar" onAction={() => router.push(route("learning-summary"))} />
+          {shown.map((item) => {
+            const thumb = resolveMediaUrl(item.imageUrl);
+            const targetModelId = item.confirmed_model_id ?? item.predicted_model_id;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (targetModelId) {
+                    setLastScanResult(null);
+                    router.push(route("scan-result", { model: targetModelId }));
+                  }
+                }}
+                style={[styles.historyRow, { borderBottomColor: palette.border }]}
+              >
+                <View style={[styles.resultGlyph, { borderColor: palette.border, backgroundColor: palette.bg }]}>
+                  {thumb ? <Image source={{ uri: thumb }} style={styles.historyThumb} resizeMode="cover" /> : <ScanLine size={20} color={palette.primary} />}
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.manualName, { color: palette.text }]}>
+                    {item.brand ? `${item.brand} ${item.model_name}` : "Belum teridentifikasi"}
+                  </Text>
+                  <Text style={[styles.sub, { color: palette.caption }]}>
+                    {item.detected_code ? `Kode ${item.detected_code} · ` : ""}
+                    {item.match_method.toUpperCase()}
+                    {item.confidence ? ` · ${Math.round(item.confidence * 100)}%` : ""}
+                  </Text>
+                  <Text style={[styles.sub, { color: palette.caption }]}>
+                    {formatDateTime(item.created_at)}
+                    {item.clarifications.length ? ` · ${item.clarifications.length} pertanyaan` : ""}
+                  </Text>
+                </View>
+                <Chip
+                  label={item.is_corrected ? "Dikoreksi" : item.confirmed_model_id ? "Terkonfirmasi" : "Menunggu"}
+                  tone={item.is_corrected ? "warning" : item.confirmed_model_id ? "success" : "default"}
+                  small
+                />
+              </Pressable>
+            );
+          })}
+        </Card>
+      )}
+    </AppShell>
+  );
 }
 
 export function ReferenceCatalogScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const palette = useThemeColors();
   const [brand, setBrand] = useState("Semua merek");
   const [query, setQuery] = useState("");
-  const list = phoneModels.filter((item) => (brand === "Semua merek" || item.brand === brand) && `${item.brand} ${item.name} ${item.code}`.toLowerCase().includes(query.toLowerCase()));
-  return <AppShell screen="reference-catalog" eyebrow="Katalog referensi" title="Model HP populer" description="Pilih model dari katalog lokal atau tambahkan model toko.">
-    <Card><Field label="Cari merek, model, atau kode" value={query} onChangeText={setQuery} placeholder="Contoh: Vivo Y12" /><Dropdown label="Merek" value={brand} options={["Semua merek", ...phoneModels.map((item) => item.brand).filter((item, index, values) => values.indexOf(item) === index)]} onSelect={setBrand} /><SectionTitle title={`${list.length} model`} />{list.map((item) => <ModelCard key={item.id} model={item} onPress={() => router.push(route("scan-result", { brand: item.brand, model: item.name }))} action={<Text style={styles.chevron}>›</Text>} />)}<Button label="Tambah model sendiri" onPress={() => router.push(route("phone-model-form"))} /></Card>
-  </AppShell>;
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
+
+  const modelsQuery = usePhoneModels({ popularOnly: "1" });
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (modelsQuery.data?.data ?? []).filter(
+      (item) =>
+        (brand === "Semua merek" || item.brand === brand) &&
+        (!q || `${item.brand} ${item.model_name} ${item.model_codes ?? ""}`.toLowerCase().includes(q)),
+    );
+  }, [modelsQuery.data, brand, query]);
+
+  async function refreshCatalog() {
+    if (refreshingCatalog) return;
+    setRefreshingCatalog(true);
+    try {
+      const res = await logixApi.refreshReferenceCatalog();
+      await queryClient.invalidateQueries({ queryKey: ["phone-models"] });
+      Alert.alert(
+        "Katalog referensi diperbarui",
+        `Total katalog ${res.totalCatalog} model. ${res.addedModels} model baru dan ${res.addedCodes} kode baru ditambahkan tanpa duplikasi.`,
+      );
+    } catch (error) {
+      Alert.alert("Pembaruan gagal", errorMessage(error));
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  }
+
+  return (
+    <AppShell
+      screen="reference-catalog"
+      eyebrow="Katalog referensi"
+      title="HP populer Indonesia"
+      description="Daftar model referensi di Cloudflare lengkap dengan kode model, ciri fisik punggung, dan foto R2."
+      refreshing={modelsQuery.isRefetching}
+      onRefresh={() => void modelsQuery.refetch()}
+    >
+      <Card>
+        <View style={styles.actions}>
+          <Button label="Perbarui katalog referensi" icon={RefreshCw} variant="secondary" compact loading={refreshingCatalog} onPress={() => void refreshCatalog()} />
+          <Button label="Tambah model" icon={Plus} compact onPress={() => router.push(route("phone-model-form"))} />
+        </View>
+        <Field label="Cari merek, model, atau kode" value={query} onChangeText={setQuery} placeholder="Contoh: Vivo Y20 atau SM-A125F" />
+        <Dropdown label="Merek" value={brand} options={["Semua merek", ...PHONE_BRANDS]} onSelect={setBrand} />
+        <Divider />
+        {modelsQuery.isLoading ? (
+          <StateView kind="loading" title="Memuat katalog referensi" />
+        ) : (
+          <>
+            <BodyText muted style={{ fontSize: 13 }}>
+              {list.length} model referensi populer Indonesia.
+            </BodyText>
+            {list.slice(0, 80).map((item) => (
+              <ModelCard
+                key={item.id}
+                model={item}
+                onPress={() => router.push(route("phone-model-form", { model: item.id }))}
+                action={<ChevronRight size={18} color={palette.primary} />}
+              />
+            ))}
+          </>
+        )}
+      </Card>
+    </AppShell>
+  );
 }
 
 export function LearningSummaryScreen() {
   const router = useRouter();
-  return <AppShell screen="learning-summary" eyebrow="Pindai tipe HP" title="Ringkasan pembelajaran" description="Koreksi membantu hasil pindai berikutnya lebih sesuai.">
-    <View style={styles.metrics}><Card style={{ flex: 1 }}><Text style={styles.metricLabel}>KOREKSI DISIMPAN</Text><Text style={styles.metricValue}>08</Text></Card><Card style={{ flex: 1 }}><Text style={styles.metricLabel}>MODEL DITAMBAH</Text><Text style={styles.metricValue}>12</Text></Card></View>
-    <Callout title="Koreksi diterapkan" message="Pasangan tebakan salah → tipe benar dan foto referensi dipakai untuk membantu pencarian berikutnya." tone="success" />
-    <Card><SectionTitle title="Model yang sering tertukar" />{[{ a: "OPPO A3s", b: "Realme C1", count: 3 }, { a: "Redmi Note 10", b: "Redmi Note 11", count: 2 }, { a: "Galaxy A12", b: "Galaxy A02", count: 1 }].map((item) => <View key={item.a} style={styles.historyRow}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{item.a} ↔ {item.b}</Text><Text style={styles.sub}>Dikoreksi {item.count} kali</Text></View><Chip label="Dipantau" tone="warning" small /></View>)}</Card>
-    <Button label="Buka riwayat pindai" onPress={() => router.push(route("scan-history"))} />
-  </AppShell>;
+  const palette = useThemeColors();
+  const summaryQuery = useLearningSummary();
+  const data = summaryQuery.data;
+
+  return (
+    <AppShell
+      screen="learning-summary"
+      eyebrow="Pembelajaran pindai"
+      title="Ringkasan belajar"
+      description="Setiap koreksi Bukan ini dan jawaban pertanyaan penentu langsung memperbaiki pindaian berikutnya tanpa biaya."
+      refreshing={summaryQuery.isRefetching}
+      onRefresh={() => void summaryQuery.refetch()}
+    >
+      {summaryQuery.isLoading ? (
+        <StateView kind="loading" title="Memuat ringkasan pembelajaran" />
+      ) : summaryQuery.isError ? (
+        <StateView kind="error" title="Gagal memuat ringkasan belajar" message={errorMessage(summaryQuery.error)} actionLabel="Coba lagi" onAction={() => void summaryQuery.refetch()} />
+      ) : data ? (
+        <>
+          <View style={styles.metrics}>
+            <StatCard label="Total koreksi" value={String(data.correctionCount)} note="Tersimpan di D1" tone="success" />
+            <StatCard label="Ciri terkonfirmasi" value={String(data.confirmedAttributesCount)} note="Dari pertanyaan penentu" />
+          </View>
+
+          <Card>
+            <SectionTitle title="Model paling sering dikoreksi" />
+            {data.correctionsByModel.length === 0 ? (
+              <BodyText muted style={{ fontSize: 13 }}>
+                Belum ada koreksi tercatat. Tekan Bukan ini pada hasil pindai jika tebakan perlu diperbaiki.
+              </BodyText>
+            ) : (
+              data.correctionsByModel.map((item) => (
+                <View key={item.id} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowTitle, { color: palette.text }]}>
+                      {item.brand} {item.model_name}
+                    </Text>
+                    <Text style={[styles.sub, { color: palette.caption }]}>
+                      {item.correction_count} koreksi · {item.photo_count} foto referensi
+                    </Text>
+                  </View>
+                  <Button
+                    label="Tambah foto"
+                    variant="secondary"
+                    compact
+                    onPress={() => router.push(route("phone-model-form", { model: item.id }))}
+                  />
+                </View>
+              ))
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle title="Pasangan model yang sering tertukar" />
+            {data.frequentConfusions.length === 0 ? (
+              <BodyText muted style={{ fontSize: 13 }}>
+                Belum ada pasangan model yang tertukar.
+              </BodyText>
+            ) : (
+              data.frequentConfusions.map((pair) => (
+                <View key={`${pair.wrong_model_id}-${pair.correct_model_id}`} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowTitle, { color: palette.text }]}>
+                      {pair.wrong_brand} {pair.wrong_model} {"->"} {pair.correct_brand} {pair.correct_model}
+                    </Text>
+                    <Text style={[styles.sub, { color: palette.caption }]}>
+                      Tertukar {pair.wrong_count} kali · {formatDateTime(pair.updated_at)}
+                    </Text>
+                  </View>
+                  <Chip label={`${pair.wrong_count}x`} tone="warning" small />
+                </View>
+              ))
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle title="Koreksi terakhir" action="Riwayat pindai" onAction={() => router.push(route("scan-history"))} />
+            {data.recentCorrections.length === 0 ? (
+              <BodyText muted style={{ fontSize: 13 }}>
+                Belum ada riwayat koreksi.
+              </BodyText>
+            ) : (
+              data.recentCorrections.slice(0, 10).map((item) => (
+                <View key={item.id} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowTitle, { color: palette.text }]}>
+                      {item.correct_brand} {item.correct_model}
+                    </Text>
+                    <Text style={[styles.sub, { color: palette.caption }]}>
+                      {item.wrong_model ? `Sebelumnya: ${item.wrong_brand ?? ""} ${item.wrong_model} · ` : ""}
+                      {item.correct_code ? `Kode ${item.correct_code} · ` : ""}
+                      {formatDateTime(item.created_at)}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
+          </Card>
+        </>
+      ) : null}
+    </AppShell>
+  );
 }
 
 const styles = StyleSheet.create({
-  cameraWrap: { height: 270, overflow: "hidden", borderRadius: radius.card, borderColor: colors.border, borderWidth: 1 },
-  camera: { flex: 1, justifyContent: "center", alignItems: "center", padding: 15, backgroundColor: colors.bg },
-  scanFrame: { width: "76%", height: "66%", borderWidth: 1, borderColor: colors.primary, borderRadius: radius.card, justifyContent: "center", paddingHorizontal: 14, shadowColor: colors.primary, shadowOpacity: 0.5, shadowRadius: 16 },
-  scanLine: { height: 2, backgroundColor: colors.primary, shadowColor: colors.primary, shadowOpacity: 1, shadowRadius: 8 },
-  previewWrap: { minHeight: 235, overflow: "hidden", borderRadius: radius.card, borderColor: colors.border, borderWidth: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", gap: 13, padding: 14 },
-  previewFrame: { width: "76%", height: 162, borderWidth: 1, borderColor: colors.primary, borderRadius: radius.card, justifyContent: "center", paddingHorizontal: 14 },
-  scanCorners: { height: 90, borderColor: colors.primary, borderWidth: 1, borderRadius: 16, justifyContent: "center", paddingHorizontal: 10 },
-  previewImage: { width: "75%", height: 165, borderRadius: radius.field },
-  cameraTip: { color: colors.textSecondary, fontSize: 10, textAlign: "center", lineHeight: 16 },
+  cameraWrap: { height: 290, overflow: "hidden", borderRadius: radius.card, borderWidth: 1 },
+  camera: { flex: 1, justifyContent: "center", alignItems: "center", padding: 15 },
+  scanFrame: { width: "78%", height: "68%", borderWidth: 1.5, borderRadius: radius.card, justifyContent: "center", paddingHorizontal: 14 },
+  scanLine: { height: 2 },
+  previewWrap: { minHeight: 230, overflow: "hidden", borderRadius: radius.card, borderWidth: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 14 },
+  previewFrame: { width: "76%", height: 150, borderWidth: 1.5, borderRadius: radius.card, justifyContent: "center", paddingHorizontal: 14 },
+  previewImage: { width: "76%", height: 170, borderRadius: radius.field },
+  resultPhoto: { width: "100%", height: 180, borderRadius: radius.field, borderWidth: 1 },
+  cameraTip: { fontSize: 12, textAlign: "center", lineHeight: 18 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
-  tipRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 },
-  tipDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
-  manualResult: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 8, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
-  manualName: { color: colors.text, fontSize: 12, fontWeight: "700", flex: 1 },
-  sub: { color: colors.textMuted, fontSize: 10, lineHeight: 15 },
-  chevron: { color: colors.primary, fontSize: 23 },
+  manualResult: { minHeight: 52, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 9, borderBottomWidth: StyleSheet.hairlineWidth },
+  manualName: { fontSize: 13, fontWeight: "700" },
+  sub: { fontSize: 12, lineHeight: 17 },
   resultHead: { flexDirection: "row", alignItems: "center", gap: 10 },
-  resultGlyph: { width: 44, height: 44, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center" },
-  resultTitle: { color: colors.text, fontSize: 16, fontWeight: "800" },
+  resultGlyph: { width: 46, height: 46, borderRadius: 11, borderWidth: 1, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  historyThumb: { width: 46, height: 46 },
+  resultTitle: { fontSize: 18, fontWeight: "800" },
   sectionHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  questionTitle: { color: colors.text, fontSize: 13, fontWeight: "700", lineHeight: 19 },
-  answer: { minHeight: 43, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, borderRadius: radius.field, backgroundColor: colors.bg, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  answerSelected: { borderColor: `${colors.primary}99`, backgroundColor: `${colors.primary}12` },
-  answerText: { color: colors.textSecondary, fontSize: 12, flex: 1 },
-  answerTextSelected: { color: colors.primary, fontWeight: "700" },
-  correctBox: { padding: 10, gap: 8, borderColor: colors.border, borderWidth: 1, borderRadius: radius.field, backgroundColor: colors.bg },
-  historyRow: { minHeight: 63, flexDirection: "row", alignItems: "center", gap: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
-  wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  metrics: { flexDirection: "row", gap: 10 },
-  metricLabel: { color: colors.textSecondary, fontSize: 9, fontFamily: "monospace", letterSpacing: 0.7 },
-  metricValue: { color: colors.primary, fontSize: 25, fontFamily: "monospace", fontWeight: "800" },
-  rowTitle: { color: colors.text, fontSize: 12, fontWeight: "700" },
+  questionTitle: { fontSize: 14, fontWeight: "700", lineHeight: 20 },
+  answer: { minHeight: 48, paddingHorizontal: 13, borderWidth: 1, borderRadius: radius.field, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  answerText: { fontSize: 14, fontWeight: "600", flex: 1 },
+  correctBox: { padding: 12, gap: 10, borderWidth: 1, borderRadius: radius.field },
+  historyRow: { minHeight: 68, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  rowTitle: { fontSize: 13, fontWeight: "700" },
 });

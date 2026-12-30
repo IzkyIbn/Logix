@@ -2,9 +2,8 @@ import * as Linking from "expo-linking";
 import type { ApiErrorBody } from "@starter/shared/types";
 import { siteConfig } from "@starter/shared/site";
 import { API_URL } from "@/lib/api-url";
-import { authClient } from "@/lib/auth-client";
+import { authClient, clearSession } from "@/lib/auth-client";
 
-// A failed API call, carrying the API's error envelope.
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -17,76 +16,99 @@ export class ApiError extends Error {
   }
 }
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
 type ApiRequest = {
   method?: Method;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
+  formData?: FormData;
+  responseType?: "json" | "text";
   signal?: AbortSignal;
 };
 
-// The origin the API's requireTrustedOrigin checks: the same value the Better
-// Auth Expo client sends (`<scheme>://`, or exp://… inside Expo Go).
 function appOrigin() {
   return Linking.createURL("", { scheme: siteConfig.scheme });
 }
 
-// Calls the Express API as the signed-in user. The session cookie lives in
-// SecureStore, so it is sent explicitly; credentials: "omit" keeps the native
-// cookie jar from adding a second, stale copy.
+export function resolveMediaUrl(path: string | null | undefined) {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path) || /^file:\/\//i.test(path) || /^data:/i.test(path)) return path;
+  return new URL(path, API_URL).toString();
+}
+
 export async function apiFetch<T>(
   path: string,
-  { method = "GET", query, body, signal }: ApiRequest = {},
+  { method = "GET", query, body, formData, responseType = "json", signal }: ApiRequest = {},
 ): Promise<T> {
   const url = new URL(path, API_URL);
-  for (const [key, value] of Object.entries(query ?? {}))
-    if (value !== undefined) url.searchParams.set(key, String(value));
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== "") url.searchParams.set(key, String(value));
+  }
 
-  const cookie = await authClient.getCookie();
+  const token = await authClient.getToken();
+  const headers: Record<string, string> = {
+    accept: responseType === "text" ? "text/csv, text/plain, */*" : "application/json",
+    "expo-origin": appOrigin(),
+  };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined && !formData) headers["content-type"] = "application/json";
+
   let response: Response;
   try {
     response = await fetch(url.toString(), {
       method,
       signal,
       credentials: "omit",
-      headers: {
-        accept: "application/json",
-        "expo-origin": appOrigin(),
-        ...(cookie ? { cookie } : {}),
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers,
+      body: formData ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch (err) {
     if (signal?.aborted) throw err;
-    throw new ApiError(
-      0,
-      "NETWORK_ERROR",
-      "We couldn't reach the server. Check your connection and try again.",
-    );
+    throw new ApiError(0, "NETWORK_ERROR", "Server tidak dapat dijangkau. Periksa koneksi internet lalu coba lagi.");
+  }
+
+  if (response.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/register") {
+    await clearSession();
   }
 
   if (response.status === 204) return undefined as T;
-  const payload = (await response.json().catch(() => null)) as
-    (T & Partial<ApiErrorBody>) | null;
+
+  if (responseType === "text") {
+    if (!response.ok) {
+      const errPayload = (await response.json().catch(() => null)) as Partial<ApiErrorBody> | null;
+      throw new ApiError(
+        response.status,
+        errPayload?.error?.code ?? "HTTP_ERROR",
+        errPayload?.error?.message ?? `Permintaan gagal dengan status ${response.status}.`,
+        errPayload?.error?.details,
+      );
+    }
+    return (await response.text()) as T;
+  }
+
+  const payload = (await response.json().catch(() => null)) as (T & Partial<ApiErrorBody>) | null;
   if (!response.ok) {
     const error = payload?.error;
     throw new ApiError(
       response.status,
       error?.code ?? "HTTP_ERROR",
-      error?.message ?? `Request failed with status ${response.status}.`,
+      error?.message ?? `Permintaan gagal dengan status ${response.status}.`,
       error?.details,
     );
   }
   return payload as T;
 }
 
-// Readable text for an error, including the first field-level detail.
+export function isNetworkError(error: unknown) {
+  return error instanceof ApiError && error.status === 0;
+}
+
 export function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     const field = error.details?.[0];
     return field?.field ? `${field.field}: ${field.message}` : error.message;
   }
-  return "Something went wrong. Try again.";
+  if (error instanceof Error && error.message) return error.message;
+  return "Terjadi kendala. Coba beberapa saat lagi.";
 }

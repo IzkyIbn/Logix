@@ -1,14 +1,13 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Text } from "@/components/ui/text";
+import { LogOut } from "lucide-react-native";
+import { Button } from "@/components/stoky/ui";
 import { authClient } from "@/lib/auth-client";
 
-// Signing out removes the stored cookie; the root layout then clears cached
-// data and sends the user to sign-in.
 export function SignOutButton() {
   const [pending, setPending] = useState(false);
 
-  async function signOut() {
+  async function onSignOut() {
+    if (pending) return;
     setPending(true);
     try {
       await authClient.signOut();
@@ -18,8 +17,12 @@ export function SignOutButton() {
   }
 
   return (
-    <Button variant="ghost" size="sm" disabled={pending} onPress={signOut}>
-      <Text>Sign out</Text>
-    </Button>
+    <Button
+      label={pending ? "Keluar..." : "Keluar dari akun"}
+      icon={LogOut}
+      variant="danger"
+      loading={pending}
+      onPress={() => void onSignOut()}
+    />
   );
 }

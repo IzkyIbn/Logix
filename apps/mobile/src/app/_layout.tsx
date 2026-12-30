@@ -5,50 +5,40 @@ import { PortalHost } from "@rn-primitives/portal";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { roleHasPermission } from "@starter/shared/permissions";
 import { siteConfig } from "@starter/shared/site";
+import { AccessibilityProvider, useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
+import { useOfflineAutoSync } from "@/lib/offline-store";
 import { createQueryClient } from "@/lib/query-client";
 import { NAV_THEME } from "@/lib/theme";
 
-// Keep the splash screen up until the stored session has been read.
 SplashScreen.preventAutoHideAsync();
 
-export default function RootLayout() {
+function RootNavigator() {
   const [queryClient] = useState(createQueryClient);
   const { data: session, isPending } = authClient.useSession();
+  const palette = useThemeColors();
   const userId = session?.user.id;
+  const signedIn = Boolean(session);
+
+  useOfflineAutoSync(queryClient, signedIn);
 
   useEffect(() => {
     if (!isPending) SplashScreen.hide();
   }, [isPending]);
 
-  // Cached data belongs to one account. Drop it whenever the account changes,
-  // including sign-out, so the next person never sees it.
   useEffect(() => {
     queryClient.clear();
   }, [userId, queryClient]);
 
-  const signedIn = Boolean(session);
-  // Hiding a screen is presentation only: the admin API checks every request.
-  const isAdmin = roleHasPermission(session?.user.role, {
-    notes: ["read-any"],
-  });
-
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider
-        value={NAV_THEME.dark}
-      >
-        <StatusBar style="light" />
-        <Stack screenOptions={{ contentStyle: { backgroundColor: "#060A14" } }}>
+      <ThemeProvider value={NAV_THEME.light}>
+        <StatusBar style="dark" />
+        <Stack screenOptions={{ contentStyle: { backgroundColor: palette.bg } }}>
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
             <Stack.Screen name="index" options={{ headerShown: false, title: siteConfig.name }} />
             <Stack.Screen name="[screen]" options={{ headerShown: false }} />
-            <Stack.Screen name="notes" options={{ title: "Notes" }} />
-            <Stack.Protected guard={isAdmin} redirectTo="/">
-              <Stack.Screen name="admin" options={{ title: "Admin" }} />
-            </Stack.Protected>
           </Stack.Protected>
           <Stack.Protected guard={!signedIn} redirectTo="/">
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
@@ -58,5 +48,13 @@ export default function RootLayout() {
         <PortalHost />
       </ThemeProvider>
     </QueryClientProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AccessibilityProvider>
+      <RootNavigator />
+    </AccessibilityProvider>
   );
 }

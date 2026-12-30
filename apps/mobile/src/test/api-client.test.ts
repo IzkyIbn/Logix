@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { ApiError, apiFetch, errorMessage } from "@/lib/api/client";
+import { ApiError, apiFetch, errorMessage, resolveMediaUrl } from "@/lib/api/client";
 
 jest.mock("@/lib/auth-client", () => ({
-  authClient: { getCookie: jest.fn(async () => "app.session_token=abc") },
+  authClient: { getToken: jest.fn(async () => "jwt-token-abc") },
+  clearSession: jest.fn(async () => undefined),
 }));
-jest.mock("expo-linking", () => ({ createURL: () => "expressexpo://" }));
+jest.mock("expo-linking", () => ({ createURL: () => "logix://" }));
 
-const fetchMock =
-  jest.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+const fetchMock = jest.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 global.fetch = fetchMock as unknown as typeof fetch;
 
-// The parts of a Response that apiFetch reads.
 function reply(status: number, body?: unknown) {
   return {
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
+    text: async () => (typeof body === "string" ? body : JSON.stringify(body ?? "")),
   } as Response;
 }
 
@@ -24,61 +24,66 @@ beforeEach(() => {
 });
 
 describe("apiFetch", () => {
-  it("sends the stored session cookie and the app's origin itself", async () => {
+  it("sends the stored JWT bearer token and Logix app origin", async () => {
     fetchMock.mockResolvedValue(reply(200, { data: [] }));
-    await apiFetch("/api/notes", { query: { limit: 20, offset: undefined } });
+    await apiFetch("/api/spareparts", { query: { limit: 20, offset: undefined } });
 
     const [url, init = {}] = fetchMock.mock.calls[0];
-    expect(url).toBe("http://api.test/api/notes?limit=20");
-    // The native cookie jar must not add a second, stale cookie.
+    expect(url).toBe("http://api.test/api/spareparts?limit=20");
     expect(init.credentials).toBe("omit");
     expect(init.headers).toMatchObject({
-      cookie: "app.session_token=abc",
-      "expo-origin": "expressexpo://",
+      authorization: "Bearer jwt-token-abc",
+      "expo-origin": "logix://",
     });
     expect(init.headers).not.toHaveProperty("content-type");
   });
 
   it("sends JSON bodies", async () => {
     fetchMock.mockResolvedValue(reply(201, { data: { id: "1" } }));
-    await apiFetch("/api/notes", { method: "POST", body: { title: "Hi" } });
+    await apiFetch("/api/customers", { method: "POST", body: { name: "Budi" } });
 
     const [, init = {}] = fetchMock.mock.calls[0];
     expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({
-      "content-type": "application/json",
-    });
-    expect(init.body).toBe('{"title":"Hi"}');
+    expect(init.headers).toMatchObject({ "content-type": "application/json" });
+    expect(init.body).toBe('{"name":"Budi"}');
   });
 
-  it("turns the API's error envelope into an ApiError", async () => {
+  it("supports plain text CSV responses", async () => {
+    fetchMock.mockResolvedValue(reply(200, "sku,name\nSKU-001,LCD"));
+    const csv = await apiFetch<string>("/api/reports/export", {
+      query: { type: "spareparts" },
+      responseType: "text",
+    });
+    expect(csv).toContain("SKU-001");
+  });
+
+  it("turns the API error envelope into an ApiError", async () => {
     fetchMock.mockResolvedValue(
       reply(422, {
         error: {
-          code: "VALIDATION_ERROR",
-          message: "Check the supplied fields.",
-          details: [{ field: "title", message: "Too long" }],
+          code: "INVALID_INPUT",
+          message: "Periksa kembali data yang dikirim.",
+          details: [{ field: "sku", message: "Wajib diisi" }],
         },
       }),
     );
-    const error = await apiFetch("/api/notes").catch((caught) => caught);
+    const error = await apiFetch("/api/spareparts").catch((caught) => caught);
 
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 422, code: "VALIDATION_ERROR" });
-    expect(errorMessage(error)).toBe("title: Too long");
+    expect(error).toMatchObject({ status: 422, code: "INVALID_INPUT" });
+    expect(errorMessage(error)).toBe("sku: Wajib diisi");
   });
 
   it("reports an unreachable server as a network error", async () => {
     fetchMock.mockRejectedValue(new TypeError("Network request failed"));
-    const error = await apiFetch("/api/notes").catch((caught) => caught);
-
+    const error = await apiFetch("/api/spareparts").catch((caught) => caught);
     expect(error).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
   });
 
-  it("resolves 204 responses to undefined", async () => {
-    fetchMock.mockResolvedValue(reply(204));
-    await expect(
-      apiFetch("/api/notes/1", { method: "DELETE" }),
-    ).resolves.toBeUndefined();
+  it("resolves signed API file URLs against API_URL", () => {
+    expect(resolveMediaUrl("/api/files/profile_1.jpg?exp=123&sig=abc")).toBe(
+      "http://api.test/api/files/profile_1.jpg?exp=123&sig=abc",
+    );
+    expect(resolveMediaUrl(null)).toBeNull();
   });
 });
