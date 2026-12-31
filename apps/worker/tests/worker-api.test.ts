@@ -1178,4 +1178,100 @@ test("security hardening: headers, file IDOR block, magic-byte upload guard, and
   });
   assert.equal(blocked.status, 429);
   assert.ok(blocked.headers.get("retry-after"));
+
+  // Cross-shop scanLogId IDOR guard on POST /api/transactions.
+  const scan1 = await api<{ scanLogId: string }>("/api/scans", {
+    method: "POST",
+    token: token1,
+    body: { imageBase64: Buffer.from(makeDistinctPng(201)).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(scan1.status, 201);
+  const scan1Id = (scan1.body as { data: { scanLogId: string } }).data.scanLogId;
+
+  const svc2 = await api<{ id: string }>("/api/services", {
+    method: "POST",
+    token: token2,
+    body: { name: "Cek Mesin", defaultPrice: 50000 },
+  });
+  assert.equal(svc2.status, 201);
+  const svc2Id = (svc2.body as { data: { id: string } }).data.id;
+
+  const crossShopTx = await api("/api/transactions", {
+    method: "POST",
+    token: token2,
+    body: {
+      clientUuid: "11111111-1111-4111-8111-111111111111",
+      scanLogId: scan1Id,
+      items: [{ itemType: "service", serviceCatalogId: svc2Id, qty: 1 }],
+    },
+  });
+  assert.equal(crossShopTx.status, 404);
+
+  // Seeded catalog code hijack guard: correcting a scan with official code CPH2269 must NEVER reassign CPH2269 away from OPPO A16.
+  const hijackCorrection = await api(`/api/scans/${scan1Id}/correction`, {
+    method: "POST",
+    token: token1,
+    body: { correctModelId: "model-oppo-a54", correctCode: "CPH2269" },
+  });
+  assert.equal(hijackCorrection.status, 200);
+  const lookupCph = await api<{ candidates: { id: string }[] }>("/api/scans/lookup-code?code=CPH2269", { token: token1 });
+  assert.equal(lookupCph.status, 200);
+  assert.equal((lookupCph.body as { data: { candidates: { id: string }[] } }).data.candidates[0]?.id, "model-oppo-a16");
+
+  // Non-owner technician cannot mutate shared catalog or trigger catalog refresh (403).
+  const techSec = await api("/api/technicians", {
+    method: "POST",
+    token: token2,
+    body: { name: "Tech Sec", username: "sec_tech_two", password: "Password123!" },
+  });
+  assert.equal(techSec.status, 201);
+  const techSecLogin = await api<{ token: string }>("/api/auth/login", {
+    method: "POST",
+    body: { username: "sec_tech_two", password: "Password123!" },
+  });
+  assert.equal(techSecLogin.status, 200);
+  const techSecToken = (techSecLogin.body as { data: { token: string } }).data.token;
+
+  const techPatchModel = await api("/api/phone-models/model-oppo-a16", {
+    method: "PATCH",
+    token: techSecToken,
+    body: { notes: "Unauthorized edit" },
+  });
+  assert.equal(techPatchModel.status, 403);
+
+  const techRefreshCatalog = await api("/api/phone-models/refresh-catalog", {
+    method: "POST",
+    token: techSecToken,
+  });
+  assert.equal(techRefreshCatalog.status, 403);
+
+  // Import row-count DoS cap (> 2500 rows returns 422 TOO_MANY_ROWS).
+  const oversizedCsv = [
+    "SKU,Nama,Kategori,Stok,Modal,Jual",
+    ...Array.from({ length: 2505 }, (_, i) => `ROW-${i},LCD TEST ${i},LCD,1,50000,100000`),
+  ].join("\n");
+  const oversizedForm = new FormData();
+  oversizedForm.append("file", new File([oversizedCsv], "big.csv", { type: "text/csv" }));
+  const oversizedRes = await api("/api/spareparts/import/preview", {
+    method: "POST",
+    token: token2,
+    form: oversizedForm,
+  });
+  assert.equal(oversizedRes.status, 422);
+
+  // Password change brute-force rate limit triggers 429 after 10 failed attempts.
+  for (let i = 0; i < 10; i++) {
+    const badPw = await api("/api/auth/change-password", {
+      method: "POST",
+      token: techSecToken,
+      body: { currentPassword: "WrongPassword!", newPassword: "NewPassword123!" },
+    });
+    assert.equal(badPw.status, 422);
+  }
+  const blockedPw = await api("/api/auth/change-password", {
+    method: "POST",
+    token: techSecToken,
+    body: { currentPassword: "WrongPassword!", newPassword: "NewPassword123!" },
+  });
+  assert.equal(blockedPw.status, 429);
 });

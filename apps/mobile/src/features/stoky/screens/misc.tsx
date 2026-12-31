@@ -1329,7 +1329,7 @@ const styles = StyleSheet.create({
   },
   themeSeg: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",

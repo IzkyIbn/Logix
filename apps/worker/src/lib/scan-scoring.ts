@@ -260,19 +260,32 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
 
   let frameEdge: FrameEdge = "curved";
   if (brand.includes("iphone")) {
-    frameEdge = year >= 2020 ? "flat" : "curved";
+    frameEdge = year >= 2020 && !/^se\b/i.test(name) ? "flat" : "curved";
   } else if (brand.includes("oppo")) {
-    const flatOppo = /^(a17|a17k|a18|a38|a57|a58|a60|a77s|a78|a3$|a3x|a3 pro|reno 7|reno 8|reno 11 f|reno 12 f|reno 13 f)/i.test(name);
-    frameEdge = flatOppo || (year >= 2022 && !hasRearFp && !name.includes("reno 10") && !name.includes("a96")) ? "flat" : "curved";
+    const flatOppo = /^(a17|a17k|a18|a38|a57|a58|a60|a77s|a78|a79|a3$|a3x|a3 pro|a5 pro|reno 7|reno 8|reno 11 f|reno 12 f|reno 13)/i.test(name);
+    frameEdge =
+      flatOppo ||
+      (year >= 2022 &&
+        !hasRearFp &&
+        !name.includes("reno 10") &&
+        !name.includes("reno 11 5g") &&
+        !name.includes("reno 12 5g") &&
+        !name.includes("a96") &&
+        !name.includes("a76"))
+        ? "flat"
+        : "curved";
   } else if (brand.includes("vivo") || brand.includes("iqoo")) {
-    frameEdge = year >= 2022 && !hasRearFp && !/^v30$/i.test(name) ? "flat" : "curved";
+    const curvedVivo = /^(v27|v29|v30|v30e|v40$|v50)/i.test(name);
+    frameEdge = year >= 2022 && !hasRearFp && !curvedVivo ? "flat" : "curved";
   } else if (brand.includes("samsung")) {
-    const flatSamsung = /^(galaxy a05|galaxy a06|galaxy a14|galaxy a15|galaxy a16|galaxy a24|galaxy a25|galaxy a26|galaxy a34|galaxy a35|galaxy a36|galaxy a54|galaxy a55|galaxy a56|galaxy s23 fe|galaxy s24)/i.test(name);
+    const flatSamsung = /^(galaxy a05|galaxy a06|galaxy a14|galaxy a15|galaxy a16|galaxy a24|galaxy a25|galaxy a26|galaxy a34|galaxy a35|galaxy a36|galaxy a54|galaxy a55|galaxy a56|galaxy m14|galaxy m15|galaxy m34|galaxy m54|galaxy s22|galaxy s23|galaxy s24|galaxy s25)/i.test(name);
     frameEdge = flatSamsung ? "flat" : "curved";
   } else if (brand.includes("realme") || brand.includes("infinix") || brand.includes("tecno") || brand.includes("itel")) {
-    frameEdge = year >= 2022 && !hasRearFp && !/hot 50 pro\+/i.test(name) ? "flat" : "curved";
+    const curvedModern = /(hot 50 pro\+|zero 30|spark 20 pro\+|s23\+|s25 ultra)/i.test(name);
+    frameEdge = year >= 2022 && !hasRearFp && !curvedModern ? "flat" : "curved";
   } else if (brand.includes("xiaomi") || brand.includes("redmi") || brand.includes("poco")) {
-    frameEdge = year >= 2022 && !hasRearFp && !name.includes("note 11") && !name.includes("note 14 pro") ? "flat" : "curved";
+    const curvedXiaomi = /(note 11$|note 11s|note 13 pro\+|note 14 pro|poco x7 5g)/i.test(name);
+    frameEdge = year >= 2022 && !hasRearFp && !curvedXiaomi ? "flat" : "curved";
   } else {
     frameEdge = year >= 2023 && !hasRearFp ? "flat" : "curved";
   }
@@ -281,50 +294,62 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   if (brand.includes("iphone")) {
     portType = /^(15|16)/i.test(name) ? "usb_c" : "lightning";
   } else if (brand.includes("oppo")) {
-    if (/^(a1k|a3s|a5s|a7|a11k|a12|a15|a15s|a16k|a17|a17k|a31|f7|f9|f11|f11 pro)$/i.test(name)) {
+    if (/^(a1k|a3s|a37|a39|a71|a83|a5s|a7|a11k|a12|a15|a15s|a16e|a16k|a17|a17k|a31|f5|f7|f9|f11|f11 pro)$/i.test(name)) {
       portType = "micro_usb";
     }
   } else if (brand.includes("vivo")) {
-    if (/^(y01|y02|y02t|y12|y12s|y15|y15s|y17|y19|y20|y20s|y91|y91c)$/i.test(name)) {
+    if (/^(y01|y02|y02t|y11|y12|y12s|y15|y15s|y17|y19|y20|y20s|y81|y83|y91|y91c|y93|y95|s1$|v15)$/i.test(name)) {
       portType = "micro_usb";
     }
   } else if (brand.includes("xiaomi") || brand.includes("redmi")) {
-    if (/^(redmi 6a|redmi 7a|redmi 9a|redmi 9c|redmi 10a|redmi 12c|redmi a1|redmi a2)$/i.test(name)) {
+    if (/^(redmi 4x|redmi 5a|redmi 5 plus|redmi 6|redmi 6a|redmi 7|redmi 7a|redmi s2|redmi 9a|redmi 9c|redmi 10a|redmi 12c|redmi a1|redmi a2|redmi note 5|redmi note 6 pro)$/i.test(name)) {
       portType = "micro_usb";
     }
   } else if (brand.includes("samsung")) {
-    if (/^(galaxy a01|galaxy a02|galaxy a03|galaxy a03 core|galaxy a10|galaxy a10s|galaxy j2 prime)$/i.test(name)) {
+    if (/^(galaxy a01|galaxy a01 core|galaxy a02|galaxy a03|galaxy a03 core|galaxy a10|galaxy a10s|galaxy j2 prime|galaxy j4\+|galaxy j6\+|galaxy j7 prime|galaxy j7 pro)$/i.test(name)) {
       portType = "micro_usb";
     }
   } else if (brand.includes("realme")) {
-    if (/^(2|c1|c2|c11|c11 2021|c12|c15|c20|c21|c21y|c25y|c30|c31|c33)$/i.test(name)) {
+    if (/^(2|3|3 pro|5|5i|c1|c2|c3|c11|c11 2021|c12|c15|c20|c21|c21y|c25y|c30|c31|c33|narzo 50i)$/i.test(name)) {
       portType = "micro_usb";
     }
   } else if (brand.includes("infinix")) {
-    if (/^(smart 5|smart 6|hot 9 play|hot 10 play|hot 11 play|hot 20i)$/i.test(name)) {
+    if (/^(smart 4|smart 5|smart 6|hot 8|hot 9|hot 9 play|hot 10|hot 10 play|hot 10s|hot 11 play|hot 12i|hot 20i)$/i.test(name)) {
       portType = "micro_usb";
     }
-  } else if (year <= 2019 && !brand.includes("poco")) {
+  } else if (brand.includes("itel")) {
+    if (/^(a60s|p40|vision 3)$/i.test(name)) {
+      portType = "micro_usb";
+    }
+  } else if (
+    (brand.includes("asus") && /^zenfone max pro/i.test(name)) ||
+    (brand.includes("huawei") && /^(nova 3i|y6p)$/i.test(name)) ||
+    (brand.includes("nokia") && /^c21 plus$/i.test(name)) ||
+    brand.includes("polytron")
+  ) {
     portType = "micro_usb";
   }
 
   let audioJack: AudioJackPosition = "bawah";
   if (brand.includes("iphone")) {
-    audioJack = "tidak_ada";
+    audioJack = /^6s\b/i.test(name) ? "bawah" : "tidak_ada";
   } else if (
-    (brand.includes("samsung") && /^(galaxy a33|galaxy a34|galaxy a35|galaxy a36|galaxy a53|galaxy a54|galaxy a55|galaxy a56|galaxy a73|galaxy s21 fe|galaxy s23 fe|galaxy s24)/i.test(name)) ||
-    (brand.includes("oppo") && /^(reno 8$|reno 10|reno 11 f|reno 12 f|reno 13 f)/i.test(name)) ||
-    ((brand.includes("vivo") || brand.includes("iqoo")) && /^(v25|v30|v40 lite|y100|z9)/i.test(name)) ||
-    (brand.includes("poco") && /^(x6 pro|x7 pro|f6)/i.test(name)) ||
-    ((brand.includes("xiaomi") || brand.includes("redmi")) && /^redmi note 14 pro/i.test(name)) ||
-    (brand.includes("realme") && /^c75$/i.test(name)) ||
+    (brand.includes("samsung") && /^(galaxy a33|galaxy a34|galaxy a35|galaxy a36|galaxy a53|galaxy a54|galaxy a55|galaxy a56|galaxy a73|galaxy m54|galaxy s20|galaxy s21|galaxy s22|galaxy s23|galaxy s24|galaxy s25)/i.test(name)) ||
+    (brand.includes("oppo") && /^(a5 pro|reno 8$|reno 8 5g|reno 10|reno 11|reno 12|reno 13)/i.test(name)) ||
+    ((brand.includes("vivo") || brand.includes("iqoo")) && /^(v21|v23e|v25|v27|v29|v30|v40|v50|y100|z7 5g|z9 5g)/i.test(name)) ||
+    (brand.includes("poco") && /^(f3|f4|f6|x3 gt|x6 pro|x7 5g|x7 pro)/i.test(name)) ||
+    ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 13 pro\+|redmi note 14 pro|xiaomi 11t|xiaomi 12 lite|xiaomi 13t|xiaomi 14t)/i.test(name)) ||
+    (brand.includes("realme") && /^(c75|c75x)$/i.test(name)) ||
     (brand.includes("honor") && /^(x8|x9b)$/i.test(name)) ||
     (brand.includes("huawei") && /^nova 5t$/i.test(name)) ||
-    (brand.includes("infinix") && /^(hot 50 pro\+|note 40|note 50)$/i.test(name))
+    (brand.includes("infinix") && /^(hot 50 pro\+|note 40|note 50|zero 30|gt 20 pro)/i.test(name)) ||
+    (brand.includes("tecno") && /^(spark 20 pro\+|camon 30 pro)/i.test(name)) ||
+    (brand.includes("itel") && /^(s23\+|s25)/i.test(name)) ||
+    (brand.includes("zte") && /^nubia neo 2/i.test(name))
   ) {
     audioJack = "tidak_ada";
   } else if (brand.includes("xiaomi") || brand.includes("redmi") || brand.includes("poco")) {
-    audioJack = name.includes("note 8") || name.includes("note 9") || name.includes("x3") ? "bawah" : "atas";
+    audioJack = name.includes("note 8") || name.includes("note 9") || name.includes("x3") || name.includes("redmi 9") ? "bawah" : "atas";
   } else if (brand.includes("samsung") && /^(galaxy a01|galaxy a02|galaxy a11|galaxy j2)/i.test(name)) {
     audioJack = "atas";
   }
@@ -332,23 +357,24 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   let fingerprintType: FingerprintType = hasRearFp ? "belakang" : "tidak_ada";
   if (!hasRearFp && !brand.includes("iphone")) {
     const noFingerprintBudget =
-      (brand.includes("oppo") && /^(a1k|a3s|a16k)$/i.test(name)) ||
-      (brand.includes("vivo") && /^(y01|y02|y02t|y03|y91c)$/i.test(name)) ||
-      (brand.includes("samsung") && /^(galaxy a01|galaxy a02|galaxy a02s|galaxy a03|galaxy a03 core|galaxy a04|galaxy a04e|galaxy a05|galaxy a10|galaxy j2 prime)$/i.test(name)) ||
-      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 6a|redmi 7a|redmi 8a|redmi 9a|redmi a1|redmi a2)$/i.test(name)) ||
-      (brand.includes("realme") && /^(c1|c2|c11|c11 2021|c20|c30)$/i.test(name)) ||
+      (brand.includes("oppo") && /^(a1k|a3s|a37|a39|a71|a83|a16e|a16k)$/i.test(name)) ||
+      (brand.includes("vivo") && /^(y01|y02|y02t|y03|y03t|y81|y91c)$/i.test(name)) ||
+      (brand.includes("samsung") && /^(galaxy a01|galaxy a01 core|galaxy a02|galaxy a02s|galaxy a03|galaxy a03 core|galaxy a04|galaxy a04e|galaxy a05|galaxy a10|galaxy j2 prime|galaxy j4\+)$/i.test(name)) ||
+      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 5a|redmi 6a|redmi 7a|redmi 8a|redmi 9a|redmi a1|redmi a2)$/i.test(name)) ||
+      (brand.includes("realme") && /^(c1|c2|c11|c11 2021|c20|c30|narzo 50i)$/i.test(name)) ||
       (brand.includes("polytron") && /^rocket t6$/i.test(name));
     const inDisplayFp =
-      (brand.includes("samsung") && /^(galaxy a32|galaxy a33|galaxy a34|galaxy a35|galaxy a36|galaxy a50|galaxy a51|galaxy a52|galaxy a53|galaxy a54|galaxy a55|galaxy a56|galaxy a73|galaxy s21 fe|galaxy s23 fe|galaxy s24)/i.test(name)) ||
-      (brand.includes("oppo") && /^(a74|a78|reno 4|reno 4f|reno 5|reno 6|reno 7|reno 8$|reno 8 t|reno 10|reno 11 f|reno 12 f|reno 13 f)/i.test(name)) ||
-      ((brand.includes("vivo") || brand.includes("iqoo")) && /^(v25|v30|v40 lite|y100|z9)/i.test(name)) ||
-      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 13$|redmi note 13 pro|redmi note 14)/i.test(name)) ||
-      (brand.includes("poco") && /^(m6 pro|x6 5g|x6 pro|x7 pro|f6)/i.test(name)) ||
-      (brand.includes("infinix") && /^(hot 50 pro|note 40|note 50)/i.test(name)) ||
-      (brand.includes("tecno") && /^(pova 6|camon 20|camon 30)$/i.test(name)) ||
-      (brand.includes("itel") && /^s25$/i.test(name)) ||
+      (brand.includes("samsung") && /^(galaxy a30s|galaxy a31|galaxy a32|galaxy a33|galaxy a34|galaxy a35|galaxy a36|galaxy a50|galaxy a51|galaxy a52|galaxy a53|galaxy a54|galaxy a55|galaxy a56|galaxy a70|galaxy a71|galaxy a72|galaxy a73|galaxy s20|galaxy s21|galaxy s22|galaxy s23|galaxy s24|galaxy s25)/i.test(name)) ||
+      (brand.includes("oppo") && /^(a74|a78|a95|reno 2f|reno 3|reno 4|reno 4f|reno 5|reno 5f|reno 6|reno 7|reno 8|reno 10|reno 11|reno 12|reno 13)/i.test(name)) ||
+      ((brand.includes("vivo") || brand.includes("iqoo")) && /^(s1|v19|v20|v21|v23e|v25|v27|v29|v30|v40|v50|y100|z9 5g)/i.test(name)) ||
+      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 13$|redmi note 13 pro|redmi note 14|xiaomi 12 lite|xiaomi 13t|xiaomi 14t)/i.test(name)) ||
+      (brand.includes("poco") && /^(m6 pro|x6 5g|x6 pro|x7 5g|x7 pro|f6)/i.test(name)) ||
+      (brand.includes("realme") && /^8$/i.test(name)) ||
+      (brand.includes("infinix") && /^(hot 50 pro|note 40|note 50|zero 30|gt 20 pro)/i.test(name)) ||
+      (brand.includes("tecno") && /^(spark 20 pro\+|spark 30 pro|pova 6|camon 20|camon 30)/i.test(name)) ||
+      (brand.includes("itel") && /^(s23\+|s25)/i.test(name)) ||
       (brand.includes("honor") && /^x9b$/i.test(name)) ||
-      (brand.includes("asus") && /^rog phone 5$/i.test(name));
+      (brand.includes("asus") && /^rog phone/i.test(name));
     if (inDisplayFp) {
       fingerprintType = "dalam_layar";
     } else if (noFingerprintBudget) {
@@ -380,21 +406,21 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     model.flash_position === "samping_kanan"
   ) {
     cameraStyle = "frameless_rings";
-  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 12$|redmi 13$|redmi note 13$)/i.test(name)) {
+  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 12$|redmi 13$|redmi note 13$|redmi note 13 pro 4g|redmi note 13 pro\+)/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (brand.includes("poco") && /^m6$/i.test(name)) {
+  } else if (brand.includes("poco") && /^(m6|f5)$/i.test(name)) {
     cameraStyle = "frameless_rings";
   } else if (brand.includes("poco") && /^f6$/i.test(name)) {
     cameraStyle = "two_big_rings";
   } else if (brand.includes("realme") && /^c33$/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (brand.includes("itel") && /^s25$/i.test(name)) {
+  } else if (brand.includes("itel") && /^s25/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a77s|a78|a96|a3$|a3x|a3 pro|reno 8 t)/i.test(name)) {
+  } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a76|a77s|a78|a79|a96|a98|a3$|a3x|a3 pro|reno 7 z|reno 8 t)/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("realme") && /^(c55|c65|c67|c75)$/i.test(name)) {
+  } else if (brand.includes("realme") && /^(10|c55|c65|c67|c75|c75x)$/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y19s|y27|y28|y29)$/i.test(name)) {
+  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y19s|y27|y28|y29|v29e)$/i.test(name)) {
     cameraStyle = "two_big_rings";
   } else if (shape === "kotak") {
     cameraStyle = "square_island";
@@ -413,11 +439,11 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     lensSizePattern = "tunggal";
   } else if (cameraStyle === "two_big_rings") {
     lensSizePattern = "2_ring_besar";
-  } else if (brand.includes("infinix") && /^note 50$/i.test(name)) {
+  } else if (brand.includes("infinix") && /^note 50/i.test(name)) {
     lensSizePattern = "1_besar_lainnya_kecil";
   } else if (
     ori === "segitiga" &&
-    (brand.includes("realme") || brand.includes("infinix") || brand.includes("tecno") || brand.includes("itel") || brand.includes("iphone"))
+    (brand.includes("realme") || brand.includes("infinix") || brand.includes("tecno") || brand.includes("itel") || brand.includes("iphone") || brand.includes("zte"))
   ) {
     lensSizePattern = "3_ring_besar_segitiga";
   } else if (
@@ -425,16 +451,18 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     /^(redmi 9t|redmi 10$|redmi note 10|redmi note 11|redmi note 12|redmi note 13)/i.test(name)
   ) {
     lensSizePattern = "1_besar_lainnya_kecil";
-  } else if (brand.includes("oppo") && /^(reno 7|reno 8$|reno 10|reno 11 f)/i.test(name)) {
+  } else if (brand.includes("oppo") && /^(reno 7$|reno 8$|reno 8 5g|reno 10|reno 11)/i.test(name)) {
     lensSizePattern = "2_ring_besar";
   }
 
   let backFinish: BackFinish = "glossy";
-  if (brand.includes("iphone") && /^(15|16|11 pro|12 pro|13 pro|14 pro)/i.test(name)) {
+  if (brand.includes("iphone") && /^(6s|7$|7 plus|15|16|11 pro|12 pro|13 pro|14 pro)/i.test(name)) {
     backFinish = "matte";
-  } else if (brand.includes("iphone") || (brand.includes("samsung") && /^(galaxy a54|galaxy a55|galaxy a36|galaxy a56|galaxy s23 fe|galaxy s24)/i.test(name))) {
+  } else if (brand.includes("iphone") || (brand.includes("samsung") && /^(galaxy a54|galaxy a55|galaxy a36|galaxy a56|galaxy s22|galaxy s23|galaxy s24|galaxy s25)/i.test(name))) {
     backFinish = "glass";
   } else if (brand.includes("oppo") && /^(a17|a17k|a12|reno 8 t)$/i.test(name)) {
+    backFinish = "textured";
+  } else if (brand.includes("vivo") && /^y15s$/i.test(name)) {
     backFinish = "textured";
   } else if ((brand.includes("xiaomi") || brand.includes("poco")) && /^(redmi 12$|redmi 13$|redmi a3|redmi 14c|m6$)/i.test(name)) {
     backFinish = "glass";
@@ -445,52 +473,98 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   // Group models with near-identical exteriors that need a printed model code to confirm.
   let twinGroup: string | null = null;
   if (brand.includes("oppo")) {
-    if (/^(a5s|a7|a11k|f9)$/i.test(name)) twinGroup = "oppo-horiz-pill-rear-fp";
+    if (/^(a37|a39|a71|a83)$/i.test(name)) twinGroup = "oppo-classic-single-cam";
+    else if (/^(a5s|a7|a11k|f9)$/i.test(name)) twinGroup = "oppo-horiz-pill-rear-fp";
     else if (/^(a15|a15s)$/i.test(name)) twinGroup = "oppo-a15-series";
     else if (/^(a5 2020|a9 2020)$/i.test(name)) twinGroup = "oppo-a5-a9-2020";
     else if (/^(f11|f11 pro)$/i.test(name)) twinGroup = "oppo-f11-series";
     else if (/^(a33|a53)$/i.test(name)) twinGroup = "oppo-a33-a53";
-    else if (/^(a16|a54)$/i.test(name)) twinGroup = "oppo-a16-a54";
+    else if (/^(a16e|a16k)$/i.test(name)) twinGroup = "oppo-a16e-a16k";
+    else if (/^(a52|a92)$/i.test(name)) twinGroup = "oppo-a52-a92";
+    else if (/^(a16|a54|a55)$/i.test(name)) twinGroup = "oppo-a16-a54";
     else if (/^(a18|a38)$/i.test(name)) twinGroup = "oppo-a18-a38";
     else if (/^(a58|a78)$/i.test(name)) twinGroup = "oppo-a58-a78";
-    else if (/^(a57|a77s)$/i.test(name)) twinGroup = "oppo-a57-a77s";
+    else if (/^(a57|a76|a77s)$/i.test(name)) twinGroup = "oppo-a57-a77s";
     else if (/^(a3$|a3x|a3 pro 5g)$/i.test(name)) twinGroup = "oppo-a3-a3x";
+    else if (/^(reno 8|reno 8 5g)$/i.test(name)) twinGroup = "oppo-reno-8-series";
+    else if (/^(reno 10 5g|reno 11 5g)$/i.test(name)) twinGroup = "oppo-reno-10-11";
   } else if (brand.includes("vivo")) {
-    if (/^(y12|y15|y17|y19)$/i.test(name)) twinGroup = "vivo-y12-y15-y17";
+    if (/^(y91|y93|y95)$/i.test(name)) twinGroup = "vivo-y91-y93-y95";
+    else if (/^(y12|y15|y17|y19)$/i.test(name)) twinGroup = "vivo-y12-y15-y17";
     else if (/^(y20|y20s)$/i.test(name)) twinGroup = "vivo-y20-series";
     else if (/^(y12s|y15s)$/i.test(name)) twinGroup = "vivo-y12s-y15s";
+    else if (/^(y21|y21a)$/i.test(name)) twinGroup = "vivo-y21-y21a";
+    else if (/^(y21s|y21t|y33s|y33t)$/i.test(name)) twinGroup = "vivo-y21s-y33s";
+    else if (/^(y30|y50)$/i.test(name)) twinGroup = "vivo-y30-y50";
     else if (/^(y01|y02|y02t)$/i.test(name)) twinGroup = "vivo-y01-y02";
+    else if (/^(y03|y03t)$/i.test(name)) twinGroup = "vivo-y03-series";
     else if (/^(y18|y19s|y17s|y28|y29)$/i.test(name)) twinGroup = "vivo-y17s-y18-y19s";
+    else if (/^(v27|v29)$/i.test(name)) twinGroup = "vivo-v27-v29";
+    else if (/^(v40|v50)$/i.test(name)) twinGroup = "vivo-v40-v50";
+  } else if (brand.includes("iqoo")) {
+    if (/^(z7 5g|z7x 5g)$/i.test(name)) twinGroup = "iqoo-z7-series";
+    else if (/^(z9 5g|z9x 5g)$/i.test(name)) twinGroup = "iqoo-z9-series";
   } else if (brand.includes("samsung")) {
     if (/^(galaxy a04|galaxy a04e)$/i.test(name)) twinGroup = "samsung-a04-a04e";
     else if (/^(galaxy a05|galaxy a06)$/i.test(name)) twinGroup = "samsung-a05-a06";
+    else if (/^(galaxy a11|galaxy m11)$/i.test(name)) twinGroup = "samsung-a11-m11";
     else if (/^(galaxy a13|galaxy a32)$/i.test(name)) twinGroup = "samsung-a13-a32";
     else if (/^(galaxy a14|galaxy a15|galaxy a16|galaxy m14 5g|galaxy m15 5g)$/i.test(name)) twinGroup = "samsung-a14-a15-a16";
     else if (/^(galaxy a24|galaxy a25 5g)$/i.test(name)) twinGroup = "samsung-a24-a25";
     else if (/^(galaxy a34 5g|galaxy a35 5g)$/i.test(name)) twinGroup = "samsung-a34-a35";
     else if (/^(galaxy a36 5g|galaxy a56 5g)$/i.test(name)) twinGroup = "samsung-a36-a56";
+    else if (/^(galaxy a51|galaxy a71)$/i.test(name)) twinGroup = "samsung-a51-a71";
+    else if (/^(galaxy a52|galaxy a72)$/i.test(name)) twinGroup = "samsung-a52-a72";
     else if (/^(galaxy a54 5g|galaxy a55 5g)$/i.test(name)) twinGroup = "samsung-a54-a55";
     else if (/^(galaxy a53 5g|galaxy a73 5g)$/i.test(name)) twinGroup = "samsung-a53-a73";
-    else if (/^(galaxy a12|galaxy m12|galaxy a22|galaxy m22)$/i.test(name)) twinGroup = "samsung-a12-a22-m12";
+    else if (/^(galaxy m34 5g|galaxy m54 5g)$/i.test(name)) twinGroup = "samsung-m34-m54";
+    else if (/^(galaxy s22|galaxy s23|galaxy s23 fe|galaxy s24|galaxy s24 fe|galaxy s25)$/i.test(name)) twinGroup = "samsung-s23-s24-s25";
+    else if (/^(galaxy s23 ultra|galaxy s24 ultra|galaxy s25 ultra)$/i.test(name)) twinGroup = "samsung-s-ultra";
+    else if (/^(galaxy a12|galaxy m12|galaxy a22|galaxy m22|galaxy m32)$/i.test(name)) twinGroup = "samsung-a12-a22-m12";
   } else if (brand.includes("xiaomi") || brand.includes("redmi")) {
-    if (/^(redmi 10c|redmi 12c)$/i.test(name)) twinGroup = "redmi-10c-12c";
+    if (/^(redmi note 5|redmi note 6 pro)$/i.test(name)) twinGroup = "redmi-note-5-6pro";
+    else if (/^(redmi note 9s|redmi note 9 pro)$/i.test(name)) twinGroup = "redmi-note-9s-9pro";
+    else if (/^(redmi 10c|redmi 12c)$/i.test(name)) twinGroup = "redmi-10c-12c";
     else if (/^(redmi note 10$|redmi note 10s)$/i.test(name)) twinGroup = "redmi-note-10-10s";
+    else if (/^(redmi note 11$|redmi note 11s)$/i.test(name)) twinGroup = "redmi-note-11-11s";
+    else if (/^(redmi note 14 pro 5g|redmi note 14 pro\+ 5g)$/i.test(name)) twinGroup = "redmi-note-14-pro";
     else if (/^(redmi a3|redmi a3x|redmi 14c)$/i.test(name)) twinGroup = "redmi-a3-14c";
   } else if (brand.includes("poco")) {
     if (/^(x3 nfc|x3 pro)$/i.test(name)) twinGroup = "poco-x3-series";
+    else if (/^(x5 5g|x5 pro 5g)$/i.test(name)) twinGroup = "poco-x5-series";
     else if (/^(x6 5g|x6 pro 5g)$/i.test(name)) twinGroup = "poco-x6-series";
   } else if (brand.includes("realme")) {
     if (/^(c1|c2)$/i.test(name)) twinGroup = "realme-c1-c2";
-    else if (/^(c21|c21y|c25y)$/i.test(name)) twinGroup = "realme-c21-c25y";
-    else if (/^(c51|c53|c61|c63|note 50|note 60)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
+    else if (/^(5|5i|5 pro)$/i.test(name)) twinGroup = "realme-5-series";
+    else if (/^(c17|7i)$/i.test(name)) twinGroup = "realme-c17-7i";
+    else if (/^(c21|c21y|c25|c25s|c25y)$/i.test(name)) twinGroup = "realme-c21-c25y";
+    else if (/^(c51|c53|c61|c63|note 50|note 60|note 60x)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
+    else if (/^(c75|c75x)$/i.test(name)) twinGroup = "realme-c75-series";
   } else if (brand.includes("infinix")) {
-    if (/^(smart 8|smart 9|hot 40i)$/i.test(name)) twinGroup = "infinix-smart8-9-hot40i";
+    if (/^(smart 8|smart 9|hot 40|hot 40i|hot 40 pro)$/i.test(name)) twinGroup = "infinix-smart8-9-hot40i";
     else if (/^(hot 10 play|hot 11 play)$/i.test(name)) twinGroup = "infinix-hot10-11-play";
+    else if (/^(hot 50|hot 50 pro|hot 50 pro\+)$/i.test(name)) twinGroup = "infinix-hot50-series";
+    else if (/^(note 30|note 30 pro)$/i.test(name)) twinGroup = "infinix-note30-series";
+    else if (/^(note 40|note 40 pro)$/i.test(name)) twinGroup = "infinix-note40-series";
+    else if (/^(note 50|note 50 pro)$/i.test(name)) twinGroup = "infinix-note50-series";
   } else if (brand.includes("tecno")) {
-    if (/^(spark 10c|spark 10 pro|spark 20|spark 20c|spark go 2024)$/i.test(name)) twinGroup = "tecno-spark-boba";
+    if (/^(spark 10|spark 10c|spark 10 pro|spark 20|spark 20c|spark 20 pro|spark go 2024)$/i.test(name)) twinGroup = "tecno-spark-boba";
+    else if (/^(spark 30|spark 30c|spark 30 pro)$/i.test(name)) twinGroup = "tecno-spark30-circle";
+    else if (/^(pova 5|pova 5 pro 5g)$/i.test(name)) twinGroup = "tecno-pova5-series";
+    else if (/^(pova 6|pova 6 pro 5g)$/i.test(name)) twinGroup = "tecno-pova6-series";
+    else if (/^(camon 20|camon 20 pro)$/i.test(name)) twinGroup = "tecno-camon20-series";
+    else if (/^(camon 30|camon 30 pro 5g)$/i.test(name)) twinGroup = "tecno-camon30-series";
+  } else if (brand.includes("itel")) {
+    if (/^(a60s|p40)$/i.test(name)) twinGroup = "itel-a60s-p40";
+    else if (/^(rs4|s24)$/i.test(name)) twinGroup = "itel-rs4-s24";
+    else if (/^(s25|s25 ultra)$/i.test(name)) twinGroup = "itel-s25-series";
   } else if (brand.includes("iphone")) {
-    if (/^(7 plus|8 plus)$/i.test(name)) twinGroup = "iphone-7p-8p";
-    else if (/^(13|14|15)$/i.test(name)) twinGroup = "iphone-13-14";
+    if (/^(8|se 2020|se 2022)$/i.test(name)) twinGroup = "iphone-8-se";
+    else if (/^(7 plus|8 plus)$/i.test(name)) twinGroup = "iphone-7p-8p";
+    else if (/^(x|xs|xs max)$/i.test(name)) twinGroup = "iphone-x-xs";
+    else if (/^(12|12 mini)$/i.test(name)) twinGroup = "iphone-12-series";
+    else if (/^(13|13 mini|14|14 plus|15|15 plus)$/i.test(name)) twinGroup = "iphone-13-14";
+    else if (/^(16|16 plus)$/i.test(name)) twinGroup = "iphone-16-series";
     else if (/^(11 pro|11 pro max)$/i.test(name)) twinGroup = "iphone-11-pro";
     else if (/^(12 pro|12 pro max)$/i.test(name)) twinGroup = "iphone-12-pro";
     else if (/^(13 pro|13 pro max|14 pro|14 pro max)$/i.test(name)) twinGroup = "iphone-13p-14p";
@@ -858,8 +932,11 @@ export function evaluateModelPhysics(
     if (features.cameraShape === model.camera_shape || framelessRoundMatch) {
       earned += 0.11;
       matchedCues.push(`modul ${shapeLabel(model.camera_shape)}`);
+    } else if (centerPillHaloMatch) {
+      earned += 0.09;
+      penalty += 0.02;
+      matchedCues.push(`modul ${shapeLabel(model.camera_shape)}`);
     } else if (
-      centerPillHaloMatch ||
       (features.cameraShape === "kotak" && model.camera_shape === "persegi_panjang") ||
       (features.cameraShape === "persegi_panjang" && model.camera_shape === "kotak")
     ) {
@@ -1015,6 +1092,13 @@ export function evaluateModelPhysics(
       } else if (REAR_CENTER_FP.has(actualFp) && REAR_CENTER_FP.has(expectedFp)) {
         earned += 0.21;
         matchedCues.push("sidik jari tengah belakang");
+      } else if (
+        model.camera_position === "tengah_atas" &&
+        ((actualFp === "tengah_atas" && expectedFp === "dalam_modul_kamera") ||
+          (actualFp === "dalam_modul_kamera" && expectedFp === "tengah_atas"))
+      ) {
+        earned += 0.20;
+        matchedCues.push("sidik jari tengah belakang di bawah modul");
       } else {
         earned += 0.10;
         penalty += 0.09;
@@ -1087,9 +1171,16 @@ export function evaluateModelPhysics(
   }
 
   if (features.backFinish) {
-    totalWeight += 0.04;
+    totalWeight += 0.05;
     if (features.backFinish === hw.backFinish) {
-      earned += 0.04;
+      earned += 0.05;
+    } else if (
+      (features.backFinish === "glossy" && hw.backFinish === "textured") ||
+      (features.backFinish === "textured" && hw.backFinish === "glossy") ||
+      (features.backFinish === "matte" && hw.backFinish === "glass") ||
+      (features.backFinish === "glass" && hw.backFinish === "matte")
+    ) {
+      penalty += 0.08;
     } else {
       penalty += 0.05;
     }
@@ -1167,7 +1258,7 @@ export function rankVisualCandidates(
     }
   }
 
-  const ranked: RankedCandidate[] = candidateModels.map((model) => {
+  const scored = candidateModels.map((model) => {
     const hw = deriveHardwareProfile(model);
     const physics = evaluateModelPhysics(features, model, confusions, corrections);
     const aiGuess = aiGuessMap.get(model.id);
@@ -1229,31 +1320,55 @@ export function rankVisualCandidates(
       reason = `Cocok: ${physics.matchedCues.slice(0, 3).join(", ")}`;
     }
 
+    const freeTieBoost = (features.freeModelGuesses ?? []).reduce((best, g) => {
+      const q = g.name.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
+      const nameOnly = model.model_name.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
+      const full = `${model.brand} ${model.model_name}`.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
+      if (q === full || q === nameOnly || q.endsWith(` ${nameOnly}`)) {
+        return Math.max(best, g.confidence);
+      }
+      return best;
+    }, 0);
+
     return {
-      id: model.id,
-      brand: model.brand,
-      model_name: model.model_name,
-      code: codeByModel.get(model.id) ?? "",
-      score: rounded,
-      hardContradictions: hardCount,
-      contradictions,
-      twinGroup: hw.twinGroup,
-      reason,
+      item: {
+        id: model.id,
+        brand: model.brand,
+        model_name: model.model_name,
+        code: codeByModel.get(model.id) ?? "",
+        score: rounded,
+        hardContradictions: hardCount,
+        contradictions,
+        twinGroup: hw.twinGroup,
+        reason,
+      },
+      aiConfidence: aiGuess?.confidence ?? 0,
+      freeTieBoost,
+      physicsScore: physics.score,
     };
   });
 
-  ranked.sort((a, b) => {
-    if (a.hardContradictions !== b.hardContradictions) {
-      return a.hardContradictions - b.hardContradictions;
+  scored.sort((a, b) => {
+    if (a.item.hardContradictions !== b.item.hardContradictions) {
+      return a.item.hardContradictions - b.item.hardContradictions;
     }
-    if (b.score !== a.score) return b.score - a.score;
-    return a.contradictions.length - b.contradictions.length;
+    if (b.item.score !== a.item.score) return b.item.score - a.item.score;
+    if (b.aiConfidence !== a.aiConfidence) return b.aiConfidence - a.aiConfidence;
+    if (b.freeTieBoost !== a.freeTieBoost) return b.freeTieBoost - a.freeTieBoost;
+    if (b.physicsScore !== a.physicsScore) return b.physicsScore - a.physicsScore;
+    return a.item.contradictions.length - b.item.contradictions.length;
   });
 
-  const top4 = ranked.slice(0, 4);
+  const top4 = scored.slice(0, 4).map((entry) => entry.item);
 
-  // Cap physical twins and tight multi-model ties so confidence never claims certainty without a code.
-  if (top4.length >= 2 && top4[0].twinGroup && top4[0].twinGroup === top4[1].twinGroup && top4[0].score > 0.64) {
+  // Cap physical twin ties and tight multi-model ties so confidence never claims certainty without a code.
+  if (
+    top4.length >= 2 &&
+    top4[0].twinGroup &&
+    top4[0].twinGroup === top4[1].twinGroup &&
+    top4[0].score - top4[1].score < 0.10 &&
+    top4[0].score > 0.64
+  ) {
     const scale = 0.64 / top4[0].score;
     for (const item of top4) {
       item.score = Number(Math.max(0.05, item.score * scale).toFixed(3));
@@ -1296,7 +1411,7 @@ export function determineScanCertainty(
     ? candidates
         .filter((c) => {
           const m = modelById.get(c.id);
-          return m && deriveHardwareProfile(m).twinGroup === topTwinGroup && top.score - c.score <= 0.12;
+          return m && deriveHardwareProfile(m).twinGroup === topTwinGroup && top.score - c.score < 0.10;
         })
         .map((c) => `${c.brand} ${c.modelName}`)
     : [];
@@ -1374,6 +1489,45 @@ export function buildVerifiedExactCodeReason(
   }
 
   return cues.length > 0 ? `${lead} Ciri teramati: ${cues.join(", ")}.` : lead;
+}
+
+export function sanitizeBackOnlyObservations(features: Features, hasFramePortsPhoto: boolean): Features {
+  // On back-only photos, side/in-display fingerprint and bottom port openings cannot be observed directly.
+  // Also strip 'samping_modul': 0 Indonesian catalog models use a rear beside-lens pad, and VLMs confuse it with side FP.
+  const fp = features.fingerprintPosition;
+  const sanitizedFp =
+    fp === "dalam_layar" ||
+    fp === "samping_modul" ||
+    (!hasFramePortsPhoto && fp === "samping_tombol_power")
+      ? "tidak_ada"
+      : fp;
+  const sanitizedSideFp = hasFramePortsPhoto ? (features.sideFingerprint ?? null) : null;
+  const sanitizedPort = hasFramePortsPhoto ? (features.portType ?? null) : null;
+  const sanitizedJack = hasFramePortsPhoto ? (features.audioJack ?? null) : null;
+
+  const frontScreenPattern =
+    /\b(layar depan|bagian depan|tampilan depan|front screen|lock\s*screen|home\s*screen|punch[- ]hole)\b/i;
+  const looksLikeFrontScreen =
+    features.cameraVisible === false ||
+    (Boolean(features.visualReasoning && frontScreenPattern.test(features.visualReasoning)) &&
+      (features.cameraCount === null || features.cameraCount <= 1));
+
+  return {
+    ...features,
+    cameraVisible: looksLikeFrontScreen ? false : features.cameraVisible,
+    fingerprintPosition: sanitizedFp,
+    sideFingerprint: sanitizedSideFp,
+    portType: sanitizedPort,
+    audioJack: sanitizedJack,
+    ...(looksLikeFrontScreen
+      ? {
+          verifierRejectedAll: true,
+          mismatchExplanation:
+            features.mismatchExplanation ||
+            "Foto menampilkan bagian depan (layar), bukan punggung HP. Balik HP lalu foto modul kamera belakang.",
+        }
+      : {}),
+  };
 }
 
 export function reconcileExactCodeFeatures(

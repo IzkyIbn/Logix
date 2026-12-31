@@ -12,7 +12,6 @@ export default defineConfig([
     "**/.turbo/**",
     "**/.wrangler/**",
     "**/.agents/**",
-    "**/.bikinpakeai/**",
     "**/worker-configuration.d.ts",
   ]),
   js.configs.recommended,

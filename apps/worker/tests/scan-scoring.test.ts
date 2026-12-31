@@ -8,6 +8,7 @@ import {
   normalizeFingerprint,
   rankVisualCandidates,
   reconcileExactCodeFeatures,
+  sanitizeBackOnlyObservations,
   type Features,
   type ModelRow,
 } from "../src/lib/scan-scoring";
@@ -394,4 +395,106 @@ test("reconcileExactCodeFeatures removes hallucinated wrong model name and wrong
 
   const directReason = buildVerifiedExactCodeReason(a16, "CPH2269", reconciled);
   assert.ok(directReason.startsWith("Kode model CPH2269 cocok persis dengan OPPO A16"));
+});
+
+test("sanitizeBackOnlyObservations strips hallucinated in-display/side/samping_modul FP and rejects front-screen photos", () => {
+  const base: Features = {
+    cameraVisible: true,
+    cameraCount: 4,
+    cameraLayout: "4-l",
+    cameraShape: "bulat",
+    cameraStyle: "frameless_rings",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.22,
+    flashPosition: "samping_kanan",
+    fingerprintPosition: "dalam_layar",
+    sideFingerprint: true,
+    portType: "micro_usb",
+    audioJack: "tidak_ada",
+    frameEdge: "curved",
+    detectedBrand: "Samsung",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: null,
+    visualReasoning: "Punggung Samsung 4 lensa terpisah.",
+    rankedCandidates: [],
+  };
+  const backClean = sanitizeBackOnlyObservations(base, false);
+  assert.equal(backClean.fingerprintPosition, "tidak_ada");
+  assert.equal(backClean.sideFingerprint, null);
+  assert.equal(backClean.portType, null);
+  assert.equal(backClean.audioJack, null);
+
+  const sampingModulClean = sanitizeBackOnlyObservations({ ...base, fingerprintPosition: "samping_modul" }, false);
+  assert.equal(sampingModulClean.fingerprintPosition, "tidak_ada");
+
+  const withFramePorts = sanitizeBackOnlyObservations(
+    { ...base, fingerprintPosition: "samping_tombol_power", portType: "usb_c" },
+    true,
+  );
+  assert.equal(withFramePorts.fingerprintPosition, "samping_tombol_power");
+  assert.equal(withFramePorts.portType, "usb_c");
+
+  const frontScreen = sanitizeBackOnlyObservations(
+    {
+      ...base,
+      cameraVisible: null,
+      cameraCount: 1,
+      visualReasoning: "Foto menampilkan bagian depan layar penuh dengan punch-hole kamera selfie.",
+    },
+    false,
+  );
+  assert.equal(frontScreen.cameraVisible, false);
+  assert.equal(frontScreen.verifierRejectedAll, true);
+  assert.ok(frontScreen.mismatchExplanation?.includes("layar"));
+});
+
+test("freeModelGuesses breaks twin ties cleanly instead of falling back to alphabetical ID order", () => {
+  const vivoCatalog: ModelRow[] = POPULAR_PHONE_MODELS.filter((m) => m.brand === "Vivo").map((m) => ({
+    id: `model-${m.seedKey}`,
+    brand: m.brand,
+    model_name: m.modelName,
+    release_year: m.releaseYear,
+    camera_count: m.cameraCount,
+    camera_layout: m.cameraLayout,
+    camera_shape: m.cameraShape,
+    camera_position: m.cameraPosition,
+    camera_module_width_ratio: m.cameraModuleWidthRatio,
+    flash_position: m.flashPosition,
+    has_back_fingerprint_sensor: m.hasBackFingerprintSensor ? 1 : 0,
+    fingerprint_position: m.fingerprintPosition,
+    correction_count: 0,
+  }));
+  const vMap = new Map(vivoCatalog.map((m) => [m.id, m]));
+  const vCodes = new Map(
+    POPULAR_PHONE_MODELS.filter((m) => m.brand === "Vivo").map((m) => [`model-${m.seedKey}`, m.codes[0]?.code ?? ""]),
+  );
+  const features: Features = {
+    cameraVisible: true,
+    cameraCount: 2,
+    cameraLayout: "2-vertikal",
+    cameraShape: "persegi_panjang",
+    cameraStyle: "rectangular_island",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.25,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "curved",
+    detectedBrand: "Vivo",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: null,
+    visualReasoning: "2 lensa vertikal modul kompak gelap.",
+    freeModelGuesses: [
+      { name: "Vivo Y15s", confidence: 0.78 },
+      { name: "Vivo Y12s", confidence: 0.62 },
+    ],
+    verifierRan: true,
+    rankedCandidates: [
+      { id: "model-vivo-y12s", confidence: 0.65, verdict: "possible" },
+      { id: "model-vivo-y15s", confidence: 0.65, verdict: "possible" },
+    ],
+  };
+  const ranked = rankVisualCandidates(features, vivoCatalog, vMap, vCodes, [], [], "Vivo");
+  assert.equal(ranked[0].id, "model-vivo-y15s");
 });

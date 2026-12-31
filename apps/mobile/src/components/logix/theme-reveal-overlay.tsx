@@ -29,11 +29,7 @@ function getViewportSize() {
   };
 }
 
-/**
- * Pure GPU-composited circular canvas wave (100% useNativeDriver: true)
- * rendered at the bottom background layer (behind header, cards, and dock)
- * so all UI content stays visible while the new theme flows underneath it.
- */
+// GPU circular canvas wave rendered behind UI layers so content stays visible during theme switches.
 export function ThemeBackgroundWave({
   wave,
   onComplete,

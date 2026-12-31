@@ -4,22 +4,23 @@ Backend Logix berjalan di Cloudflare Workers (`logix-api`), Cloudflare D1 (`logi
 
 ## Pengembangan lokal
 
-1. Salin `apps/worker/.dev.vars.example` ke `apps/worker/.dev.vars` lalu ganti `JWT_SECRET` dengan string acak minimal 32 karakter. File `.dev.vars` diabaikan Git.
-2. Jalankan migrasi lokal dari folder root:
+1. Salin `apps/worker/wrangler.example.jsonc` ke `apps/worker/wrangler.jsonc` lalu isi `database_id` milik D1 Anda. File `wrangler.jsonc` diabaikan Git agar ID database produksi tidak terpublikasi.
+2. Salin `apps/worker/.dev.vars.example` ke `apps/worker/.dev.vars` lalu ganti `JWT_SECRET` dengan string acak minimal 32 karakter. File `.dev.vars` diabaikan Git.
+3. Jalankan migrasi lokal dari folder root:
    ```sh
    pnpm --filter @logix/worker db:migrate:local
    ```
-3. Jalankan Worker dan Expo:
+4. Jalankan Worker dan Metro:
    ```sh
    pnpm dev
    ```
 
 ## Konfigurasi produksi
 
-Konfigurasi aktif di `apps/worker/wrangler.jsonc` terhubung ke:
-- Worker: `logix-api` (`https://logix-api.ibnusholeh152.workers.dev`)
-- D1 Database: `logix` (`75c469e5-5ebb-47e8-92e8-1c37fa4382d4`, region APAC)
-- Workers AI: binding `AI`
+Konfigurasi lokal di `apps/worker/wrangler.jsonc` (tidak di-commit ke Git) terhubung ke:
+- Worker: `logix-api` (`https://<your-worker>.workers.dev`)
+- D1 Database: `logix` (`<YOUR_D1_DATABASE_ID>`, region APAC)
+- Workers AI: binding `AI` (opsional: tambahkan secret `GEMINI_KEY` / `GEMINI_KEY1..N` untuk Gemini Vision)
 - Penyimpanan foto: otomatis memakai tabel D1 (`media_objects` dan `media_chunks` dari migrasi `0009_media_blobs.sql`) ketika bucket R2 belum diaktifkan.
 
 Untuk menerapkan migrasi terbaru ke D1 remote dan deploy Worker:

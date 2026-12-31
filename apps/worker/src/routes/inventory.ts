@@ -273,7 +273,10 @@ function decodeBase64File(raw: string): Uint8Array {
   return bytes;
 }
 
+const MAX_IMPORT_ROWS = 2500;
+
 function spreadsheetBytesToRows(fileName: string, bytes: Uint8Array) {
+  let rows: Record<string, unknown>[];
   if (/\.(xlsx|xls)$/i.test(fileName)) {
     let workbook: XLSX.WorkBook;
     try {
@@ -283,9 +286,14 @@ function spreadsheetBytesToRows(fileName: string, bytes: Uint8Array) {
     }
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     if (!sheet) fail(422, "EMPTY_WORKBOOK", "Spreadsheet tidak memiliki sheet pertama.");
-    return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+    rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+  } else {
+    rows = parseCsv(new TextDecoder("utf-8").decode(bytes));
   }
-  return parseCsv(new TextDecoder("utf-8").decode(bytes));
+  if (rows.length > MAX_IMPORT_ROWS) {
+    fail(422, "TOO_MANY_ROWS", `Maksimal ${MAX_IMPORT_ROWS} baris per file impor. Bagi file menjadi beberapa bagian.`);
+  }
+  return rows;
 }
 
 async function defaultShopName(db: D1Database, shopId: string, fallbackName: string) {

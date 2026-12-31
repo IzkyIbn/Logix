@@ -12,7 +12,7 @@ import {
   runStage2Verifier,
   type VisionImageInput,
 } from "../lib/ai-skills/vision-ensemble-skill";
-import { requireAuth, requireTrustedOrigin, shopIdOf } from "../lib/auth";
+import { checkRateLimit, incrementRateLimit, rateBucket, requireAuth, requireTrustedOrigin, shopIdOf } from "../lib/auth";
 import { base64ToBytes, bytesToBase64, detectImageMime, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
@@ -34,6 +34,7 @@ import {
   portLabel,
   rankVisualCandidates,
   reconcileExactCodeFeatures,
+  sanitizeBackOnlyObservations,
   type AiCandidateGuess,
   type Features,
   type ModelRow,
@@ -496,7 +497,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const user = c.get("user");
   const shopId = shopIdOf(user);
   const rawPhotoHash = await sha256(bytes);
-  const hintBytes = new TextEncoder().encode(`|v10|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
+  const hintBytes = new TextEncoder().encode(`|v14|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
   const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
   combined.set(bytes, 0);
   combined.set(hintBytes, bytes.byteLength);
@@ -722,12 +723,16 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     });
   }
 
+  const scanBucket = await rateBucket("scan-ai", user.id);
+  await checkRateLimit(c, scanBucket, 40);
+  await incrementRateLimit(c, scanBucket);
+
   const scanId = id();
   const imageKey = `scan_${user.id}_${scanId}.${extensionFor(mimeType)}`;
   const timestamp = now();
 
   const [modelsRes, codeRowsRes, confusionsRes, correctionsRes] = await Promise.all([
-    c.env.DB.prepare("SELECT * FROM phone_models ORDER BY is_popular_id DESC,brand,model_name LIMIT 600").all<ModelRow>(),
+    c.env.DB.prepare("SELECT * FROM phone_models ORDER BY is_popular_id DESC,brand,model_name LIMIT 1000").all<ModelRow>(),
     c.env.DB.prepare("SELECT phone_model_id, MIN(code) AS primary_code FROM phone_model_codes GROUP BY phone_model_id").all<{
       phone_model_id: string;
       primary_code: string;
@@ -793,8 +798,8 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       "You are a master Indonesian smartphone repair technician performing forensic hardware identification from 1 to 3 photos.",
       "FOLLOW THIS STRICT EVIDENCE HIERARCHY (strongest first; NEVER be fooled by phone color or protective cases!):",
       "1) [STRONGEST] TEXT & MODEL CODE: Read EVERY legible character on back Postel/KOMINFO stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22/23/24xxxxxx', 'Mxxxx', 'Xxxx'), tiny regulatory text at the bottom back, and text near camera lenses ('50MP', '48MP', 'ULTRA', 'PREMIUM', '1:1.8-2.4 ASPH', 'AI TRIPLE CAMERA', 'QUAD CAMERA'). CRITICAL OCR RULE: ONLY set detectedCode when EVERY SINGLE CHARACTER/DIGIT is sharply legible in the photo! If a sticker or code is blurry, washed out, or partially unreadable, you MUST set detectedCode: null; NEVER guess or autocomplete a model code from memory! Put all clearly legible text in ocrText, camera text in cameraText, exact legible model name in detectedModelName (null if not literally printed on the phone or sticker; NEVER invent a marketing model name from a code!). A brand LOGO only proves brand, NEVER model!",
-      "2) [SECOND] CAMERA MODULE (judge orientation relative to the PHONE'S OWN TOP-TO-BOTTOM axis even if the photo is rotated 90 degrees!): Set cameraVisible (true/false). Count real lenses (for 3-ring boba designs like Tecno Spark/Infinix Hot 40/Realme C51-C63 where 2 lenses + 1 identical-size ring flash form a triangle, set cameraCount: 3 and cameraLayout: '3-segitiga'). Choose cameraStyle CAREFULLY: 'slim_pill_horizontal' = thin horizontal pill with 2 side-by-side lenses across the top (OPPO F9/A5s/A12/A3s, Realme C1/C2); 'slim_pill_vertical' = thin vertical pill; 'two_big_rings' = ONLY modern 2022-2025 giant protruding dual circles (OPPO A18/A38/A57/A58/A78, Vivo Y16/Y27/Y28, Realme C55/C67); NEVER use two_big_rings for small slim pills!; 'frameless_rings' = separate lenses protruding directly from the back with NO island bump (Samsung A04-A55/A13/A32, Redmi 12/13); 'square_island' = square camera bump (iPhone 11-15, Tecno Spark, Infinix Note 40/50, Samsung A12); 'rectangular_island' = tall vertical rectangle bump (Vivo Y21s/Y20/Y15s, Redmi Note 10/11, Realme C35, OPPO A53/A54); 'center_circle' = large circular camera module at TOP CENTER (POCO X3 NFC/Pro, Redmi A3/14C, Redmi 9 halo); 'wide_visor' = full-width black horizontal bar across top (POCO M3/M4/M5/X5/X6). Check cameraLayout carefully: '2-horizontal' (side by side left-to-right), '2-vertikal' (stacked top-to-bottom), '2-diagonal' (slanted corner-to-corner like iPhone 13/14/15), '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'. Also set cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
-      "3) [THIRD] FRAME, PORTS & FINGERPRINT: CRITICAL PORT RULE: Set portType ('usb_c', 'micro_usb', 'lightning') and audioJack ('bawah', 'atas', 'tidak_ada') ONLY if the bare bottom/top port opening or 3.5mm hole is directly, unobstructedly visible in the photo (for example in a frame_ports close-up). If the photo only shows the back or a cable/stand covers the bottom edge, you MUST return portType: null and audioJack: null; NEVER guess portType from memory! Set sideFingerprint: true ONLY if a side edge photo clearly shows a flat/indented side fingerprint power button, otherwise null; NEVER set false from a back-only photo! Set fingerprintPosition on back ('tengah_atas' for oval/round sensor in upper center back, 'dalam_modul_kamera' for round sensor embedded INSIDE/BOTTOM of the camera island like Redmi 9/10C/12C/Infinix Smart 7, 'samping_modul', 'tidak_ada', or null if obscured/cropped). Look carefully inside dark camera strips (like Redmi 9) for an embedded round fingerprint pad!",
+      "2) [SECOND] CAMERA MODULE (judge orientation relative to the PHONE'S OWN TOP-TO-BOTTOM axis even if the photo is rotated 90 degrees!): FIRST check whether the photo shows the BACK of the phone or the FRONT SCREEN (display/lock screen/home screen/punch-hole selfie camera). If it shows the FRONT SCREEN instead of the back camera plate, you MUST set cameraVisible: false, cameraCount: null, freeModelGuesses: [], and explain in visualReasoning that the photo shows the front screen, not the back! Otherwise set cameraVisible: true. Count real lenses (for 3-ring boba designs like Tecno Spark/Infinix Hot 40/Realme C51-C63 where 2 lenses + 1 identical-size ring flash form a triangle, set cameraCount: 3 and cameraLayout: '3-segitiga'). Choose cameraStyle CAREFULLY: 'slim_pill_horizontal' = thin horizontal pill with 2 side-by-side lenses across the top (OPPO F9/A5s/A12/A3s, Realme C1/C2); 'slim_pill_vertical' = thin vertical pill; 'two_big_rings' = ONLY modern 2022-2025 giant protruding dual circles (OPPO A18/A38/A57/A58/A78, Vivo Y16/Y27/Y28, Realme C55/C67); NEVER use two_big_rings for small slim pills!; 'frameless_rings' = separate lenses protruding directly from the back with NO island bump (Samsung A04-A55/A13/A32, Redmi 12/13); 'square_island' = square camera bump (iPhone 11-15, Tecno Spark, Infinix Note 40/50, Samsung A12); 'rectangular_island' = tall vertical rectangle bump (Vivo Y21s/Y20/Y15s, Redmi Note 10/11, Realme C35, OPPO A53/A54); 'center_circle' = large circular camera module at TOP CENTER (POCO X3 NFC/Pro, Redmi A3/14C, Redmi 9 halo); 'wide_visor' = full-width black horizontal bar across top (POCO M3/M4/M5/X5/X6). Check cameraLayout carefully: '2-horizontal' (side by side left-to-right), '2-vertikal' (stacked top-to-bottom), '2-diagonal' (slanted corner-to-corner like iPhone 13/14/15), '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'. Also set cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
+      "3) [THIRD] FRAME, PORTS & FINGERPRINT: CRITICAL PORT & FINGERPRINT RULE: Set portType ('usb_c', 'micro_usb', 'lightning') and audioJack ('bawah', 'atas', 'tidak_ada') ONLY if the bare bottom/top port opening or 3.5mm hole is directly, unobstructedly visible in a frame_ports photo. On a back-only photo, ALWAYS set portType: null, audioJack: null, and sideFingerprint: null; NEVER guess portType or in-display/side fingerprint from memory! For fingerprintPosition on a back-only photo, ONLY use what is visibly on the rear backplate: 'tengah_atas' (oval/round pad in upper center back), 'dalam_modul_kamera' (round pad embedded inside/bottom of the camera strip like Redmi 9/10C/12C/Infinix Smart 7), 'tidak_ada' (smooth back with NO rear fingerprint pad), or null if obscured/cropped. NEVER output 'dalam_layar', 'samping_tombol_power', or 'samping_modul' from a back-only photo!",
       "4) [FOURTH] BODY SHAPE & MATERIAL (IGNORE COLOR!): Set frameEdge ('flat' boxy edges vs 'curved' rounded edges, or null) and backFinish ('glossy', 'matte', 'glass', 'textured', or null). Distinguish matte/frosted glass (e.g. iPhone 15) from glossy glass (e.g. iPhone 13/14) and distinctive camera accents (e.g. silver bottom flash bar on Vivo Y21s, silver top lens bezel on Redmi Note 10/11, chamfered octagonal metallic island on Infinix Note 50)!",
       "5) [MODIFICATION CHECK]: Report protective case (hasCase), skin/garskin/plastic wrap/store sticker (hasSkinOrSticker), or possible non-original replacement back (possibleAftermarketBack) in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
       "6) FREE RECALL & HONESTY: List up to 4 likely Indonesian models in freeModelGuesses: [{ name, confidence (0.1-0.90), reason }]. Keep confidence <= 0.65 for physical twins without a sharply legible model code.",
@@ -817,7 +822,10 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
     const ensemble = await runDualBrainStage1(c.env.AI, visionImages, stage1System, stage1User, 24_000, geminiKeys);
     aiModelTag = ensemble.modelTag;
-    features = ensemble.features;
+    features = sanitizeBackOnlyObservations(
+      ensemble.features,
+      extraVisionImages.some((img) => img.role === "frame_ports"),
+    );
     ensembleDisagreements = ensemble.disagreements;
     if (ensemble.modelsUsed.length >= 2) {
       activeSkills.push("konsensus-2-ai");
@@ -866,6 +874,9 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       .first<{ id: string; brand: string; model_name: string; code: string }>();
     if (exact) {
       const exactModel = modelById.get(exact.id);
+      const exactPhysics = exactModel
+        ? evaluateModelPhysics(features, exactModel, confusionsRes.results, correctionsRes.results)
+        : null;
       const exactFpConflict = Boolean(
         !isManualCode &&
           exactModel &&
@@ -875,14 +886,27 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
               exactModel.fingerprint_position ?? (exactModel.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada"),
             ),
       );
-      if (!isManualCode && (!allowAiCodeShortCircuit || exactFpConflict)) {
+      const secondaryCodePhysicallyValid = Boolean(
+        features.codeConsensus === "secondary_only" &&
+          exactModel &&
+          (!effectiveBrand || brandMatches(exactModel.brand, effectiveBrand)) &&
+          exactPhysics &&
+          exactPhysics.hardContradictions === 0,
+      );
+      if (!isManualCode && ((!allowAiCodeShortCircuit && !secondaryCodePhysicallyValid) || exactFpConflict)) {
         // Unconfirmed single-secondary OCR or physically conflicting code: verify visually in Stage 2 instead of trusting blindly.
         if (!codeHintModelIds.includes(exact.id)) codeHintModelIds.push(exact.id);
         continue;
       }
       codeMatch = "exact";
       method = "code";
-      matched = [{ ...exact, score: 0.99, reason: `Kode model ${exact.code} cocok persis di database` }];
+      matched = [
+        {
+          ...exact,
+          score: secondaryCodePhysicallyValid ? 0.97 : 0.99,
+          reason: `Kode model ${exact.code} cocok persis di database`,
+        },
+      ];
       if (!features.detectedCode) features.detectedCode = exact.code;
       break;
     }
@@ -959,7 +983,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   }
 
   let topContradictions: string[] = [];
-  if (!matched.length && aiAvailable) {
+  if (!matched.length && aiAvailable && features.cameraVisible !== false) {
     const freeMatchedMap = new Map<string, AiCandidateGuess>();
     const combinedFreeGuesses = [
       ...(features.detectedModelName
@@ -1067,8 +1091,8 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
           "- Set verdict = 'strong_match' ONLY if camera module + lens orientation/sizes + fingerprint (if visible) + body edge ALL clearly match AND it is NOT obscured by a case/skin/aftermarket backdoor (confidence 0.72-0.88).",
           "- If candidates are physical twins (tagged KEMBAR:...) and no exact code was read, you MUST be honest: use verdict = 'possible' (confidence <= 0.65) and state that model code is needed to be 100% sure. Note: if a clear visual difference separates twins (e.g. iPhone 15 matte frosted glass vs iPhone 13/14 glossy glass, OPPO A12 diamond-polygon back vs OPPO A5s/F9 glossy plain back), rank the matching one higher!",
           "- Put any candidate whose camera bump, lens orientation/layout, port type, fingerprint location, or body edge DOES NOT visually match into rejectedIds with a concise Indonesian reason!",
-          "- ALWAYS return correctedFeatures with YOUR OWN verified visual observation from the photo: { cameraCount, cameraStyle, cameraShape, cameraLayout, fingerprintPosition ('tengah_atas' | 'dalam_modul_kamera' | 'samping_tombol_power' | 'dalam_layar' | 'tidak_ada' | null), frameEdge, backFinish }.",
-          "- If NONE match the real camera & body in the photos, set noneMatch: true, verifiedMatches: [], and explain honestly in mismatchExplanation.",
+          "- ALWAYS return correctedFeatures with YOUR OWN verified visual observation from the photo: { cameraCount, cameraStyle, cameraShape, cameraLayout, fingerprintPosition ('tengah_atas' | 'dalam_modul_kamera' | 'tidak_ada' | null; NEVER guess 'dalam_layar', 'samping_tombol_power', or 'samping_modul' on a back-only photo!), frameEdge, backFinish }.",
+          "- If the photo shows the FRONT SCREEN (display/lock screen/home screen) instead of the back camera module, OR if NONE match the real camera & body in the photos, set noneMatch: true, verifiedMatches: [], and explain honestly in mismatchExplanation.",
           "Return ONLY valid JSON with keys: verifiedMatches ([{ id, verdict, confidence, reason }]), rejectedIds ([{ id, reason }]), correctedFeatures, noneMatch (boolean), mismatchExplanation (string or null), visualSummary (1 Indonesian sentence).",
         ]
           .filter(Boolean)
@@ -1077,8 +1101,23 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         const stage2BrandGuide = getBrandFieldGuide(effectiveBrand);
         const stage2Memory = buildShopMemoryBriefing(confusionsRes.results, modelById, effectiveBrand);
         const ocrUncertain = features.codeConsensus === "conflict" || features.codeConsensus === "secondary_only";
+        const stage1HintSummary = [
+          features.cameraCount ? `${features.cameraCount} lensa` : null,
+          features.cameraLayout ? `susunan ${features.cameraLayout}` : null,
+          features.cameraShape ? `bentuk ${features.cameraShape}` : null,
+          features.backFinish ? `permukaan ${features.backFinish}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        const stage1GuessesLine = (features.freeModelGuesses ?? []).length
+          ? `Dugaan awal Stage-1 (verifikasi ulang langsung dari foto, jangan dibuang bila modul kamera cocok): ${(features.freeModelGuesses ?? [])
+              .slice(0, 3)
+              .map((g) => `${g.name} (${Math.round(g.confidence * 100)}%)`)
+              .join(", ")}`
+          : "";
         const stage2User = [
-          `Catatan draf awal (WAJIB cek ulang langsung dari foto, jangan ditelan mentah jika foto berbeda!): ${features.visualReasoning ?? "-"}`,
+          `Catatan draf awal (WAJIB cek ulang langsung dari foto, jangan ditelan mentah jika foto berbeda!): ${features.visualReasoning ?? "-"}${stage1HintSummary ? ` [${stage1HintSummary}]` : ""}`,
+          stage1GuessesLine,
           ocrUncertain
             ? "PERINGATAN OCR: Kode model pada stiker belum terbaca pasti / berbeda antar-AI. JANGAN percaya kode teks mentah; baca sendiri langsung dari foto atau andalkan bentuk modul kamera dan bodi!"
             : features.ocrText
@@ -1122,6 +1161,10 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
         if (parsedVer.correctedFeatures.backFinish) {
           features.backFinish = parsedVer.correctedFeatures.backFinish;
         }
+        features = sanitizeBackOnlyObservations(
+          features,
+          extraVisionImages.some((img) => img.role === "frame_ports"),
+        );
         activeSkills.push("verifikasi-visual-2-tahap");
         if (parsedVer.verifierReasoning) {
           features.visualReasoning = parsedVer.verifierReasoning;
@@ -1186,7 +1229,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     }
   }
 
-  if (!matched.length && effectiveBrand && effectiveBrandModels.length > 0) {
+  if (!matched.length && effectiveBrand && effectiveBrandModels.length > 0 && features.cameraVisible !== false) {
     matched = effectiveBrandModels.slice(0, 4).map((model, index) => ({
       id: model.id,
       brand: model.brand,
@@ -1517,7 +1560,7 @@ scanRoutes.get("/scans/learning-summary", async (c) => {
     c.env.DB.prepare(
       "SELECT COUNT(*) AS total_photos, COUNT(DISTINCT phone_model_id) AS models_with_photos FROM phone_model_photos",
     ).first<{ total_photos: number; models_with_photos: number }>(),
-    c.env.DB.prepare("SELECT * FROM phone_models LIMIT 600").all<ModelRow>(),
+    c.env.DB.prepare("SELECT * FROM phone_models LIMIT 1000").all<ModelRow>(),
   ]);
 
   const modelMap = new Map(allModelsRes.results.map((m) => [m.id, m]));
@@ -1704,7 +1747,7 @@ scanRoutes.post("/scans/:id/correction", requireTrustedOrigin, async (c) => {
   if (codeToLearn) {
     statements.push(
       c.env.DB.prepare(
-        "INSERT INTO phone_model_codes (id,phone_model_id,code,source,created_at) VALUES (?1,?2,?3,'correction',?4) ON CONFLICT(code) DO UPDATE SET phone_model_id=excluded.phone_model_id,source='correction'",
+        "INSERT INTO phone_model_codes (id,phone_model_id,code,source,created_at) VALUES (?1,?2,?3,'correction',?4) ON CONFLICT(code) DO UPDATE SET phone_model_id=excluded.phone_model_id,source='correction' WHERE phone_model_codes.source!='seed'",
       ).bind(id(), input.correctModelId, codeToLearn, timestamp),
     );
   }

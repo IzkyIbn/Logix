@@ -138,7 +138,7 @@ catalogRoutes.get("/phone-models", async (c) => {
   const q = (url.searchParams.get("q") ?? "").trim();
   const brand = url.searchParams.get("brand") ?? "";
   const popularOnly = url.searchParams.get("popularOnly") === "1";
-  const limit = Math.min(600, Math.max(1, Number(url.searchParams.get("limit")) || 500));
+  const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit")) || 600));
   const offset = Math.min(1_000_000, Math.max(0, Number(url.searchParams.get("offset")) || 0));
   const clauses = ["1=1"];
   const args: (string | number)[] = [];
@@ -197,7 +197,7 @@ catalogRoutes.get("/phone-models", async (c) => {
   });
 });
 
-catalogRoutes.post("/phone-models/refresh-catalog", requireTrustedOrigin, async (c) => {
+catalogRoutes.post("/phone-models/refresh-catalog", requireOwner, requireTrustedOrigin, async (c) => {
   const timestamp = now();
   const existingModels = await c.env.DB.prepare("SELECT seed_key, id FROM phone_models WHERE seed_key IS NOT NULL").all<{
     seed_key: string;
@@ -379,10 +379,12 @@ catalogRoutes.post("/phone-models", requireTrustedOrigin, async (c) => {
   return c.json({ data: { id: modelId, ...input, codes } }, 201);
 });
 
-catalogRoutes.patch("/phone-models/:id", requireTrustedOrigin, async (c) => {
+catalogRoutes.patch("/phone-models/:id", requireOwner, requireTrustedOrigin, async (c) => {
   const input = await parseJson(c, patchSchema);
   const modelId = c.req.param("id");
-  const current = await c.env.DB.prepare("SELECT id FROM phone_models WHERE id=?1").bind(modelId).first();
+  const current = await c.env.DB.prepare("SELECT id, seed_key FROM phone_models WHERE id=?1")
+    .bind(modelId)
+    .first<{ id: string; seed_key: string | null }>();
   if (!current) fail(404, "NOT_FOUND", "Tipe HP tidak ditemukan.");
   const columns: Record<string, string> = {
     brand: "brand",
@@ -424,13 +426,26 @@ catalogRoutes.patch("/phone-models/:id", requireTrustedOrigin, async (c) => {
     if (new Set(normalized.map((item) => item.code)).size !== normalized.length) {
       fail(422, "DUPLICATE_CODE", "Kode model tidak boleh berulang.");
     }
-    statements.push(c.env.DB.prepare("DELETE FROM phone_model_codes WHERE phone_model_id=?1").bind(modelId));
-    for (const item of normalized) {
+    if (current.seed_key) {
       statements.push(
-        c.env.DB.prepare(
-          "INSERT INTO phone_model_codes (id,phone_model_id,code,code_note,source,created_at) VALUES (?1,?2,?3,?4,'manual',?5)",
-        ).bind(id(), modelId, item.code, item.note, timestamp),
+        c.env.DB.prepare("DELETE FROM phone_model_codes WHERE phone_model_id=?1 AND source!='seed'").bind(modelId),
       );
+      for (const item of normalized) {
+        statements.push(
+          c.env.DB.prepare(
+            "INSERT OR IGNORE INTO phone_model_codes (id,phone_model_id,code,code_note,source,created_at) VALUES (?1,?2,?3,?4,'manual',?5)",
+          ).bind(id(), modelId, item.code, item.note, timestamp),
+        );
+      }
+    } else {
+      statements.push(c.env.DB.prepare("DELETE FROM phone_model_codes WHERE phone_model_id=?1").bind(modelId));
+      for (const item of normalized) {
+        statements.push(
+          c.env.DB.prepare(
+            "INSERT INTO phone_model_codes (id,phone_model_id,code,code_note,source,created_at) VALUES (?1,?2,?3,?4,'manual',?5)",
+          ).bind(id(), modelId, item.code, item.note, timestamp),
+        );
+      }
     }
   }
   try {
@@ -487,7 +502,7 @@ catalogRoutes.post("/phone-models/:id/photos", requireTrustedOrigin, async (c) =
   );
 });
 
-catalogRoutes.delete("/phone-models/:id/photos/:photoId", requireTrustedOrigin, async (c) => {
+catalogRoutes.delete("/phone-models/:id/photos/:photoId", requireOwner, requireTrustedOrigin, async (c) => {
   const modelId = c.req.param("id");
   const photoId = c.req.param("photoId");
   const photo = await c.env.DB.prepare("SELECT id,image_key,is_primary FROM phone_model_photos WHERE id=?1 AND phone_model_id=?2")

@@ -21,6 +21,7 @@ apps/mobile/android/
 .data/
 apps/worker/.wrangler/
 apps/worker/.dev.vars
+apps/worker/wrangler.jsonc
 apps/worker/dist/
 *.db
 *.db-shm
@@ -32,9 +33,7 @@ apps/worker/dist/
 coverage/
 .DS_Store
 *.log
-# Local agent workspace state, docs, and installed skills (kept locally for Antigravity Desktop).
-.bikinpakeai/
-.bikinpakeaiignore
+# Local agent workspace state and local-only design notes.
 .agents/
 AGENTS.md
 DESIGN.md

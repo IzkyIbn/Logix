@@ -129,7 +129,7 @@ describe("Modern Precision Workbench widgets", () => {
       });
       expect(screen.getByTestId("theme-state").props.children).toBe(`system:dark:true:true:${colors.bg}`);
 
-      // Wave finishes: backdrop seamlessly hands off to dark bg with wave cleared
+      // Wave finishes: backdrop switches to dark bg with wave cleared
       await act(async () => {
         jest.advanceTimersByTime(400);
       });

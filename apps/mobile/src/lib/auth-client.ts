@@ -41,6 +41,14 @@ const PROBE_TIMEOUT_MS = 5_000;
 let state: AuthState = { data: null, isPending: true };
 let hydrated = false;
 const listeners = new Set<() => void>();
+const signOutCleanupCallbacks = new Set<() => Promise<void> | void>();
+
+export function registerSignOutCleanup(callback: () => Promise<void> | void) {
+  signOutCleanupCallbacks.add(callback);
+  return () => {
+    signOutCleanupCallbacks.delete(callback);
+  };
+}
 
 function emit() {
   listeners.forEach((listener) => listener());
@@ -159,7 +167,10 @@ export async function updateSessionUser(user: AuthUser) {
 }
 
 export async function clearSession() {
-  await persistSession(null);
+  await Promise.all([
+    persistSession(null),
+    ...Array.from(signOutCleanupCallbacks).map((cb) => Promise.resolve(cb()).catch(() => undefined)),
+  ]);
   setState({ data: null, isPending: false });
 }
 

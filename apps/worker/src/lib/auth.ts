@@ -42,13 +42,14 @@ const RATE_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_IP_USER_LIMIT = 15;
 const LOGIN_IP_LIMIT = 40;
 const REGISTER_IP_LIMIT = 20;
+const SENSITIVE_PASSWORD_LIMIT = 10;
 
-async function rateBucket(scope: string, rawKey: string) {
+export async function rateBucket(scope: string, rawKey: string) {
   const hash = await sha256(new TextEncoder().encode(`${scope}:${rawKey}`));
   return `${scope}:${hash.slice(0, 32)}`;
 }
 
-function clientIpOf(c: Context<AppEnv>) {
+export function clientIpOf(c: Context<AppEnv>) {
   return (
     c.req.header("cf-connecting-ip") ??
     c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
@@ -56,7 +57,7 @@ function clientIpOf(c: Context<AppEnv>) {
   );
 }
 
-async function checkRateLimit(c: Context<AppEnv>, bucket: string, maxAttempts: number) {
+export async function checkRateLimit(c: Context<AppEnv>, bucket: string, maxAttempts: number) {
   const currentIso = now();
   try {
     const row = await c.env.DB.prepare("SELECT attempts, reset_at FROM auth_rate_limits WHERE bucket=?1")
@@ -73,7 +74,7 @@ async function checkRateLimit(c: Context<AppEnv>, bucket: string, maxAttempts: n
   }
 }
 
-async function incrementRateLimit(c: Context<AppEnv>, bucket: string) {
+export async function incrementRateLimit(c: Context<AppEnv>, bucket: string) {
   const currentIso = now();
   const nextReset = new Date(Date.now() + RATE_WINDOW_MS).toISOString();
   try {
@@ -88,7 +89,7 @@ async function incrementRateLimit(c: Context<AppEnv>, bucket: string) {
   }
 }
 
-async function clearRateLimit(c: Context<AppEnv>, bucket: string) {
+export async function clearRateLimit(c: Context<AppEnv>, bucket: string) {
   try {
     await c.env.DB.prepare("DELETE FROM auth_rate_limits WHERE bucket=?1").bind(bucket).run();
   } catch {
@@ -363,12 +364,16 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
   app.delete("/api/auth/account", requireAuth, requireTrustedOrigin, async (c) => {
     const input = await parseJson(c, deleteAccountSchema);
     const currentUser = c.get("user");
+    const bucket = await rateBucket("delete-account", currentUser.id);
+    await checkRateLimit(c, bucket, SENSITIVE_PASSWORD_LIMIT);
     const secretRow = await c.env.DB.prepare("SELECT password_hash, avatar_key FROM users WHERE id=?1")
       .bind(currentUser.id)
       .first<{ password_hash: string; avatar_key: string | null }>();
     if (!secretRow || !(await verifyPassword(input.password, secretRow.password_hash))) {
+      await incrementRateLimit(c, bucket);
       fail(422, "CURRENT_PASSWORD_INVALID", "Kata sandi tidak cocok. Masukkan kata sandi akun Anda untuk menghapus.");
     }
+    await clearRateLimit(c, bucket);
 
     const shopId = shopIdOf(currentUser);
     const fallbackUser = await c.env.DB.prepare(
@@ -459,12 +464,17 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
 
   app.post("/api/auth/change-password", requireAuth, requireTrustedOrigin, async (c) => {
     const input = await parseJson(c, passwordSchema);
+    const userId = c.get("user").id;
+    const bucket = await rateBucket("change-password", userId);
+    await checkRateLimit(c, bucket, SENSITIVE_PASSWORD_LIMIT);
     const user = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id=?1")
-      .bind(c.get("user").id)
+      .bind(userId)
       .first<{ password_hash: string }>();
     if (!user || !(await verifyPassword(input.currentPassword, user.password_hash))) {
+      await incrementRateLimit(c, bucket);
       fail(422, "CURRENT_PASSWORD_INVALID", "Kata sandi lama tidak cocok.");
     }
+    await clearRateLimit(c, bucket);
     const timestamp = now();
     await c.env.DB.batch([
       c.env.DB.prepare("UPDATE users SET password_hash=?1,password_updated_at=?2,updated_at=?2 WHERE id=?3").bind(

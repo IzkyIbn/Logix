@@ -132,7 +132,7 @@ export const colors: ThemeColors = {
   textSecondary: "#5B6472",
   caption: "#646E7D",
   textMuted: "#646E7D",
-  placeholder: "#76808F",
+  placeholder: "#636D7C",
 
   orange: "#E0892B",
   orangeText: "#B45309",

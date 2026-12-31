@@ -230,6 +230,16 @@ transactionRoutes.post("/transactions", requireTrustedOrigin, async (c) => {
   if (input.discount > grossSubtotal) {
     fail(422, "INVALID_DISCOUNT", "Diskon tidak boleh melebihi subtotal transaksi.");
   }
+  if (input.scanLogId) {
+    const ownedScan = await c.env.DB.prepare(
+      "SELECT 1 AS ok FROM scan_logs s JOIN users u ON u.id=s.user_id WHERE s.id=?1 AND COALESCE(u.shop_id, u.id)=?2 LIMIT 1",
+    )
+      .bind(input.scanLogId, shopId)
+      .first<{ ok: number }>();
+    if (!ownedScan?.ok) {
+      fail(404, "SCAN_NOT_FOUND", "Riwayat pindai tidak ditemukan.");
+    }
+  }
   const total = Math.max(0, grossSubtotal - input.discount);
   const status = input.paymentMethod && input.paidAmount >= total ? "paid" : "unpaid";
   const transactionId = id();

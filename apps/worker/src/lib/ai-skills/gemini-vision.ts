@@ -286,7 +286,7 @@ export async function callGeminiVisionModel(options: {
       const status = response.status;
       lastError = `GEMINI_HTTP_${status}_${modelConfig.tag}`;
 
-      // Per-key rate limit / quota -> rotate immediately to the next Gemini key!
+      // Rotate immediately to the next Gemini key on per-key rate limits or quota exhaustion.
       if (status === 429 || lowerBody.includes("resource_exhausted") || lowerBody.includes("quota")) {
         sawQuotaError = true;
         const cooldownMs = parseRetryAfterMs(response.headers.get("retry-after"));
@@ -297,7 +297,7 @@ export async function callGeminiVisionModel(options: {
         continue;
       }
 
-      // Per-key invalid / suspended auth -> cool down this key globally and rotate immediately!
+      // Cool down invalid or suspended keys globally before rotating.
       if (status === 401 || status === 403 || lowerBody.includes("api_key_invalid")) {
         keyCooldownUntil.set(`${key}::*`, Date.now() + INVALID_KEY_COOLDOWN_MS);
         console.warn(
@@ -306,8 +306,10 @@ export async function callGeminiVisionModel(options: {
         continue;
       }
 
-      // Model-wide errors (400/404) or upstream overload (500/502/503/504) -> fail over immediately to the next model!
-      if (status >= 500) {
+      // Fail over to the next model on unavailable endpoints (404) or upstream overload (5xx).
+      if (status === 404) {
+        modelCooldownUntil.set(modelConfig.model, Date.now() + INVALID_KEY_COOLDOWN_MS);
+      } else if (status >= 500) {
         modelCooldownUntil.set(modelConfig.model, Date.now() + MODEL_OUTAGE_COOLDOWN_MS);
       }
       console.warn(

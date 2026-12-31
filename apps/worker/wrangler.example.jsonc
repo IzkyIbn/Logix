@@ -9,12 +9,12 @@
     {
       "binding": "DB",
       "database_name": "logix",
-      "database_id": "75c469e5-5ebb-47e8-92e8-1c37fa4382d4",
+      "database_id": "<YOUR_D1_DATABASE_ID>",
       "migrations_dir": "migrations"
     }
   ],
   // Optional: enable R2 in Cloudflare Dashboard, create bucket `logix-photos`, then uncomment below.
-  // Without R2, photos are automatically stored in D1 (`media_objects` / `media_chunks`).
+  // Without R2, photos are stored in D1 (`media_objects` / `media_chunks`).
   // "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "logix-photos" }],
   "ai": { "binding": "AI", "remote": true },
   "vars": {

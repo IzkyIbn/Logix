@@ -6,6 +6,7 @@ import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { logixApi } from "@/features/logix/api";
 import type { CreateTransactionInput } from "@/features/logix/types";
 import { API_URL } from "@/lib/api-url";
+import { registerSignOutCleanup } from "@/lib/auth-client";
 import { errorMessage, isNetworkError, setNetworkObserver } from "@/lib/api/client";
 
 export type QueuedTransaction = {
@@ -226,6 +227,10 @@ export async function clearOfflineStoreForSignOut() {
     // Ignore storage cleanup errors when AsyncStorage is unavailable.
   }
   updateSnapshot({ queue: [], syncing: false, lastSyncedAt: null });
+}
+
+if (typeof registerSignOutCleanup === "function") {
+  registerSignOutCleanup(clearOfflineStoreForSignOut);
 }
 
 export async function syncOfflineQueue(queryClient?: QueryClient): Promise<{ synced: number; failed: number }> {
