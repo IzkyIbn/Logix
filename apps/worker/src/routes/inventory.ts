@@ -566,13 +566,16 @@ inventoryRoutes.post("/spareparts/extract-compatibility", requireTrustedOrigin, 
   const shopId = shopIdOf(c.get("user"));
   let parts: { id: string; sku: string; name: string; phone_brands: string | null }[] = [];
   if (input.sparepartIds?.length) {
-    const placeholders = input.sparepartIds.map((_, index) => `?${index + 2}`).join(",");
-    const rows = await c.env.DB.prepare(
-      `SELECT id,sku,name,phone_brands FROM spareparts WHERE shop_id=?1 AND is_active=1 AND id IN (${placeholders})`,
-    )
-      .bind(shopId, ...input.sparepartIds)
-      .all<{ id: string; sku: string; name: string; phone_brands: string | null }>();
-    parts = rows.results;
+    for (let offset = 0; offset < input.sparepartIds.length; offset += 80) {
+      const chunk = input.sparepartIds.slice(offset, offset + 80);
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(",");
+      const rows = await c.env.DB.prepare(
+        `SELECT id,sku,name,phone_brands FROM spareparts WHERE shop_id=?1 AND is_active=1 AND id IN (${placeholders})`,
+      )
+        .bind(shopId, ...chunk)
+        .all<{ id: string; sku: string; name: string; phone_brands: string | null }>();
+      parts.push(...rows.results);
+    }
   } else {
     const sql = input.allUnmapped
       ? "SELECT id,sku,name,phone_brands FROM spareparts WHERE shop_id=?1 AND is_active=1 AND NOT EXISTS (SELECT 1 FROM sparepart_compatibility sc WHERE sc.sparepart_id=spareparts.id) ORDER BY name LIMIT 200"
@@ -619,12 +622,16 @@ inventoryRoutes.post("/spareparts/compatibility/batch", requireTrustedOrigin, as
   const input = await parseJson(c, batchCompatibilitySchema);
   const shopId = shopIdOf(c.get("user"));
   const requestedIds = [...new Set(input.entries.map((entry) => entry.sparepartId))];
-  const ownedRes = await c.env.DB.prepare(
-    `SELECT id FROM spareparts WHERE shop_id=?1 AND is_active=1 AND id IN (${requestedIds.map((_, i) => `?${i + 2}`).join(",")})`,
-  )
-    .bind(shopId, ...requestedIds)
-    .all<{ id: string }>();
-  const ownedIds = new Set(ownedRes.results.map((row) => row.id));
+  const ownedIds = new Set<string>();
+  for (let offset = 0; offset < requestedIds.length; offset += 80) {
+    const chunk = requestedIds.slice(offset, offset + 80);
+    const ownedRes = await c.env.DB.prepare(
+      `SELECT id FROM spareparts WHERE shop_id=?1 AND is_active=1 AND id IN (${chunk.map((_, i) => `?${i + 2}`).join(",")})`,
+    )
+      .bind(shopId, ...chunk)
+      .all<{ id: string }>();
+    for (const row of ownedRes.results) ownedIds.add(row.id);
+  }
   if (ownedIds.size !== requestedIds.length) {
     fail(404, "NOT_FOUND", "Sebagian sparepart tidak ditemukan di toko ini.");
   }

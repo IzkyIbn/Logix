@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import { POPULAR_PHONE_MODELS } from "../data/popular-models";
-import { requireAuth, requireOwner, requireTrustedOrigin, shopIdOf } from "../lib/auth";
-import { base64ToBytes, sha256 } from "../lib/crypto";
+import { canAccessFileKey, requireAuth, requireOwner, requireTrustedOrigin, shopIdOf } from "../lib/auth";
+import { base64ToBytes, detectImageMime, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
 import { deletePhoto, putPhoto } from "../lib/photo-storage";
@@ -72,11 +72,11 @@ function slug(value: string) {
 
 async function readPhoto(c: Context<AppEnv>) {
   const contentType = c.req.header("content-type") ?? "";
+  let bytes: Uint8Array;
+  let caption = "";
+  let isPrimary = false;
   if (contentType.includes("application/json")) {
     const input = await parseJson(c, photoJsonSchema);
-    const mimeType =
-      input.mimeType && /^image\/(jpeg|png|webp)$/i.test(input.mimeType) ? input.mimeType : "image/jpeg";
-    let bytes: Uint8Array;
     try {
       bytes = base64ToBytes(input.imageBase64);
     } catch {
@@ -84,24 +84,21 @@ async function readPhoto(c: Context<AppEnv>) {
     }
     if (bytes.byteLength === 0) fail(422, "FILE_REQUIRED", "Pilih foto terlebih dulu.");
     if (bytes.byteLength > 10 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 10 MB.");
-    return {
-      bytes,
-      mimeType,
-      caption: input.caption ?? "",
-      isPrimary: Boolean(input.isPrimary),
-    };
+    caption = input.caption ?? "";
+    isPrimary = Boolean(input.isPrimary);
+  } else {
+    const form = await c.req.raw.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto terlebih dulu.");
+    if (file.size > 10 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 10 MB.");
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
+    bytes = new Uint8Array(await file.arrayBuffer());
+    caption = String(form.get("caption") ?? "").trim();
+    isPrimary = String(form.get("isPrimary") ?? "").toLowerCase() === "true";
   }
-  const form = await c.req.raw.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto terlebih dulu.");
-  if (file.size > 10 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 10 MB.");
-  if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
-  return {
-    bytes: new Uint8Array(await file.arrayBuffer()),
-    mimeType: file.type,
-    caption: String(form.get("caption") ?? "").trim(),
-    isPrimary: String(form.get("isPrimary") ?? "").toLowerCase() === "true",
-  };
+  const detectedMime = detectImageMime(bytes);
+  if (!detectedMime) fail(415, "UNSUPPORTED_IMAGE", "Format isi foto tidak valid. Gunakan JPG, PNG, atau WebP asli.");
+  return { bytes, mimeType: detectedMime, caption, isPrimary };
 }
 
 export async function listCompatibleSpareparts(db: D1Database, modelId: string, shopId: string) {
@@ -608,6 +605,8 @@ catalogRoutes.get("/files/:key/signed-url", async (c) => {
   if (!/^(model_[\w-]+|profile_[\w-]+|scan_[\w-]+)\.(jpg|jpeg|png|webp)$/.test(key)) {
     fail(404, "NOT_FOUND", "Foto tidak ditemukan.");
   }
+  const allowed = await canAccessFileKey(c.env.DB, c.get("user"), key);
+  if (!allowed) fail(403, "FORBIDDEN", "Anda tidak memiliki akses ke foto ini.");
   const url = await signedFileUrl(key, c.env.JWT_SECRET, 900);
   return c.json({ data: { url, expiresIn: 900 } });
 });

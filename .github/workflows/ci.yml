@@ -1,4 +1,4 @@
-name: Express + Expo monorepo checks
+name: Logix CI
 
 on:
   push:
@@ -17,9 +17,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm run setup
-      - run: pnpm check
-      - run: pnpm format:check
-      # Builds the API and bundles the app's JavaScript for iOS and Android.
-      # Maestro flows (pnpm test:e2e) need a simulator and run locally.
-      - run: pnpm build
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm --filter @starter/mobile test
+      - run: pnpm --filter @logix/worker test
+      - run: pnpm --filter @logix/worker build

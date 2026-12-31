@@ -1,9 +1,0 @@
-{
-  "id": "logix",
-  "name": "Logix",
-  "description": "Logix HUD untuk stok sparepart dan servis HP.",
-  "baseVersion": "0.1.0",
-  "framework": "cloudflare-workers+expo",
-  "database": "cloudflare-d1",
-  "scheme": "logix"
-}

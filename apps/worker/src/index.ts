@@ -3,7 +3,7 @@ import { cors } from "hono/cors";
 import { collectGeminiKeys } from "./lib/ai-skills/gemini-vision";
 import { ApiError, fail, jsonError, logStructuredError, now } from "./lib/http";
 import { verifyFileAccess } from "./lib/crypto";
-import { isTrustedOrigin, mountAuthRoutes, resolveAuthenticatedSession } from "./lib/auth";
+import { canAccessFileKey, isTrustedOrigin, mountAuthRoutes, resolveAuthenticatedSession } from "./lib/auth";
 import { getPhoto } from "./lib/photo-storage";
 import { catalogRoutes } from "./routes/catalog";
 import { inventoryRoutes } from "./routes/inventory";
@@ -32,6 +32,11 @@ app.use("*", async (c, next) => {
   c.set("requestId", requestId);
   c.header("Cache-Control", "private, no-store");
   c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
   c.header("X-Request-Id", requestId);
   await next();
 });
@@ -43,13 +48,12 @@ app.get("/api/health", (c) => {
       status: "ok",
       service: "logix-api",
       aiProvider: geminiKeyCount > 0 ? "gemini" : "workers-ai",
-      geminiKeyCount,
       time: now(),
     },
   });
 });
 
-// Private R2 object access: permitted via authenticated session OR short-lived API-signed URL.
+// Private media access: permitted via short-lived signed URL OR authenticated session with ownership check.
 app.get("/api/files/:key", async (c) => {
   const key = c.req.param("key");
   if (!/^(model_[\w-]+|profile_[\w-]+|scan_[\w-]+)\.(jpg|jpeg|png|webp)$/.test(key)) {
@@ -62,13 +66,18 @@ app.get("/api/files/:key", async (c) => {
   if (!signedOk) {
     const session = await resolveAuthenticatedSession(c);
     if (!session) fail(401, "UNAUTHORIZED", "Tautan foto tidak valid atau kedaluwarsa.");
+    const allowed = await canAccessFileKey(c.env.DB, session, key);
+    if (!allowed) fail(403, "FORBIDDEN", "Anda tidak memiliki akses ke foto ini.");
   }
   const object = await getPhoto(c.env, key);
   if (!object) fail(404, "NOT_FOUND", "Foto tidak ditemukan.");
+  c.header("Content-Security-Policy", "default-src 'none'; sandbox");
   return new Response(object.body, {
     headers: {
       "Content-Type": object.contentType,
       "Cache-Control": "private, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
       ETag: object.etag,
     },
   });

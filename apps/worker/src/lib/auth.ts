@@ -1,8 +1,8 @@
 import { createMiddleware } from "hono/factory";
 import type { Context } from "hono";
 import { z } from "zod";
-import { fail, now, id, parseJson, signedFileUrl } from "./http";
-import { hashPassword, signToken, verifyPassword, verifyToken } from "./crypto";
+import { ApiError, fail, now, id, parseJson, signedFileUrl } from "./http";
+import { hashPassword, sha256, signToken, verifyPassword, verifyToken } from "./crypto";
 import { deletePhoto } from "./photo-storage";
 import type { AppEnv, SessionUser } from "../types";
 
@@ -10,6 +10,90 @@ const safeUser = "u.id, u.shop_id, u.name, u.username, u.email, u.role, u.phone,
 
 export function shopIdOf(user: Pick<SessionUser, "id" | "shop_id">) {
   return user.shop_id?.trim() || user.id;
+}
+
+export async function canAccessFileKey(
+  db: D1Database,
+  user: Pick<SessionUser, "id" | "shop_id">,
+  key: string,
+): Promise<boolean> {
+  if (key.startsWith("model_")) return true;
+  const shopId = shopIdOf(user);
+  if (key.startsWith("profile_")) {
+    const owned = await db
+      .prepare("SELECT 1 AS ok FROM users WHERE avatar_key=?1 AND COALESCE(shop_id, id)=?2 LIMIT 1")
+      .bind(key, shopId)
+      .first<{ ok: number }>();
+    return Boolean(owned?.ok);
+  }
+  if (key.startsWith("scan_")) {
+    const allowed = await db
+      .prepare(
+        "SELECT 1 AS ok FROM phone_model_photos WHERE image_key=?1 UNION SELECT 1 AS ok FROM scan_logs s JOIN users u ON u.id=s.user_id WHERE s.image_key=?1 AND COALESCE(u.shop_id, u.id)=?2 LIMIT 1",
+      )
+      .bind(key, shopId)
+      .first<{ ok: number }>();
+    return Boolean(allowed?.ok);
+  }
+  return false;
+}
+
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_IP_USER_LIMIT = 15;
+const LOGIN_IP_LIMIT = 40;
+const REGISTER_IP_LIMIT = 20;
+
+async function rateBucket(scope: string, rawKey: string) {
+  const hash = await sha256(new TextEncoder().encode(`${scope}:${rawKey}`));
+  return `${scope}:${hash.slice(0, 32)}`;
+}
+
+function clientIpOf(c: Context<AppEnv>) {
+  return (
+    c.req.header("cf-connecting-ip") ??
+    c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "local"
+  );
+}
+
+async function checkRateLimit(c: Context<AppEnv>, bucket: string, maxAttempts: number) {
+  const currentIso = now();
+  try {
+    const row = await c.env.DB.prepare("SELECT attempts, reset_at FROM auth_rate_limits WHERE bucket=?1")
+      .bind(bucket)
+      .first<{ attempts: number; reset_at: string }>();
+    if (row && row.reset_at > currentIso && row.attempts >= maxAttempts) {
+      const retryAfter = Math.max(1, Math.ceil((new Date(row.reset_at).getTime() - Date.now()) / 1000));
+      c.header("Retry-After", String(retryAfter));
+      fail(429, "TOO_MANY_REQUESTS", "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.");
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    // Allow fallback cleanly if migration 0011 has not been applied yet.
+  }
+}
+
+async function incrementRateLimit(c: Context<AppEnv>, bucket: string) {
+  const currentIso = now();
+  const nextReset = new Date(Date.now() + RATE_WINDOW_MS).toISOString();
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM auth_rate_limits WHERE reset_at<=?1").bind(currentIso),
+      c.env.DB.prepare(
+        "INSERT INTO auth_rate_limits (bucket, attempts, reset_at) VALUES (?1, 1, ?2) ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN auth_rate_limits.reset_at<=?3 THEN 1 ELSE auth_rate_limits.attempts+1 END, reset_at=CASE WHEN auth_rate_limits.reset_at<=?3 THEN ?2 ELSE auth_rate_limits.reset_at END",
+      ).bind(bucket, nextReset, currentIso),
+    ]);
+  } catch {
+    // Non-blocking if rate-limit table is unavailable.
+  }
+}
+
+async function clearRateLimit(c: Context<AppEnv>, bucket: string) {
+  try {
+    await c.env.DB.prepare("DELETE FROM auth_rate_limits WHERE bucket=?1").bind(bucket).run();
+  } catch {
+    // Best-effort cleanup.
+  }
 }
 
 const usernameValueSchema = z
@@ -210,8 +294,12 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
   });
 
   app.post("/api/auth/register", async (c) => {
+    const ip = clientIpOf(c);
+    const registerBucket = await rateBucket("register", ip);
+    await checkRateLimit(c, registerBucket, REGISTER_IP_LIMIT);
     const input = await parseJson(c, registerSchema);
     authSecret(c.env);
+    await incrementRateLimit(c, registerBucket);
     const { username, email } = resolveUsernameInput(input);
     const existing = await c.env.DB.prepare(
       "SELECT id FROM users WHERE username=?1 COLLATE NOCASE OR email=?2 COLLATE NOCASE LIMIT 1",
@@ -241,16 +329,23 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
   });
 
   app.post("/api/auth/login", async (c) => {
+    const ip = clientIpOf(c);
+    const ipBucket = await rateBucket("login-ip", ip);
+    await checkRateLimit(c, ipBucket, LOGIN_IP_LIMIT);
     const input = await parseJson(c, loginSchema);
     const identifier = (input.username ?? input.email ?? "").trim().toLowerCase();
+    const pairBucket = await rateBucket("login-pair", `${ip}|${identifier}`);
+    await checkRateLimit(c, pairBucket, LOGIN_IP_USER_LIMIT);
     const user = await c.env.DB.prepare(
       `SELECT ${safeUser}, u.password_hash FROM users u WHERE u.username=?1 COLLATE NOCASE OR u.email=?1 COLLATE NOCASE LIMIT 1`,
     )
       .bind(identifier)
       .first<SessionUser & { password_hash: string }>();
     if (!user || !user.is_active || !(await verifyPassword(input.password, user.password_hash))) {
+      await Promise.all([incrementRateLimit(c, ipBucket), incrementRateLimit(c, pairBucket)]);
       fail(401, "INVALID_CREDENTIALS", "Username atau kata sandi salah.");
     }
+    await clearRateLimit(c, pairBucket);
     const session = await createSession(c, user);
     return c.json({ data: session });
   });
@@ -277,10 +372,10 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
 
     const shopId = shopIdOf(currentUser);
     const fallbackUser = await c.env.DB.prepare(
-      "SELECT id FROM users WHERE id!=?1 AND COALESCE(shop_id, id)=?2 ORDER BY is_active DESC, role ASC, created_at ASC LIMIT 1",
+      "SELECT id, role FROM users WHERE id!=?1 AND COALESCE(shop_id, id)=?2 ORDER BY is_active DESC, role ASC, created_at ASC LIMIT 1",
     )
       .bind(currentUser.id, shopId)
-      .first<{ id: string }>();
+      .first<{ id: string; role: string }>();
 
     const statements: D1PreparedStatement[] = [
       c.env.DB.prepare("UPDATE scan_corrections SET user_id=NULL WHERE user_id=?1").bind(currentUser.id),
@@ -288,6 +383,11 @@ export function mountAuthRoutes(app: import("hono").Hono<AppEnv>) {
     ];
 
     if (fallbackUser) {
+      if (currentUser.role === "owner" && fallbackUser.role !== "owner") {
+        statements.push(
+          c.env.DB.prepare("UPDATE users SET role='owner', updated_at=?1 WHERE id=?2").bind(now(), fallbackUser.id),
+        );
+      }
       statements.push(
         c.env.DB.prepare("UPDATE transactions SET technician_id=NULL WHERE technician_id=?1").bind(currentUser.id),
         c.env.DB.prepare("UPDATE stock_movements SET user_id=?1 WHERE user_id=?2").bind(fallbackUser.id, currentUser.id),

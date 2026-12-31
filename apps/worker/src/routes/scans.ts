@@ -13,7 +13,7 @@ import {
   type VisionImageInput,
 } from "../lib/ai-skills/vision-ensemble-skill";
 import { requireAuth, requireTrustedOrigin, shopIdOf } from "../lib/auth";
-import { base64ToBytes, bytesToBase64, sha256 } from "../lib/crypto";
+import { base64ToBytes, bytesToBase64, detectImageMime, sha256 } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { MAX_PHOTOS_PER_MODEL, saveSharedModelPhoto } from "../lib/model-photos";
 import { putPhoto } from "../lib/photo-storage";
@@ -447,7 +447,6 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
 
   if (contentType.includes("application/json")) {
     const input = await parseJson(c, scanJsonSchema);
-    mimeType = input.mimeType && /^image\/(jpeg|png|webp)$/i.test(input.mimeType) ? input.mimeType : "image/jpeg";
     try {
       bytes = base64ToBytes(input.imageBase64);
     } catch {
@@ -455,10 +454,12 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     }
     if (bytes.byteLength === 0) fail(422, "FILE_REQUIRED", "Pilih foto bagian belakang HP.");
     if (bytes.byteLength > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 8 MB.");
+    const detectedMain = detectImageMime(bytes);
+    if (!detectedMain) fail(415, "UNSUPPORTED_IMAGE", "Format isi foto tidak valid. Gunakan JPG, PNG, atau WebP asli.");
+    mimeType = detectedMain;
     brandHint = normalizeBrandHint(input.brandHint);
     modelHint = input.modelHint?.trim().slice(0, 80) || null;
     for (const extra of input.extraImages ?? []) {
-      const extraMime = extra.mimeType && /^image\/(jpeg|png|webp)$/i.test(extra.mimeType) ? extra.mimeType : "image/jpeg";
       let extraBytes: Uint8Array;
       try {
         extraBytes = base64ToBytes(extra.imageBase64);
@@ -468,10 +469,12 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
       if (extraBytes.byteLength === 0 || extraBytes.byteLength > 8 * 1024 * 1024) {
         fail(413, "FILE_TOO_LARGE", "Ukuran foto tambahan maksimal 8 MB.");
       }
+      const detectedExtra = detectImageMime(extraBytes);
+      if (!detectedExtra) fail(415, "UNSUPPORTED_IMAGE", "Format isi foto tambahan tidak valid. Gunakan JPG, PNG, atau WebP asli.");
       extraHashSalt += `|${extra.role}:${extraBytes.byteLength}:${extraBytes[0] ?? 0}:${extraBytes[extraBytes.byteLength - 1] ?? 0}`;
       extraVisionImages.push({
         role: extra.role,
-        dataUri: `data:${extraMime};base64,${bytesToBase64(extraBytes)}`,
+        dataUri: `data:${detectedExtra};base64,${bytesToBase64(extraBytes)}`,
       });
     }
   } else {
@@ -480,8 +483,10 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto bagian belakang HP.");
     if (file.size > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto maksimal 8 MB.");
     if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
-    mimeType = file.type;
     bytes = new Uint8Array(await file.arrayBuffer());
+    const detectedMain = detectImageMime(bytes);
+    if (!detectedMain) fail(415, "UNSUPPORTED_IMAGE", "Format isi foto tidak valid. Gunakan JPG, PNG, atau WebP asli.");
+    mimeType = detectedMain;
     brandHint = normalizeBrandHint(form.get("brandHint"));
     const rawModelHint = String(form.get("modelHint") ?? "").trim();
     modelHint = rawModelHint ? rawModelHint.slice(0, 80) : null;
@@ -1418,11 +1423,12 @@ scanRoutes.get("/scans/history", async (c) => {
 
   const scanIds = rows.results.map((row) => String(row.id));
   const clarificationsByScan = new Map<string, Record<string, unknown>[]>();
-  if (scanIds.length) {
+  for (let offset = 0; offset < scanIds.length; offset += 80) {
+    const chunk = scanIds.slice(offset, offset + 80);
     const clarificationRows = await c.env.DB.prepare(
-      `SELECT id,scan_log_id,question_key,question_text,options,answer,decided,created_at FROM scan_clarifications WHERE scan_log_id IN (${scanIds.map((_, i) => `?${i + 1}`).join(",")}) ORDER BY created_at`,
+      `SELECT id,scan_log_id,question_key,question_text,options,answer,decided,created_at FROM scan_clarifications WHERE scan_log_id IN (${chunk.map((_, i) => `?${i + 1}`).join(",")}) ORDER BY created_at`,
     )
-      .bind(...scanIds)
+      .bind(...chunk)
       .all<Record<string, unknown>>();
     for (const item of clarificationRows.results) {
       const key = String(item.scan_log_id);

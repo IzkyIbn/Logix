@@ -1112,3 +1112,70 @@ test("Full Logix Worker API end-to-end flows", async () => {
   assert.equal((freshScanPhoto3.body as { data: { reused: boolean } }).data.reused, true);
   assert.equal((freshScanPhoto3.body as { data: { candidates: { id: string }[] } }).data.candidates[0].id, capModelId);
 });
+
+test("security hardening: headers, file IDOR block, magic-byte upload guard, and login rate limiting", async () => {
+  const health = await api<Record<string, unknown>>("/api/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get("x-frame-options"), "DENY");
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(health.headers.get("referrer-policy"), "no-referrer");
+  assert.ok(health.headers.get("strict-transport-security"));
+  assert.equal("geminiKeyCount" in ((health.body as { data: Record<string, unknown> }).data ?? {}), false);
+
+  const shopOne = await api<{ token: string }>("/api/auth/register", {
+    method: "POST",
+    body: { name: "Sec Shop 1", username: "sec_shop_one", password: "Password123!" },
+  });
+  assert.equal(shopOne.status, 201);
+  const token1 = (shopOne.body as { data: { token: string } }).data.token;
+
+  const shopTwo = await api<{ token: string }>("/api/auth/register", {
+    method: "POST",
+    body: { name: "Sec Shop 2", username: "sec_shop_two", password: "Password123!" },
+  });
+  assert.equal(shopTwo.status, 201);
+  const token2 = (shopTwo.body as { data: { token: string } }).data.token;
+
+  // Reject disguised HTML payload pretending to be JPEG.
+  const fakeImg = Buffer.from("<html><script>alert(1)</script></html>").toString("base64");
+  const badAvatar = await api("/api/profile/photo", {
+    method: "POST",
+    token: token1,
+    body: { imageBase64: fakeImg, mimeType: "image/jpeg" },
+  });
+  assert.equal(badAvatar.status, 415);
+
+  // Upload real PNG avatar for Shop 1, then verify Shop 2 gets 403 on BOTH raw file and signed-url endpoints.
+  const goodAvatar = await api<{ avatarKey: string }>("/api/profile/photo", {
+    method: "POST",
+    token: token1,
+    body: { imageBase64: Buffer.from(TINY_PNG).toString("base64"), mimeType: "image/png" },
+  });
+  assert.equal(goodAvatar.status, 200);
+  const avatarKey = (goodAvatar.body as { data: { avatarKey: string } }).data.avatarKey;
+
+  const ownFile = await api(`/api/files/${avatarKey}`, { token: token1 });
+  assert.equal(ownFile.status, 200);
+  assert.equal(ownFile.headers.get("content-security-policy"), "default-src 'none'; sandbox");
+
+  const crossTenantFile = await api(`/api/files/${avatarKey}`, { token: token2 });
+  assert.equal(crossTenantFile.status, 403);
+
+  const crossTenantSigned = await api(`/api/files/${avatarKey}/signed-url`, { token: token2 });
+  assert.equal(crossTenantSigned.status, 403);
+
+  // Login brute-force rate limit triggers 429 after 15 failed attempts on same IP+username.
+  for (let i = 0; i < 15; i++) {
+    const attempt = await api("/api/auth/login", {
+      method: "POST",
+      body: { username: "sec_shop_one", password: "WrongPassword!" },
+    });
+    assert.equal(attempt.status, 401);
+  }
+  const blocked = await api("/api/auth/login", {
+    method: "POST",
+    body: { username: "sec_shop_one", password: "WrongPassword!" },
+  });
+  assert.equal(blocked.status, 429);
+  assert.ok(blocked.headers.get("retry-after"));
+});

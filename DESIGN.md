@@ -1,49 +1,52 @@
 # DESIGN.md (Logix)
 
-Panduan desain untuk aplikasi mobile **Logix** (stok sparepart, kasir servis HP, dan pindai punggung HP). Seluruh token warna, ukuran, dan radius di dokumen ini sesuai dengan implementasi aktif di `apps/mobile/src/theme/tokens.ts`.
+Panduan desain lengkap aplikasi mobile **Logix** (Stok & Kasir Servis HP): sistem dual-theme Terang/Gelap (*Circular Reveal*), tipografi lokal *anti-slop*, 3 visualisasi animasi datar khas servis HP (**Jalur PCB**, **Baut HP**, **Baterai HP**), dan aturan layar utama. Seluruh token sesuai implementasi aktif di `apps/mobile/src/theme/tokens.ts`.
 
 ## 1. Arah Estetika: Modern Precision Workbench
 
-- **Arah baca**: meja kerja operasional untuk teknisi dan kasir konter HP, dengan gaya Modern Precision Workbench dan dial `ENERGY 2 / RHYTHM 2 / MOTION 2`.
-- **Karakter visual**: permukaan netral hangat (`#F4F5F3`), sudut squircle lembut (`20-22px`), bayangan ambient tipis (`#0E3A3B`), satu Hero Card berkarakter di Beranda (`#0E3A3B`), dan floating pill bottom dock.
-- **Prinsip utama**: setiap elemen punya fungsi nyata. Tanpa paragraf tutorial 2 baris, tanpa tombol ganda, tanpa kartu bertumpuk, dan tanpa panel hitam besar di layar terang.
+- **Arah baca**: meja kerja operasional untuk teknisi dan kasir konter HP, gaya Modern Precision Workbench, dial `ENERGY 2 / RHYTHM 2 / MOTION 2`.
+- **Karakter visual**: permukaan netral hangat di mode Terang (`#F4F5F3`) atau *carbon-teal* tenang di mode Gelap (`#0B1112`), sudut *squircle* lembut (`20-22px`), bayangan sangat tipis di mode Terang (`shadowOpacity <= 0.04`), tanpa bayangan dengan border `1px solid #1F2D30` di mode Gelap, satu Hero Card di Beranda, dan *floating pill bottom dock*.
+- **Prinsip utama**: setiap elemen di layar punya fungsi jelas. Tanpa dekorasi kosong, tanpa paragraf tutorial 2 baris, tanpa tombol ganda, tanpa kartu bersarang, dan tanpa efek *outer glow* / *neon bloom*.
 
-## 2. Design Tokens
+## 2. Design Tokens Dual-Theme
 
-Sumber kode: `apps/mobile/src/theme/tokens.ts`.
+| Peran | Light Mode | Dark Mode ("Dark PCB Workbench") | Penggunaan |
+| --- | --- | --- | --- |
+| **Canvas (`bg`)** | `#F4F5F3` | `#0B1112` | Latar utama seluruh tab |
+| **Card Surface (`surface`)** | `#FFFFFF` | `#121B1D` | Kartu konten (`radius 22px`) |
+| **Elevated / Input / Dock** | `#FFFFFF` / `#F1F3F2` | `#182427` | Input cari, dropdown pill, bottom dock |
+| **Hero Card Beranda (`heroBg`)** | `#0E3A3B` | `#112E30` (border `#1E4B4E`) | Kartu Omzet utama Beranda |
+| **Primary Brand / CTA (`primary`)** | `#0E3A3B` (`#FFFFFF`) | `#ECA04B` (`#0B1112`) | Tombol utama, checkbox terpilih |
+| **Filter / Period Aktif** | `#0E3A3B` (`#FFFFFF`) | `#34D399` (`#0B1112`) / `#237A75` (`#FFFFFF`) | Tab periode & chip filter aktif |
+| **Signature Accent (`copper`)** | `#E0892B` (`#0B1112`) | `#ECA04B` (`#0B1112`) | Tombol Scan tengah, shutter kamera, aksen grafik aktif, Sparepart |
+| **Chart Mint-Teal (`mint`)** | `#34D399` | `#34D399` | Segmen Jasa servis pada Jalur PCB |
+| **Primary Ink (`text`)** | `#14181F` | `#EDF1F0` | Judul, nama barang, nominal utama |
+| **Secondary Ink (`textSecondary`)** | `#5B6472` | `#9BA8AB` | Metadata SKU, subjudul, label sekunder |
+| **Muted Ink (`caption`)** | `#646E7D` | `#899A9E` | Timestamp, label minor, terverifikasi WCAG AA >= 4.5:1 |
+| **Aman / Lunas (`success`)** | `#15803D` pada `#ECFDF3` | `#4ADE80` pada `rgba(74,222,128,0.12)` | Status stok aman & transaksi lunas |
+| **Menipis / Peringatan (`warning`)** | `#B45309` pada `#FEF3C7` | `#FBBF24` pada `rgba(251,191,36,0.12)` | Status stok menipis & peringatan |
+| **Habis / Hapus / Error (`danger`)** | `#B91C1C` pada `#FEE2E2` | `#F87171` pada `rgba(248,113,113,0.14)` | Status stok habis, tombol hapus, error |
 
-| Peran | Hex | Penggunaan & Kontras |
-| --- | --- | --- |
-| **Canvas (`bg`)** | `#F4F5F3` | Latar belakang utama seluruh layar |
-| **Card Surface (`surface`)** | `#FFFFFF` | Kartu konten dengan radius `22px` dan bayangan ambient halus |
-| **Input / Subtle Surface (`raised`)** | `#F1F3F2` | Track switch, chip nonaktif, garis pemisah tipis |
-| **Primary Brand (`teal` / `primary`)** | `#0E3A3B` | Hero Card Beranda, CTA utama, tab/filter aktif, checkbox terpilih (`12.45:1` dengan `#FFFFFF`) |
-| **Signature Accent (`copper`)** | `#E0892B` | Tombol Scan tengah, shutter & sudut viewfinder kamera, sorotan grafik aktif, rasio Sparepart |
-| **Primary Ink (`text`)** | `#14181F` | Judul, nama barang, nominal utama (`17.79:1` di `#FFFFFF`, `16.27:1` di `#F4F5F3`) |
-| **Secondary Ink (`textSecondary`)** | `#5B6472` | Metadata SKU, subjudul, label sekunder (`5.98:1` di `#FFFFFF`) |
-| **Muted Ink (`caption`)** | `#646E7D` | Label sekunder, timestamp, `Harga belum diisi` (`5.16:1` di `#FFFFFF`, `4.72:1` di `#F4F5F3`, lolos WCAG AA) |
-| **Aman / Lunas (`success`)** | `#15803D` pada `#ECFDF3` | Status stok aman dan transaksi lunas (`4.76:1`) |
-| **Menipis / Peringatan (`warning`)** | `#B45309` pada `#FEF3C7` | Status stok menipis dan peringatan (`4.51:1`) |
-| **Habis / Hapus / Error (`danger`)** | `#B91C1C` pada `#FEE2E2` | Status stok habis, hapus barang, pesan error (`5.30:1`; `6.47:1` dengan `#FFFFFF`) |
-| **Hero Split Mint (`mint`)** | `#34D399` | Rasio Jasa servis pada Hero Card (`6.48:1` di `#0E3A3B`) |
+### Tipografi Lokal & Format Data
 
-### Tipografi & Format Data
+Dibundle lokal di APK (`apps/mobile/assets/fonts/` + `android/app/src/main/assets/fonts/` + `res/font/albert_sans.xml`):
 
-- **Kapitalisasi**: Sentence case untuk seluruh judul, label form, tombol, dan tab. Singkatan baku (`HP`, `SKU`, `CSV`, `LCD`, `IMEI`, `QRIS`, `IC`) tetap kapital.
-- **Angka**: `fontVariant: ["tabular-nums"]` pada semua nominal Rupiah, jumlah stok, dan angka grafik.
-- **Format mata uang**: penuh dan konsisten (`Rp 258.000`, `Rp 25.000`) dengan pemisah ribuan otomatis pada input nominal.
+- **Display, Judul, Body & UI Controls:** `Albert Sans` (`400`, `500`, `600`, `700`), tracking ketat (`-0.02em`) untuk angka Omzet besar dan judul halaman.
+- **Kode Teknis:** `JetBrains Mono` (`500`) khusus untuk `SKU`, `Invoice`, kode model HP, dan `IMEI`.
+- **Kapitalisasi:** Sentence case untuk semua judul, label, tombol, dan tab (kecuali kode SKU dan singkatan baku: `HP`, `SKU`, `CSV`, `LCD`, `IMEI`, `QRIS`, `IC`).
+- **Angka:** `tabular-nums` wajib untuk seluruh nominal Rupiah, stok, dan angka grafik; format mata uang penuh (`Rp 258.000`).
 
-## 3. Visualisasi Data
+## 3. Tema Otomatis & Circular Reveal
 
-1. **Proportional Split Bar (Hero Card Beranda)**: batang horizontal 9px membagi Jasa servis (`#34D399`) dan Sparepart (`#E0892B`) dengan label persentase kiri-kanan.
-2. **Daily Pulse (Tactile Capsule Bars)**: grafik 7 hari (`Min`-`Sab`) dengan batang kapsul abu-abu (`#E2E5E3`) dan hari aktif menyala Copper Amber (`#E0892B`) beserta pill nominal di atasnya.
-3. **3-Segment Stock Health Bar**: batang horizontal 3 segmen (`Aman`, `Menipis`, `Habis`) dengan persentase dan legenda yang bisa diketuk untuk langsung menyaring tab `Stok`.
-4. **Empty State Ringkas**: saat transaksi `0`, sembunyikan grafik kosong dan tampilkan satu empty state dengan satu CTA utama.
+- **3 Mode Tema (Default `Otomatis`):** `Otomatis` (mengikuti sistem perangkat), `Terang`, dan `Gelap`.
+- **Lokasi kontrol:** tab **Toko -> Tampilan** (`Otomatis | Terang | Gelap` tepat di atas toggle `Mode kontras tinggi`).
+- **Animasi Circular Reveal:** meluas dari koordinat sentuh `(x, y)` hingga sudut terjauh layar dalam `420ms` (`cubic-bezier(0.22, 1, 0.36, 1)`), dan dilewati otomatis jika `prefers-reduced-motion` aktif.
 
-## 4. Navigasi & Spesifikasi Layar
+## 4. Tiga Visualisasi Data Khas Servis HP
 
-- **Root tabs** (`Beranda`, `Stok`, `Kenali perangkat`, `Transaksi`, `Toko`): tanpa tombol `<`, memakai floating pill bottom dock dengan tombol Scan tengah berwarna Copper Amber (`#E0892B`).
-- **Sub-halaman & formulir** (`Transaksi servis`, `Barang masuk`, `Barang keluar`, `Tambah/Edit sparepart`, `Kartu stok`, `Profil`, `Informasi toko`, `Akun teknisi`, `Laporan & ekspor`): menyembunyikan bottom dock, menampilkan header `< Judul`, dan memakai sticky footer untuk tombol simpan utama.
-- **Stok sparepart**: search bar + tombol sort, 2 pill dropdown 50/50 (`Semua kategori`, `Semua merek`), 1 baris chip status (`Semua`, `Aman`, `Menipis`, `Habis`), folder kategori accordion tanpa nested card, swipe kiri untuk `Edit`/`Hapus`, dan long-press atau menu `...` -> `Pilih untuk hapus` untuk bulk delete dengan soft-archive pengaman data kasir.
-- **Kenali perangkat**: live in-app camera langsung aktif dengan sudut bracket Copper Amber, kontrol Flash, Galeri, dan Shutter terintegrasi di viewfinder, pencarian kode manual inline, dan 2 pill ringkas (`Riwayat pindai`, `Catatan koreksi`).
-- **Toko & Profil**: hub `Toko` memakai kartu profil + grouped list rows dengan icon tile pastel (`Informasi toko`, `Laporan & ekspor`, `Jasa servis`, `Data pelanggan`, `Akun teknisi`) + blok `Sinkronisasi & data`. `Profil` memakai avatar Deep PCB Teal dengan ikon kamera Copper di sudut kanan bawah, kolom profil terbagi garis tipis, daftar `Keamanan & akun`, dan sticky footer `Simpan profil`.
+Seluruh grafik datar dan tajam tanpa *outer glow* / *neon bloom*, dan menghormati `prefers-reduced-motion`:
+
+1. **Hero Card (Jalur PCB & Titik Solder):** jalur Jasa servis (`#34D399`) vs Sparepart (`#E0892B`/`#ECA04B`) bertemu pada cincin solder yang bergeser halus `650ms` dengan pulsa sinyal `2.8s`.
+2. **Daily Pulse (Baut HP Berulir):** 7 baut vertikal (`Sen` sampai `Min`), hari aktif berwarna Copper dengan pill nominal sebaris di kanan atas judul, animasi ulir naik/turun `650ms` saat nilai berubah, serta putaran mikro saat diketuk.
+3. **Kesehatan Stok (Baterai HP 3 Sel):** bingkai baterai horizontal dengan kutub positif di kanan, 3 sel proporsional (`Aman`, `Menipis`, `Habis`), shimmer pengisian `3.2s` di sel hijau, dan segmen/legenda yang langsung menyaring tab Stok.
+4. **Empty State Ringkas:** saat transaksi `0`, sembunyikan grafik kosong dan tampilkan satu empty state bersih dengan satu CTA utama.

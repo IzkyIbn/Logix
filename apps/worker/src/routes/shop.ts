@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth, requireOwner, requireTrustedOrigin, shopIdOf } from "../lib/auth";
-import { base64ToBytes } from "../lib/crypto";
+import { base64ToBytes, detectImageMime } from "../lib/crypto";
 import { fail, id, now, parseJson, signedFileUrl } from "../lib/http";
 import { deletePhoto, putPhoto } from "../lib/photo-storage";
 import type { AppEnv } from "../types";
@@ -165,7 +165,6 @@ shopRoutes.post("/profile/photo", requireTrustedOrigin, async (c) => {
 
   if (contentType.includes("application/json")) {
     const input = await parseJson(c, photoJsonSchema);
-    mimeType = input.mimeType && /^image\/(jpeg|png|webp)$/i.test(input.mimeType) ? input.mimeType : "image/jpeg";
     try {
       bytes = base64ToBytes(input.imageBase64);
     } catch {
@@ -179,9 +178,11 @@ shopRoutes.post("/profile/photo", requireTrustedOrigin, async (c) => {
     if (!(file instanceof File)) fail(422, "FILE_REQUIRED", "Pilih foto profil terlebih dulu.");
     if (file.size > 8 * 1024 * 1024) fail(413, "FILE_TOO_LARGE", "Ukuran foto profil maksimal 8 MB.");
     if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) fail(415, "UNSUPPORTED_IMAGE", "Gunakan foto JPG, PNG, atau WebP.");
-    mimeType = file.type;
     bytes = new Uint8Array(await file.arrayBuffer());
   }
+  const detectedMime = detectImageMime(bytes);
+  if (!detectedMime) fail(415, "UNSUPPORTED_IMAGE", "Format isi foto profil tidak valid. Gunakan JPG, PNG, atau WebP asli.");
+  mimeType = detectedMime;
 
   const user = c.get("user");
   const key = `profile_${user.id}_${id()}.${extensionFor(mimeType)}`;

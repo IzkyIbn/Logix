@@ -14,6 +14,8 @@ apps/mobile/android/
 *.key
 *.mobileprovision
 *.orig.*
+*.apk
+*.aab
 .env*
 !.env.example
 .data/
@@ -30,8 +32,13 @@ apps/worker/dist/
 coverage/
 .DS_Store
 *.log
-.claude/settings.local.json
-.codex/config.local.toml
-.bikinpakeai/pending.json
-.bikinpakeai/summaries.json
-.bikinpakeai/attachments/
+# Local agent workspace state and installed third-party skills (kept locally for Antigravity Desktop).
+.bikinpakeai/
+.agents/skills/*
+!.agents/skills/phone-vision-ai/
+.agent/
+.claude/
+.codex/
+.cursor/
+.vscode/
+.mcp.json

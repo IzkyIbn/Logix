@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import type { ExpoConfig } from "expo/config";
-import starter from "../../starter.config.json";
 
 const appId = "com.logix.kyy";
 
@@ -28,11 +27,11 @@ function devApiPort() {
 }
 
 export default (): ExpoConfig => ({
-  name: starter.name,
-  slug: starter.id,
-  version: "1.2.0",
+  name: "Logix",
+  slug: "logix",
+  version: "1.2.1",
   platforms: ["ios", "android"],
-  scheme: starter.scheme,
+  scheme: "logix",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   userInterfaceStyle: "automatic",
