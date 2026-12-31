@@ -318,7 +318,7 @@ export const logixApi = {
     const imageBase64 = await readLocalFileBase64(file);
     return apiFetch<{ data: ScanResultDto }>("/api/scans", {
       method: "POST",
-      timeoutMs: 45_000,
+      timeoutMs: 65_000,
       body: {
         imageBase64,
         mimeType: guessMimeType(file.uri, file.mimeType, "image/jpeg"),

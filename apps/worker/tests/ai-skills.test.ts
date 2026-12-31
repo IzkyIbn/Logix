@@ -33,6 +33,18 @@ test("OCR camera text skill extracts spaced Postel codes and implied lens counts
 
   const quad = extractCameraTextClues("48MP AI QUAD CAMERA");
   assert.equal(quad.impliedLensCount, 4);
+
+  const modern = extractCodesFromText(
+    "Model: 2312DRA50G | 25028RN03A | KJ5 | A665L | I2302 | ALI-NX1 | Tipe: 1904 | Tahun 2024",
+  );
+  assert.ok(modern.includes("2312DRA50G"));
+  assert.ok(modern.includes("25028RN03A"));
+  assert.ok(modern.includes("KJ5"));
+  assert.ok(modern.includes("A665L"));
+  assert.ok(modern.includes("I2302"));
+  assert.ok(modern.includes("ALI-NX1"));
+  assert.ok(modern.includes("1904"));
+  assert.equal(modern.includes("2024"), false, "Plain year must not be extracted as a model code");
 });
 
 test("Shop memory skill generates confusion warnings scoped to the selected brand", () => {
@@ -138,6 +150,14 @@ test("Dual-brain ensemble merges OCR across both models, boosts consensus guesse
   assert.ok(merged.freeModelGuesses?.[0].name === "OPPO A31");
   assert.ok((merged.freeModelGuesses?.[0].confidence ?? 0) >= 0.8);
   assert.ok(merged.freeModelGuesses?.[0].reason?.includes("Sepakat 2 AI"));
+
+  // Disagreement on rear fingerprint presence defers to Stage 2 (null) instead of forcing a false hard veto.
+  const fpConflict = mergeEnsembleObservations(
+    { ...gemma4, fingerprintPosition: "tengah_atas" },
+    { ...llama4, fingerprintPosition: "tidak_ada" },
+  );
+  assert.equal(fpConflict.merged.fingerprintPosition, null);
+  assert.ok(fpConflict.disagreements.some((d) => d.includes("sidik jari belakang")));
 });
 
 test("Quota error detector, non-deprecated fallback list, and adaptive dual-brain work as designed", async () => {

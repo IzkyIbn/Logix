@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Image,
   Keyboard,
   Modal,
@@ -31,6 +32,13 @@ import {
   X,
   Zap,
 } from "lucide-react-native";
+import {
+  AnimatedReveal,
+  PRECISION_EASE,
+  ScalePressable,
+  useReducedMotion,
+} from "@/components/logix/design-widgets";
+import { buildAppRoute, useRootTabs } from "@/components/logix/root-tabs-context";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
   BodyText,
@@ -92,10 +100,7 @@ const POPULAR_BRAND_CHOICES = [
   "ZTE",
 ] as const;
 
-const route = (screen: string, params?: Record<string, string>) => ({
-  pathname: "/[screen]" as const,
-  params: { screen, ...params },
-});
+const route = (screen: string, params?: Record<string, string>) => buildAppRoute(screen, params);
 
 function prettyFeature(value: string) {
   const labels: Record<string, string> = {
@@ -127,6 +132,7 @@ export function ScanCameraScreen() {
   const queryClient = useQueryClient();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
+  const rootTabs = useRootTabs();
   const keyboardScroll = useKeyboardScroll();
   const cameraRef = useRef<CameraView>(null);
   const manualCodeInputRef = useRef<TextInputRef>(null);
@@ -135,6 +141,9 @@ export function ScanCameraScreen() {
   const [focusing, setFocusing] = useState(false);
   const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
   const [torchOn, setTorchOn] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const [focusScale] = useState(() => new Animated.Value(1));
+  const [focusOpacity] = useState(() => new Animated.Value(0));
   const focusPulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusRingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -160,14 +169,23 @@ export function ScanCameraScreen() {
     compatibleSpareparts: SparepartDto[];
   } | null>(null);
 
-  const isScanRoute = pathname.includes("scan-camera");
+  const isScanRoute = rootTabs.inHost
+    ? rootTabs.isHostFocused && rootTabs.activeTab === "scan-camera"
+    : pathname.includes("scan-camera");
   const liveCameraActive = Boolean(isScanRoute && permission?.granted && !photo);
 
   useEffect(() => {
+    if (!isScanRoute) return;
     if (permission && !permission.granted && permission.canAskAgain) {
       void requestPermission();
     }
-  }, [permission, requestPermission]);
+  }, [isScanRoute, permission, requestPermission]);
+
+  useEffect(() => {
+    if (!rootTabs.inHost) return;
+    rootTabs.setSwipeLocked("scan-add-modal", addModelOpen);
+    return () => rootTabs.setSwipeLocked("scan-add-modal", false);
+  }, [addModelOpen, rootTabs]);
 
   useEffect(() => {
     return () => {
@@ -179,7 +197,30 @@ export function ScanCameraScreen() {
   function triggerRefocus(point?: { x: number; y: number }) {
     if (focusPulseTimer.current) clearTimeout(focusPulseTimer.current);
     if (focusRingTimer.current) clearTimeout(focusRingTimer.current);
-    if (point) setFocusPoint(point);
+    if (point) {
+      setFocusPoint(point);
+      if (reducedMotion) {
+        focusScale.setValue(1);
+        focusOpacity.setValue(1);
+      } else {
+        focusScale.setValue(1.28);
+        focusOpacity.setValue(0.95);
+        Animated.sequence([
+          Animated.timing(focusScale, {
+            toValue: 1,
+            duration: 190,
+            easing: PRECISION_EASE,
+            useNativeDriver: true,
+          }),
+          Animated.delay(480),
+          Animated.timing(focusOpacity, {
+            toValue: 0,
+            duration: 240,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
+    }
     setFocusing(true);
     // Briefly pulse focus lock then return to continuous autofocus ("off" in expo-camera) to force a fresh AF sweep.
     setFocusMode("on");
@@ -366,6 +407,7 @@ export function ScanCameraScreen() {
       });
       setLastScanResult({ ...scanResult, localPhotoUri: file.uri });
       await queryClient.invalidateQueries({ queryKey: ["scan-history"] });
+      resetCapturedPhoto();
       router.push(route("scan-result", { scanId: scanResult.scanLogId }));
     } catch (error) {
       Alert.alert("Pindai gagal diproses", errorMessage(error));
@@ -436,7 +478,7 @@ export function ScanCameraScreen() {
             />
 
             {focusPoint ? (
-              <View
+              <Animated.View
                 pointerEvents="none"
                 style={[
                   styles.focusReticle,
@@ -444,6 +486,8 @@ export function ScanCameraScreen() {
                     borderColor: palette.copper,
                     left: Math.max(16, focusPoint.x - 28),
                     top: Math.max(16, focusPoint.y - 28),
+                    opacity: focusOpacity,
+                    transform: [{ scale: focusScale }],
                   },
                 ]}
               />
@@ -452,8 +496,8 @@ export function ScanCameraScreen() {
             <View style={styles.vfTopRow} pointerEvents="box-none">
               <View style={styles.vfTopSpacer} />
               <View style={styles.vfPromptPill}>
-                <Text style={styles.vfPromptText}>
-                  {focusing ? "Memfokuskan kamera..." : "Arahkan kamera ke punggung HP"}
+                <Text style={styles.vfPromptText} numberOfLines={1}>
+                  {focusing ? "Memfokuskan..." : "Arahkan ke punggung HP"}
                 </Text>
               </View>
               <TouchableOpacity
@@ -492,8 +536,8 @@ export function ScanCameraScreen() {
                 <Text style={styles.galleryPillText}>Galeri</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                activeOpacity={0.85}
+              <ScalePressable
+                scaleTo={0.9}
                 accessibilityRole="button"
                 accessibilityLabel="Ambil foto punggung HP"
                 disabled={capturing || uploading}
@@ -503,7 +547,7 @@ export function ScanCameraScreen() {
                 <View style={[styles.shutterInner, { backgroundColor: palette.copper }]}>
                   {capturing ? <ActivityIndicator size="small" color={palette.onCopper} /> : null}
                 </View>
-              </TouchableOpacity>
+              </ScalePressable>
 
               <View style={styles.vfBottomSpacer} />
             </View>
@@ -535,8 +579,9 @@ export function ScanCameraScreen() {
       </View>
 
       {photo ? (
-        <Card>
-          <SectionTitle title="Pilih merek HP" />
+        <AnimatedReveal distance={10} duration={200}>
+          <Card>
+            <SectionTitle title="Pilih merek HP" />
           <View style={styles.wrapRow}>
             {POPULAR_BRAND_CHOICES.map((brand) => (
               <Chip
@@ -640,20 +685,23 @@ export function ScanCameraScreen() {
             keyboardScrollOffset={96}
           />
 
-          <Button
-            label={
-              selectedBrand && selectedBrand !== "Tidak tahu"
-                ? `Deteksi HP ${selectedBrand} (${totalPhotos} foto)`
-                : `Deteksi tipe HP (${totalPhotos} foto)`
-            }
-            icon={ScanLine}
-            pill
-            fullWidth
-            loading={uploading}
-            disabled={!selectedBrand}
-            onPress={() => void submitScan(photo, selectedBrand)}
-          />
-        </Card>
+            <Button
+              label={
+                !selectedBrand
+                  ? "Pilih merek HP dulu"
+                  : selectedBrand !== "Tidak tahu"
+                    ? `Deteksi HP ${selectedBrand} (${totalPhotos} foto)`
+                    : `Deteksi tipe HP (${totalPhotos} foto)`
+              }
+              icon={ScanLine}
+              pill
+              fullWidth
+              loading={uploading}
+              disabled={!selectedBrand}
+              onPress={() => void submitScan(photo, selectedBrand)}
+            />
+          </Card>
+        </AnimatedReveal>
       ) : null}
 
       <Card style={styles.manualCard}>
@@ -688,14 +736,32 @@ export function ScanCameraScreen() {
             onPress={() => void lookupCode()}
             style={[
               styles.copperSearchBtn,
-              { backgroundColor: palette.copper },
-              (codeInput.trim().length < 2 || lookingUp) && { opacity: 0.45 },
+              codeInput.trim().length < 2 || lookingUp
+                ? {
+                    backgroundColor: palette.isDark ? "#182427" : "#E8EBE8",
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                  }
+                : { backgroundColor: palette.copper },
             ]}
           >
             {lookingUp ? (
-              <ActivityIndicator size="small" color={palette.onCopper} />
+              <ActivityIndicator
+                size="small"
+                color={palette.isDark ? "#647478" : "#646E7D"}
+              />
             ) : (
-              <Search size={20} color={palette.onCopper} strokeWidth={2.3} />
+              <Search
+                size={20}
+                color={
+                  codeInput.trim().length < 2
+                    ? palette.isDark
+                      ? "#647478"
+                      : "#7A8491"
+                    : palette.onCopper
+                }
+                strokeWidth={2.3}
+              />
             )}
           </TouchableOpacity>
         </View>
@@ -1359,7 +1425,7 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
           </Card>
 
           <View style={styles.actions}>
-            <Button label="Pindai lagi" icon={Camera} variant="secondary" compact pill onPress={() => router.push(route("scan-camera"))} />
+            <Button label="Pindai lagi" icon={Camera} variant="secondary" compact pill onPress={() => router.replace(route("scan-camera"))} />
             <Button label="Riwayat pindai" icon={History} variant="ghost" compact pill onPress={() => router.push(route("scan-history"))} />
           </View>
         </>

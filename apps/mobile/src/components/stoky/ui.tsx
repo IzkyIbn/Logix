@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertCircle, Eye, EyeOff, Inbox, RefreshCw, type LucideIcon } from "lucide-react-native";
+import { ScalePressable, SheetEnterView } from "@/components/logix/design-widgets";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import {
   KeyboardAwareScrollView,
@@ -183,18 +184,20 @@ export function Button({
             : palette.border;
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
+    <ScalePressable
+      scaleTo={0.97}
+      containerStyle={fullWidth ? styles.buttonFullWidth : styles.buttonNoShrink}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.button,
         compact && styles.buttonCompact,
         pill && styles.buttonPill,
         fullWidth ? styles.buttonFullWidth : styles.buttonNoShrink,
         { backgroundColor: bg, borderColor: border },
+        pressed && !isDisabled && styles.pressedFade,
         isDisabled && styles.disabled,
       ]}
     >
@@ -209,7 +212,7 @@ export function Button({
       >
         {label}
       </Text>
-    </TouchableOpacity>
+    </ScalePressable>
   );
 }
 
@@ -279,9 +282,15 @@ export function Chip({
     </View>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={chipStyle}>
+    <ScalePressable
+      scaleTo={0.95}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={chipStyle}
+    >
       {content}
-    </Pressable>
+    </ScalePressable>
   ) : (
     <View style={chipStyle}>{content}</View>
   );
@@ -640,7 +649,7 @@ export function ModalKeyboardFrame({ children }: { children: ReactNode }) {
             style={styles.modalKeyboardTapCatch}
           >
             <Animated.View style={{ transform: [{ translateY: modalLift }] }}>
-              {children}
+              <SheetEnterView distance={14}>{children}</SheetEnterView>
             </Animated.View>
           </Pressable>
         </KeyboardAwareScrollView>
@@ -749,6 +758,7 @@ const styles = StyleSheet.create({
   buttonFullWidth: {
     width: "100%",
   },
+  pressedFade: { opacity: 0.88 },
   disabled: { opacity: 0.45 },
   buttonText: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700", includeFontPadding: false },
   buttonTextCompact: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", includeFontPadding: false },

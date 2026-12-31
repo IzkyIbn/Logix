@@ -5,7 +5,9 @@ import {
   buildVerifiedExactCodeReason,
   deriveHardwareProfile,
   evaluateModelPhysics,
+  isOcrCodePhysicallyCompatible,
   normalizeFingerprint,
+  normalizeLayout,
   rankVisualCandidates,
   reconcileExactCodeFeatures,
   sanitizeBackOnlyObservations,
@@ -497,4 +499,150 @@ test("freeModelGuesses breaks twin ties cleanly instead of falling back to alpha
   };
   const ranked = rankVisualCandidates(features, vivoCatalog, vMap, vCodes, [], [], "Vivo");
   assert.equal(ranked[0].id, "model-vivo-y15s");
+});
+
+test("isOcrCodePhysicallyCompatible rejects 1-digit OCR misread onto wrong camera count while accepting matching hardware", () => {
+  const oppoA18 = oppoCatalog.find((m) => m.model_name === "A18")!;
+  const oppoReno10 = oppoCatalog.find((m) => m.model_name === "Reno 10 5G")!;
+  assert.ok(oppoA18);
+  assert.ok(oppoReno10);
+
+  const a18Features: Features = {
+    cameraVisible: true,
+    cameraCount: 2,
+    cameraLayout: "2-vertikal",
+    cameraShape: "pil",
+    cameraStyle: "two_big_rings",
+    lensSizePattern: "semua_sama",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.25,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "flat",
+    backFinish: "matte",
+    detectedBrand: "OPPO",
+    detectedCode: "CPH2531",
+    detectedModelName: null,
+    ocrText: "Tipe: CPH2531",
+    visualReasoning: null,
+    rankedCandidates: [],
+  };
+
+  const wrongHit = isOcrCodePhysicallyCompatible(a18Features, oppoReno10);
+  assert.equal(wrongHit.compatible, false);
+  assert.ok(wrongHit.reason?.includes("lensa"));
+
+  const rightHit = isOcrCodePhysicallyCompatible(a18Features, oppoA18);
+  assert.equal(rightHit.compatible, true);
+});
+
+test("physics scoring is rotation-invariant for corner cameras and color/finish-invariant across colorways", () => {
+  const oppoA18 = oppoCatalog.find((m) => m.model_name === "A18")!;
+  const redmi9Model = POPULAR_PHONE_MODELS.find((m) => m.modelName === "Redmi 9")!;
+  const redmi9: ModelRow = {
+    id: `model-${redmi9Model.seedKey}`,
+    brand: redmi9Model.brand,
+    model_name: redmi9Model.modelName,
+    release_year: redmi9Model.releaseYear,
+    camera_count: redmi9Model.cameraCount,
+    camera_layout: redmi9Model.cameraLayout,
+    camera_shape: redmi9Model.cameraShape,
+    camera_position: redmi9Model.cameraPosition,
+    camera_module_width_ratio: redmi9Model.cameraModuleWidthRatio,
+    flash_position: redmi9Model.flashPosition,
+    has_back_fingerprint_sensor: redmi9Model.hasBackFingerprintSensor ? 1 : 0,
+    fingerprint_position: redmi9Model.fingerprintPosition,
+    correction_count: 0,
+  };
+
+  const baseA18: Features = {
+    cameraVisible: true,
+    cameraCount: 2,
+    cameraLayout: "2-vertikal",
+    cameraShape: "pil",
+    cameraStyle: "two_big_rings",
+    lensSizePattern: "semua_sama",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.25,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "flat",
+    backFinish: "matte",
+    detectedBrand: "OPPO",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: null,
+    visualReasoning: null,
+    rankedCandidates: [],
+  };
+
+  const upright = evaluateModelPhysics(baseA18, oppoA18, [], []);
+  const rotated90 = evaluateModelPhysics({ ...baseA18, cameraPosition: "kanan_atas" }, oppoA18, [], []);
+  const glossyVariant = evaluateModelPhysics({ ...baseA18, backFinish: "glossy" }, oppoA18, [], []);
+
+  assert.equal(upright.contradictions.length, 0);
+  assert.equal(rotated90.score, upright.score, "90-degree rotated corner camera must score identically to upright");
+  assert.equal(rotated90.contradictions.length, 0);
+  assert.ok(Math.abs(glossyVariant.score - upright.score) <= 0.05, "different colorway finish should not distort physics score");
+
+  const redmi9Eval = evaluateModelPhysics(
+    {
+      ...baseA18,
+      cameraCount: 4,
+      cameraLayout: "4-vertikal",
+      cameraShape: "persegi_panjang",
+      cameraStyle: "center_circle",
+      cameraPosition: "tengah_atas",
+      fingerprintPosition: "tengah_atas",
+      frameEdge: "curved",
+      detectedBrand: "Xiaomi / Redmi",
+    },
+    redmi9,
+    [],
+    [],
+  );
+  assert.equal(redmi9Eval.hardContradictions, 0);
+  assert.ok(redmi9Eval.score >= 0.80, `Redmi 9 center pill-in-halo should score >= 0.80, got ${redmi9Eval.score}`);
+
+  // Stage-2 visually confirmed 'possible' twins (OPPO A18/A38) must never be demoted below unverified mismatches
+  // when a VLM describes the vertical dual-ring accent strip as slim_pill_vertical.
+  const rankedA18 = rankVisualCandidates(
+    {
+      ...baseA18,
+      cameraShape: "pil",
+      cameraStyle: "slim_pill_vertical",
+      lensSizePattern: "2_ring_besar",
+      verifierRan: true,
+      rankedCandidates: [
+        { id: "model-oppo-a18", confidence: 0.65, verdict: "possible", reason: "2 ring besar vertikal cocok A18/A38" },
+        { id: "model-oppo-a38", confidence: 0.65, verdict: "possible", reason: "kembar fisik A18" },
+      ],
+    },
+    oppoCatalog,
+    modelById,
+    codeByModel,
+    [],
+    [],
+    "OPPO",
+  );
+  assert.ok(
+    ["model-oppo-a18", "model-oppo-a38"].includes(rankedA18[0].id),
+    `Expected A18/A38 at rank 1, got ${rankedA18[0].id} (${rankedA18[0].score})`,
+  );
+  assert.ok(rankedA18[0].score >= 0.50, `Expected A18/A38 score >= 0.50, got ${rankedA18[0].score}`);
+
+  // Layout normalization and sanitization must not map 3-lens vertical descriptions to 2-horizontal.
+  assert.equal(normalizeLayout("3 vertikal dengan strip horizontal"), "3-vertikal");
+  assert.equal(normalizeLayout("1 besar 2 kecil sejajar horizontal"), null);
+  const sanitized3Lens = sanitizeBackOnlyObservations(
+    {
+      ...baseA18,
+      cameraCount: 3,
+      cameraLayout: "2-horizontal",
+      cameraShape: "persegi_panjang",
+      cameraStyle: "rectangular_island",
+    },
+    false,
+  );
+  assert.equal(sanitized3Lens.cameraLayout, null);
 });

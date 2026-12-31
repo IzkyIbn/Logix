@@ -102,6 +102,29 @@ describe("apiFetch", () => {
     expect(observer).not.toHaveBeenCalled();
   });
 
+  it("does not mark the device offline when a slow request hits timeout", async () => {
+    jest.useFakeTimers();
+    const observer = jest.fn();
+    setNetworkObserver(observer);
+    fetchMock.mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+
+    try {
+      const promise = apiFetch("/api/scans", { method: "POST", timeoutMs: 200 }).catch((caught) => caught);
+      await jest.advanceTimersByTimeAsync(250);
+      const error = await promise;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+      expect(observer).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("uploads CSV import preview as JSON base64 after reading the local file URI (Expo SDK 58 fetch compatible)", async () => {
     const csvText = "SKU,Nama,Kategori,Stok,Modal,Jual\nSKU-01,LCD A57,LCD,2,100000,150000\n";
     fetchMock

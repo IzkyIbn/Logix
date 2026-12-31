@@ -109,6 +109,8 @@ before(async () => {
       "APP_ORIGIN:logix://",
       "--var",
       "ENVIRONMENT:development",
+      "--var",
+      "AI_GATEWAY_ID:",
     ],
     { cwd: workerDir, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] },
   );

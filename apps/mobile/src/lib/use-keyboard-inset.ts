@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
-  Easing,
   Keyboard,
   Platform,
   type KeyboardEvent,
   type LayoutChangeEvent,
   type ScaledSize,
 } from "react-native";
-import { useReducedMotion } from "@/components/logix/design-widgets";
+import { PRECISION_EASE, useReducedMotion } from "@/components/logix/design-widgets";
 
 let trackedWindowWidth = 0;
 let trackedFullWindowHeight = 0;
@@ -162,7 +161,7 @@ export function useKeyboardInset(options?: { topOffset?: number }) {
       anim = Animated.timing(animatedInset, {
         toValue: androidInset,
         duration,
-        easing: Easing.out(Easing.cubic),
+        easing: PRECISION_EASE,
         useNativeDriver: false,
       });
       anim.start();
@@ -192,13 +191,13 @@ export function useKeyboardInset(options?: { topOffset?: number }) {
       Animated.timing(progress, {
         toValue: visible ? 1 : 0,
         duration,
-        easing: Easing.out(Easing.cubic),
+        easing: PRECISION_EASE,
         useNativeDriver: true,
       }),
       Animated.timing(navCollapse, {
         toValue: visible ? 0 : 1,
         duration,
-        easing: Easing.out(Easing.cubic),
+        easing: PRECISION_EASE,
         useNativeDriver: false,
       }),
     ]);

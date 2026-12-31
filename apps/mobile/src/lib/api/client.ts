@@ -91,7 +91,9 @@ export async function apiFetch<T>(
     if (err instanceof Error && /Unsupported (FormDataPart|BodyInit)/i.test(err.message)) {
       throw new ApiError(400, "CLIENT_REQUEST_ERROR", "Format file atau permintaan tidak didukung perangkat.");
     }
-    networkObserver?.(false);
+    if (!timedOut) {
+      networkObserver?.(false);
+    }
     throw new ApiError(
       0,
       "NETWORK_ERROR",

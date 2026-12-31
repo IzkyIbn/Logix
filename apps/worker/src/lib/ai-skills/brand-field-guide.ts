@@ -28,11 +28,11 @@ const BRAND_GUIDES: Record<string, string> = {
     "  * Y30: pulau persegi panjang 4 lensa bentuk L kiri atas + sidik jari belakang tengah.",
     "- Bodi MELENGKUNG + TANPA SIDIK JARI BELAKANG:",
     "  * Y91c: 1 lensa tunggal pil sempit kiri atas + flash di bawah, tanpa sidik jari belakang.",
-    "  * Y12s / Y15s: pulau kamera GELAP KOMPAK kiri atas dengan 2 lensa vertikal + flash di dalam pulau, TANPA strip perak bawah (Y15s sering bertekstur garis halus/ribbed), sidik jari samping.",
+    "  * Y12s / Y15s: pulau kamera HITAM KOMPAK kecil (hampir kotak/persegi panjang pendek) kiri atas berisi 2 lensa berukuran sedang sejajar vertikal + flash mini di dalam sudut pulau, TANPA strip perak bawah dan TANPA 2 ring kamera raksasa menonjol (Y15s sering bertekstur garis horizontal halus/ribbed), sidik jari samping.",
     "  * Y20 / Y20s: pulau persegi panjang vertikal ramping dengan 3 lensa vertikal + flash di bawah dalam pulau, sidik jari samping.",
-    "  * Y21 / Y21s / Y33s: ciri khas sangat jelas yaitu pulau persegi panjang gelap vertikal dengan STRIP PERAK HORIZONTAL di bagian bawah pulau (tempat flash + tulisan '1:1.8-2.4 ASPH'), dan tulisan '50MP 24-26 mm' di kanan atas modul pada Y21s/Y33s, bodi melengkung kilap, sidik jari samping.",
+    "  * Y21 / Y21s / Y33s: ciri khas sangat jelas yaitu pulau persegi panjang gelap vertikal (1 lensa utama besar di atas + 2 lensa kecil di tengah) dengan STRIP PERAK HORIZONTAL di bagian bawah pulau (tempat flash + tulisan '1:1.8-2.4 ASPH'), dan tulisan '50MP 24-26 mm' di kanan atas modul pada Y21s/Y33s, bodi melengkung kilap, sidik jari samping.",
     "- Bodi KOTAK PINGGIR RATA (flat edge) + TANPA SIDIK JARI BELAKANG:",
-    "  * Y16 / Y17s / Y18 / Y19s / Y27 / Y28 / Y29: bodi datar, 2 ring kamera besar vertikal di atas panel persegi panjang kilap kiri atas, sidik jari samping.",
+    "  * Y16 / Y17s / Y18 / Y19s / Y27 / Y28 / Y29: bodi datar, 2 RING KAMERA RAKSASA bulat menonjol besar vertikal di atas panel persegi panjang kilap kiri atas dengan flash di sampingnya (SANGAT berbeda dari pulau hitam kecil rata milik Y15s/Y12s!), sidik jari samping.",
     "  * Y22 / Y27s / Y35 / Y36: bodi datar kotak, pulau kotak besar berisi 2 RING KAMERA SANGAT BESAR vertikal sama ukuran + flash di kanan dalam pulau (TIDAK punya strip flash perak bawah seperti Y21s!), sidik jari samping.",
     "  * Y100 / V27 / V29 / V30 / V30e / V40 / V40 Lite / V50 / iQOO Z9 5G: sidik jari DI LAYAR (in-display), tanpa jack 3.5mm (V27/V29/V30/V40/V40 Lite/V50 punya ring Aura Light; V30e modul LINGKARAN besar kiri atas; V40/V50 modul pil oval vertikal ZEISS; S1 Pro modul kotak belah ketupat tengah atas).",
     "  * Y03 / Y03t: bodi datar, 2 lensa vertikal langsung tanpa pulau lebar (pil ramping) + flash di kanan, tanpa sidik jari.",
@@ -62,7 +62,7 @@ const BRAND_GUIDES: Record<string, string> = {
     "- Lensa menonjol langsung TANPA pulau modul (frameless rings) + flash di kanan + tanpa sidik jari belakang:",
     "  * 2 lensa vertikal frameless: Galaxy A04, A04e, A05 (tanpa FP), A06 (sidik jari samping).",
     "  * 3 lensa vertikal frameless: Galaxy A04s, A05s, A14, A15, A16, A24, A25 5G, M14 5G, M15 5G (sidik jari samping); Galaxy A34 5G, A35 5G, A54 5G, A55 5G, S23 FE, S24 (sidik jari DI LAYAR / in-display, tanpa jack 3.5mm).",
-    "  * 4 lensa frameless (3 besar vertikal + kecil & flash kanan): Galaxy A13 (sidik jari samping), Galaxy A32 4G (sidik jari DI LAYAR), Galaxy S24 Ultra (sidik jari DI LAYAR, bodi kotak tajam).",
+    "  * 4 lensa frameless (3 lensa besar vertikal di kiri + kolom kanan berisi lensa kecil ke-4 dan flash): CEK URUTAN KOLOM KANAN! Galaxy A13 = LENSA KECIL KE-4 DI KANAN ATAS dan LED FLASH DI BAWAHNYA (sidik jari samping). Galaxy A32 4G = LED FLASH DI KANAN ATAS dan LENSA KECIL KE-4 DI BAWAHNYA (sidik jari di layar). Galaxy S23/S24/S25 Ultra = bodi kotak siku tajam + 3 besar kiri + 2 kanan.",
     "- Pulau PIL OVAL VERTIKAL menyatu (3 lensa dalam satu pulau pil kiri atas): Galaxy A26 5G (sidik jari samping), Galaxy A36 5G & A56 5G (sidik jari DI LAYAR, tanpa jack), Galaxy S21 FE (sidik jari DI LAYAR).",
     "- Pulau KOTAK 2x2 kiri atas (tanpa sidik jari belakang): Galaxy A12, A22, M12, M22 (4 lensa kotak + flash di bawah pulau), A03 (2 lensa dalam kotak).",
     "- Pulau persegi panjang 4 lensa bentuk L kiri atas: Galaxy A23 (sidik jari samping); Galaxy A33 5G, A51, A52, A53 5G, A73 5G (sidik jari DI LAYAR); Galaxy A21s (ADA sidik jari belakang tengah).",
@@ -81,8 +81,8 @@ const BRAND_GUIDES: Record<string, string> = {
 
   infinix: [
     "PANDUAN FISIK KHUSUS INFINIX (INDONESIA):",
-    "- Pulau kamera SEGI DELAPAN / KOTAK BERSUDUT MIRING metalik 2025 (bukan 3 ring boba!) dengan 2 lensa kotak-membulat vertikal kiri + sensor pil di bawahnya + lensa kanan atas & flash horizontal kanan, bodi datar matte, sidik jari DI LAYAR: Note 50 / Note 50 Pro.",
-    "- Bodi datar + 3 ring bulat besar ala boba segitiga di pulau kotak besar: Smart 8, Smart 9, Hot 40, Hot 40i, Hot 40 Pro, Note 30, Note 30 Pro (sidik jari samping); Note 40, Note 40 Pro (sidik jari DI LAYAR); GT 20 Pro (desain Cyber Mecha LED belakang + sidik jari DI LAYAR).",
+    "- Note 50 / Note 50 Pro (2025): pulau kamera SEGI DELAPAN / KOTAK BERSUDUT MIRING (chamfered octagonal) metalik khas dengan 2 lensa kotak-membulat besar di kiri + 1 sensor pil horizontal di kiri bawah + 1 lensa kotak-membulat kecil di kanan atas + LED flash horizontal di kanan tengah (SANGAT berbeda dari 3 ring bulat boba milik Note 40 / Hot 40!), bodi datar, sidik jari DI LAYAR.",
+    "- Bodi datar + 3 ring bulat besar ala boba segitiga di pulau kotak besar: Smart 8, Smart 9, Hot 40, Hot 40i, Hot 40 Pro, Note 30, Note 30 Pro (sidik jari samping); Note 40, Note 40 Pro (3 ring bulat boba segitiga, BUKAN segi delapan!, sidik jari DI LAYAR); GT 20 Pro (desain Cyber Mecha LED belakang + sidik jari DI LAYAR).",
     "- Bodi datar + 2-3 lensa vertikal kiri atas: Hot 30, Hot 30i, Hot 50, Hot 50i (sidik jari samping); Hot 50 Pro / Hot 50 Pro+ (3 lensa vertikal ramping, sidik jari DI LAYAR).",
     "- Sidik jari belakang tengah (bodi melengkung): Smart 5, Smart 6, Hot 9 Play, Hot 10 Play, Hot 11 Play, Hot 12 Play, Hot 20i.",
     "- Sidik jari di DALAM modul kamera kotak lebar: Smart 7.",
@@ -91,7 +91,7 @@ const BRAND_GUIDES: Record<string, string> = {
   tecno: [
     "PANDUAN FISIK KHUSUS TECNO (INDONESIA):",
     "- Sidik jari di dalam modul kotak lebar: Spark Go 2023.",
-    "- Bodi datar + 3 ring bulat besar segitiga ala boba (2 lensa kiri + 1 ring flash besar kanan) dalam pulau kotak: Spark Go 2024, Spark 10C, Spark 10 Pro (sering bertuliskan '50MP AI CAMERA' & 'TECNO SPARK'), Spark 20, Spark 20C (sidik jari samping), Pova 6 (desain mecha LED, sidik jari DI LAYAR). Spark Go 1: pulau kotak 2 lensa vertikal + sidik jari samping.",
+    "- Bodi datar + 3 ring bulat besar segitiga ala boba (2 lensa kiri + 1 ring flash besar kanan) dalam pulau kotak: Spark 10 Pro (ciri pembeda: ada titik sensor kecil tambahan di pojok kanan atas DI ATAS ring flash + tulisan '50MP AI CAMERA' di kanan bawah modul + teks vertikal 'TECNO SPARK'), Spark 10, Spark 10C, Spark 20, Spark 20C, Spark Go 2024 (sidik jari samping), Pova 6 (desain mecha LED, sidik jari DI LAYAR). Spark Go 1: pulau kotak 2 lensa vertikal + sidik jari samping.",
     "- Modul LINGKARAN BESAR tengah atas: Spark 30C (2 lensa, sidik jari samping), Camon 30 (3 lensa, sidik jari DI LAYAR).",
     "- Pulau persegi panjang futuristik: Pova 5 (2 lensa, sidik jari samping), Camon 20 (3 lensa segitiga, sidik jari DI LAYAR).",
   ].join("\n"),
@@ -116,9 +116,13 @@ const BRAND_GUIDES: Record<string, string> = {
   ].join("\n"),
 };
 
+const COLOR_ROTATION_RULE =
+  "ATURAN ANTI-WARNA & ORIENTASI: Setiap tipe HP punya banyak varian warna (hitam, putih, biru, hijau, emas, ungu, pink) dan pencahayaan berbeda; ABAIKAN warna bodi sepenuhnya. Jika foto miring 90/180 derajat, baca arah lensa dan posisi kamera relatif terhadap posisi tegak HP itu sendiri.";
+
 export function getBrandFieldGuide(brandHint: string | null): string {
   if (!brandHint) {
     return [
+      COLOR_ROTATION_RULE,
       "PANDUAN RINGKAS DESAIN HP POPULER INDONESIA:",
       "- Bodi melengkung + sidik jari bulat di tengah punggung: umumnya keluaran 2018-2021 (OPPO A5s/A12/A15/A31/A53/F9/F11, Vivo Y12/Y15/Y17/Y91, Samsung A10s/A20/A21s, Redmi Note 7/8/9, Realme C12/C15/C21Y, Infinix Smart 5/6/Hot 10-12).",
       "- Modul TENGAH ATAS (center): Redmi 9 (pil vertikal tengah atas + sidik jari bulat di bawah pil dalam lingkaran tekstur), POCO X3 NFC/Pro (lingkaran besar tengah atas 4 lensa + logo POCO besar), Redmi A3/14C (lingkaran besar tengah atas tanpa sidik jari belakang), OPPO F11/A5 2020 (pil vertikal tengah atas + sidik jari belakang).",
@@ -127,15 +131,16 @@ export function getBrandFieldGuide(brandHint: string | null): string {
     ].join("\n");
   }
   const lower = brandHint.toLowerCase();
-  if (lower.includes("oppo")) return BRAND_GUIDES.oppo;
-  if (lower.includes("vivo")) return BRAND_GUIDES.vivo;
-  if (lower.includes("poco")) return BRAND_GUIDES.poco;
-  if (lower.includes("xiaomi") || lower.includes("redmi")) return BRAND_GUIDES.xiaomi;
-  if (lower.includes("samsung")) return BRAND_GUIDES.samsung;
-  if (lower.includes("realme")) return BRAND_GUIDES.realme;
-  if (lower.includes("infinix")) return BRAND_GUIDES.infinix;
-  if (lower.includes("tecno")) return BRAND_GUIDES.tecno;
-  if (lower.includes("itel")) return BRAND_GUIDES.itel;
-  if (lower.includes("iphone") || lower.includes("apple")) return BRAND_GUIDES.iphone;
-  return BRAND_GUIDES.oppo;
+  let guide = BRAND_GUIDES.oppo;
+  if (lower.includes("oppo")) guide = BRAND_GUIDES.oppo;
+  else if (lower.includes("vivo")) guide = BRAND_GUIDES.vivo;
+  else if (lower.includes("poco")) guide = BRAND_GUIDES.poco;
+  else if (lower.includes("xiaomi") || lower.includes("redmi")) guide = BRAND_GUIDES.xiaomi;
+  else if (lower.includes("samsung")) guide = BRAND_GUIDES.samsung;
+  else if (lower.includes("realme")) guide = BRAND_GUIDES.realme;
+  else if (lower.includes("infinix")) guide = BRAND_GUIDES.infinix;
+  else if (lower.includes("tecno")) guide = BRAND_GUIDES.tecno;
+  else if (lower.includes("itel")) guide = BRAND_GUIDES.itel;
+  else if (lower.includes("iphone") || lower.includes("apple")) guide = BRAND_GUIDES.iphone;
+  return `${COLOR_ROTATION_RULE}\n${guide}`;
 }

@@ -20,11 +20,17 @@ import {
   type VerifierVerdict,
 } from "../scan-scoring";
 import {
+  listAiGatewayTargets,
+  runAiGatewayVisionWithFallback,
+  type AiGatewayPoolConfig,
+} from "./ai-gateway-pool";
+import {
   GEMINI_VISION_MODELS,
   GeminiPoolExhaustedError,
   callGeminiVisionModel,
   isGeminiModelCoolingDown,
   runGeminiVisionWithFallback,
+  type AiGatewayGeminiConfig,
   type GeminiFetchFn,
 } from "./gemini-vision";
 import { extractCameraTextClues, extractCodesFromText } from "./ocr-camera-text-skill";
@@ -339,7 +345,9 @@ export function mergeEnsembleObservations(
   let fingerprintPosition = primary.fingerprintPosition ?? secondary.fingerprintPosition;
   if (fpA !== null && fpB !== null && fpA !== fpB) {
     disagreements.push("sidik jari belakang belum sepakat antar-AI");
-    fingerprintPosition = primary.fingerprintPosition;
+    // Leave undecided when the two Stage-1 models disagree so a single glare hallucination
+    // cannot hard-veto the real model before Stage 2 verifies the photo directly.
+    fingerprintPosition = null;
   }
 
   const textClues = extractCameraTextClues(`${combinedOcr ?? ""} ${combinedCameraText ?? ""}`);
@@ -450,6 +458,7 @@ async function runSingleVisionModel(
   systemPrompt: string,
   userPrompt: string,
   timeoutMs: number,
+  gatewayId?: string,
 ): Promise<{ text: string; modelTag: string }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -475,8 +484,11 @@ async function runSingleVisionModel(
     if (entry.enableThinking !== undefined) {
       payload.chat_template_kwargs = { enable_thinking: entry.enableThinking };
     }
+    const aiCall = gatewayId
+      ? ai.run(entry.id, payload as never, { gateway: { id: gatewayId } })
+      : ai.run(entry.id, payload as never);
     const result = await Promise.race([
-      ai.run(entry.id, payload as never),
+      aiCall,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`AI_TIMEOUT_${entry.tag}`)), timeoutMs);
       }),
@@ -491,6 +503,29 @@ async function runSingleVisionModel(
   }
 }
 
+function toAiGatewayPool(
+  gatewayConfig?: AiGatewayPoolConfig | AiGatewayGeminiConfig | null,
+): AiGatewayPoolConfig | null {
+  if (!gatewayConfig || !gatewayConfig.gatewayId) return null;
+  if ("providers" in gatewayConfig) return gatewayConfig;
+  return {
+    gatewayId: gatewayConfig.gatewayId,
+    providers: [
+      {
+        provider: "google-ai-studio",
+        format: "google-interactions",
+        endpoint: "v1/interactions",
+        aliases: gatewayConfig.aliases.length > 0 ? gatewayConfig.aliases : ["default"],
+        models: GEMINI_VISION_MODELS.map((m) => m.model),
+        timeoutMs: 12_000,
+        jsonMode: true,
+        highResolution: true,
+        thinkingLevel: "minimal",
+      },
+    ],
+  };
+}
+
 export async function runDualBrainStage1(
   ai: AppEnv["Bindings"]["AI"],
   images: VisionImageInput[],
@@ -499,10 +534,90 @@ export async function runDualBrainStage1(
   timeoutMs = 24_000,
   geminiKeys: string[] = [],
   geminiFetch?: GeminiFetchFn,
+  gatewayConfig?: AiGatewayPoolConfig | AiGatewayGeminiConfig | null,
 ): Promise<{ features: Features; modelTag: string; disagreements: string[]; modelsUsed: string[] }> {
   let geminiQuotaExhausted = false;
+  const gatewayPool = toAiGatewayPool(gatewayConfig);
+  const gatewayId = gatewayPool?.gatewayId;
 
-  if (geminiKeys.length > 0) {
+  if (gatewayPool && typeof ai?.gateway === "function") {
+    let primaryFeatures: Features | null = null;
+    let primaryTag = listAiGatewayTargets(gatewayPool)[0]?.tag ?? "ai-gateway";
+
+    try {
+      const primaryRes = await runAiGatewayVisionWithFallback({
+        ai,
+        config: gatewayPool,
+        images,
+        systemPrompt,
+        userPrompt,
+        timeoutMs,
+      });
+      primaryFeatures = parseStage1Output(primaryRes.text);
+      primaryTag = primaryRes.modelTag;
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) geminiQuotaExhausted = true;
+      console.warn(
+        "[Logix AIGW] Stage-1 provider pool failed, falling back to Workers AI:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+
+    if (primaryFeatures) {
+      if (!shouldConsultSecondary(primaryFeatures)) {
+        return {
+          features: {
+            ...primaryFeatures,
+            codeConsensus: primaryFeatures.detectedCode ? "primary_only" : undefined,
+          },
+          modelTag: primaryTag,
+          disagreements: [],
+          modelsUsed: [primaryTag],
+        };
+      }
+
+      // Consult one distinct ready model across the configured gateway providers for second-opinion consensus.
+      const excludeTags = new Set([primaryTag]);
+      const hasDistinctTarget = listAiGatewayTargets(gatewayPool).some((t) => !excludeTags.has(t.tag));
+      if (hasDistinctTarget) {
+        try {
+          const secondaryRes = await runAiGatewayVisionWithFallback({
+            ai,
+            config: { ...gatewayPool, routeModel: undefined },
+            images,
+            systemPrompt,
+            userPrompt,
+            timeoutMs: Math.min(timeoutMs, 10_000),
+            excludeTags,
+            maxTargets: 2,
+          });
+          const secondaryFeatures = parseStage1Output(secondaryRes.text);
+          const { merged, disagreements } = mergeEnsembleObservations(primaryFeatures, secondaryFeatures);
+          return {
+            features: merged,
+            modelTag: `${primaryTag}+${secondaryRes.modelTag}`,
+            disagreements,
+            modelsUsed: [primaryTag, secondaryRes.modelTag],
+          };
+        } catch (err) {
+          console.warn(
+            "[Logix AIGW] Stage-1 secondary skipped:",
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }
+
+      return {
+        features: {
+          ...primaryFeatures,
+          codeConsensus: primaryFeatures.detectedCode ? "primary_only" : undefined,
+        },
+        modelTag: primaryTag,
+        disagreements: [],
+        modelsUsed: [primaryTag],
+      };
+    }
+  } else if (geminiKeys.length > 0) {
     let primaryFeatures: Features | null = null;
     let primaryTag = GEMINI_VISION_MODELS[0].tag;
 
@@ -536,7 +651,6 @@ export async function runDualBrainStage1(
         };
       }
 
-      // Consult a second fast distinct Gemini model (skipping any model currently cooling down from 503/timeout).
       const secondaryCandidate = GEMINI_VISION_MODELS.find(
         (m) => m.tag !== primaryTag && m.model.startsWith("gemini-") && !isGeminiModelCoolingDown(m.model),
       );
@@ -585,7 +699,7 @@ export async function runDualBrainStage1(
   let lastError: unknown = null;
 
   try {
-    const primaryRes = await runSingleVisionModel(ai, primaryModel, images, systemPrompt, userPrompt, timeoutMs);
+    const primaryRes = await runSingleVisionModel(ai, primaryModel, images, systemPrompt, userPrompt, timeoutMs, gatewayId);
     primaryFeatures = parseStage1Output(primaryRes.text);
     primaryTag = primaryRes.modelTag;
   } catch (err) {
@@ -614,7 +728,7 @@ export async function runDualBrainStage1(
   let secondaryTag = secondaryModel?.tag ?? "";
   if (secondaryModel) {
     try {
-      const secondaryRes = await runSingleVisionModel(ai, secondaryModel, images, systemPrompt, userPrompt, timeoutMs);
+      const secondaryRes = await runSingleVisionModel(ai, secondaryModel, images, systemPrompt, userPrompt, timeoutMs, gatewayId);
       secondaryFeatures = parseStage1Output(secondaryRes.text);
       secondaryTag = secondaryRes.modelTag;
     } catch (err) {
@@ -661,7 +775,7 @@ export async function runDualBrainStage1(
 
   for (const fallback of FALLBACK_VISION_MODELS) {
     try {
-      const res = await runSingleVisionModel(ai, fallback, images, systemPrompt, userPrompt, timeoutMs);
+      const res = await runSingleVisionModel(ai, fallback, images, systemPrompt, userPrompt, timeoutMs, gatewayId);
       return {
         features: parseStage1Output(res.text),
         modelTag: res.modelTag,
@@ -688,8 +802,30 @@ export async function runStage2Verifier(
   timeoutMs = 20_000,
   geminiKeys: string[] = [],
   geminiFetch?: GeminiFetchFn,
+  gatewayConfig?: AiGatewayPoolConfig | AiGatewayGeminiConfig | null,
 ): Promise<{ text: string; modelTag: string }> {
-  if (geminiKeys.length > 0) {
+  const gatewayPool = toAiGatewayPool(gatewayConfig);
+  const gatewayId = gatewayPool?.gatewayId;
+
+  if (gatewayPool && typeof ai?.gateway === "function") {
+    try {
+      const res = await runAiGatewayVisionWithFallback({
+        ai,
+        config: gatewayPool,
+        images,
+        systemPrompt,
+        userPrompt,
+        timeoutMs,
+        thinkingLevelOverride: "low",
+      });
+      return { text: res.text, modelTag: res.modelTag };
+    } catch (err) {
+      console.warn(
+        "[Logix AIGW Verifier] pool failed, falling back to Workers AI:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  } else if (geminiKeys.length > 0) {
     try {
       const res = await runGeminiVisionWithFallback({
         keys: geminiKeys,
@@ -713,7 +849,7 @@ export async function runStage2Verifier(
   let lastError: unknown = null;
   for (const entry of order) {
     try {
-      return await runSingleVisionModel(ai, entry, images, systemPrompt, userPrompt, timeoutMs);
+      return await runSingleVisionModel(ai, entry, images, systemPrompt, userPrompt, timeoutMs, gatewayId);
     } catch (err) {
       lastError = err;
       console.warn(`[Logix AI Verifier] ${entry.tag} failed:`, err instanceof Error ? err.message : String(err));

@@ -15,12 +15,13 @@ export type ThemeMode = "system" | "light" | "dark";
 export type ResolvedScheme = "light" | "dark";
 export type RevealOrigin = { x: number; y: number };
 
-const WAVE_COMMIT_DELAY_MS = 135;
-const WAVE_SAFETY_CLEAR_MS = 460;
+const WAVE_COMMIT_DELAY_MS = 120;
+const WAVE_SAFETY_CLEAR_MS = 420;
 
 type AccessibilityContextValue = {
   highContrast: boolean;
   setHighContrast: (enabled: boolean) => void;
+  reducedMotion: boolean;
   themeMode: ThemeMode;
   resolvedScheme: ResolvedScheme;
   isDark: boolean;
@@ -47,6 +48,7 @@ export function selectThemePalette(scheme: ResolvedScheme, highContrast: boolean
 const AccessibilityContext = createContext<AccessibilityContextValue>({
   highContrast: false,
   setHighContrast: () => undefined,
+  reducedMotion: false,
   themeMode: "system",
   resolvedScheme: "light",
   isDark: false,
@@ -250,6 +252,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       value={{
         highContrast,
         setHighContrast,
+        reducedMotion,
         themeMode,
         resolvedScheme,
         isDark,

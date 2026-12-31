@@ -62,6 +62,7 @@ import {
   type TransactionDetailDto,
   type TransactionListItem,
 } from "@/features/logix/types";
+import { buildAppRoute } from "@/components/logix/root-tabs-context";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, isNetworkError } from "@/lib/api/client";
 import { useKeyboardScroll, type TextInputRef } from "@/lib/keyboard-scroll";
@@ -96,10 +97,7 @@ function transactionHeadline(item: TransactionListItem) {
   return item.invoice_no;
 }
 
-const route = (screen: string, extra?: Record<string, string>) => ({
-  pathname: "/[screen]" as const,
-  params: { screen, ...extra },
-});
+const route = (screen: string, extra?: Record<string, string>) => buildAppRoute(screen, extra);
 
 function generateUuid() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();

@@ -17,6 +17,8 @@ export type ThemeColors = {
   elevated: string;
   raised: string;
   dockBg: string;
+  dockBorder: string;
+  dockActiveBg: string;
   segmentTrack: string;
   border: string;
   borderStrong: string;
@@ -87,7 +89,9 @@ export const colors: ThemeColors = {
   surface: "#FFFFFF",
   elevated: "#FFFFFF",
   raised: "#F1F3F2",
-  dockBg: "#FFFFFF",
+  dockBg: "rgba(255, 255, 255, 0.92)",
+  dockBorder: "#E5E9E7",
+  dockActiveBg: "rgba(14, 58, 59, 0.08)",
   segmentTrack: "#E8EBE8",
   border: "#ECEFED",
   borderStrong: "#D1D6D3",
@@ -171,7 +175,9 @@ export const darkColors: ThemeColors = {
   surface: "#121B1D",
   elevated: "#182427",
   raised: "#182427",
-  dockBg: "#182427",
+  dockBg: "rgba(24, 36, 39, 0.92)",
+  dockBorder: "#26383C",
+  dockActiveBg: "rgba(236, 160, 75, 0.14)",
   segmentTrack: "#152022",
   border: "#1F2D30",
   borderStrong: "#2B3D41",
@@ -254,6 +260,8 @@ export const highContrastColors: ThemeColors = {
   elevated: "#FFFFFF",
   raised: "#EFF1EF",
   dockBg: "#FFFFFF",
+  dockBorder: "#14181F",
+  dockActiveBg: "rgba(7, 38, 39, 0.12)",
   border: "#596068",
   borderStrong: "#14181F",
   teal: "#072627",
@@ -283,6 +291,8 @@ export const highContrastDarkColors: ThemeColors = {
   elevated: "#162326",
   raised: "#162326",
   dockBg: "#162326",
+  dockBorder: "#9FB3B7",
+  dockActiveBg: "rgba(236, 160, 75, 0.22)",
   border: "#5E7478",
   borderStrong: "#9FB3B7",
   text: "#FFFFFF",

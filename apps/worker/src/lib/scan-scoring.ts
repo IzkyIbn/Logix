@@ -451,6 +451,10 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     /^(redmi 9t|redmi 10$|redmi note 10|redmi note 11|redmi note 12|redmi note 13)/i.test(name)
   ) {
     lensSizePattern = "1_besar_lainnya_kecil";
+  } else if (brand.includes("vivo") && /^(y21|y21a|y21s|y21t|y33s|y33t)$/i.test(name)) {
+    lensSizePattern = "1_besar_lainnya_kecil";
+  } else if (brand.includes("samsung") && /^(galaxy a13|galaxy a32|galaxy s23 ultra|galaxy s24 ultra|galaxy s25 ultra)$/i.test(name)) {
+    lensSizePattern = "1_besar_lainnya_kecil";
   } else if (brand.includes("oppo") && /^(reno 7$|reno 8$|reno 8 5g|reno 10|reno 11)/i.test(name)) {
     lensSizePattern = "2_ring_besar";
   }
@@ -588,14 +592,28 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
           ? "punggung doff/matte"
           : "punggung mengilap";
   let specialCue = "";
-  if (brand.includes("infinix") && /^note 50$/i.test(name)) {
-    specialCue = " · pulau kamera kotak bersudut miring/segi delapan metalik 2025 (bukan 3 ring boba)";
-  } else if (brand.includes("vivo") && /^(y21|y21s|y33s)$/i.test(name)) {
-    specialCue = " · ciri khas strip flash PERAK horizontal di bawah modul gelap";
+  if (brand.includes("infinix") && /^note 50/i.test(name)) {
+    specialCue = " · pulau kamera segi delapan metalik 2025 (2 lensa kotak-membulat kiri + sensor pil bawah + lensa kanan atas + flash horizontal, BUKAN 3 ring bulat boba)";
+  } else if (brand.includes("infinix") && /^note 40/i.test(name)) {
+    specialCue = " · 3 ring kamera bulat boba segitiga di pulau kotak (BUKAN pulau segi delapan metalik Note 50)";
+  } else if (brand.includes("samsung") && /^galaxy a13$/i.test(name)) {
+    specialCue = " · 4 lensa frameless pola L: lensa kecil ke-4 (HITAM GELAP) di kanan ATAS, LED flash (PUTIH TERANG) di BAWAH lensa ke-4";
+  } else if (brand.includes("samsung") && /^galaxy a32$/i.test(name)) {
+    specialCue = " · 4 lensa frameless pola L: LED flash (PUTIH TERANG) di kanan ATAS, lensa kecil ke-4 (HITAM GELAP) di BAWAH flash";
+  } else if (brand.includes("oppo") && /^a12$/i.test(name)) {
+    specialCue = " · ciri khas punggung berpola POTONGAN BERLIAN/POLIGON geometris (tolak A12 jika punggung polos mulus tanpa pola poligon)";
+  } else if (brand.includes("vivo") && /^(y21|y21a|y21s|y21t|y33s|y33t)$/i.test(name)) {
+    specialCue = " · ciri khas strip flash PERAK horizontal di bawah modul gelap (1 lensa utama besar atas + 2 kecil tengah)";
   } else if (brand.includes("vivo") && /^(y12s|y15s)$/i.test(name)) {
-    specialCue = " · modul gelap kompak 2 lensa tanpa strip perak bawah";
-  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 10|redmi note 11|redmi 10$|redmi 9t)/i.test(name)) {
-    specialCue = " · bingkai perak/silver melingkari lensa paling atas";
+    specialCue = " · pulau hitam kompak kecil 2 lensa sedang + flash mini di dalam sudut pulau, tanpa strip perak bawah dan tanpa 2 ring raksasa menonjol";
+  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y19s|y27|y28|y29)$/i.test(name)) {
+    specialCue = " · 2 ring kamera RAKSASA bulat menonjol besar vertikal di atas panel kilap";
+  } else if (brand.includes("tecno") && /^spark 10 pro$/i.test(name)) {
+    specialCue = " · 3 ring boba segitiga + titik sensor kecil tambahan di kanan atas DI ATAS ring flash + teks 50MP AI CAMERA";
+  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^redmi note 10 pro$/i.test(name)) {
+    specialCue = " · 4 lensa persegi panjang + bingkai perak lensa atas + tulisan ULTRA PREMIUM (kode M2101K6G / 108MP; bentuk punggung sangat mirip Note 10/10S, jangan tolak bila kode M2101K6G terlihat atau buram)";
+  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi note 10$|redmi note 10s$|redmi note 11|redmi 10$|redmi 9t)/i.test(name)) {
+    specialCue = " · bingkai perak/silver melingkari lensa paling atas (Note 10/10S/10 Pro berbagi modul 4 lensa + tulisan ULTRA PREMIUM)";
   } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^redmi 9$/i.test(name)) {
     specialCue = " · pil vertikal tengah atas + sidik jari bulat di bawah pil dalam lingkaran tekstur";
   } else if (brand.includes("iphone") && /^15$/i.test(name)) {
@@ -832,15 +850,22 @@ export function normalizeLayout(value: unknown) {
   if (!text || text === "null" || text === "unknown" || text === "tidak_terlihat") return null;
   if (text.includes("single") || text.includes("tunggal")) return "1-tunggal";
   if (text.includes("diag")) return "2-diagonal";
-  if (text.includes("horiz") || text.includes("sejajar")) return "2-horizontal";
   if (text.includes("triangle") || text.includes("segitiga")) return "3-segitiga";
+  if (/^4[-_]?l$/.test(text) || text.includes("l_shape")) return "4-l";
   if (text.includes("vertical") || text.includes("vertikal")) {
     return text.includes("3") ? "3-vertikal" : text.includes("4") ? "4-vertikal" : "2-vertikal";
   }
   if (text.includes("grid") || text.includes("square") || text.includes("kotak")) {
     return text.includes("3") ? "3-kotak" : "4-kotak";
   }
-  if (/^4[-_]?l$/.test(text) || text.includes("l_shape")) return "4-l";
+  if (
+    (text.includes("horiz") || text.includes("sejajar")) &&
+    !/[34]/.test(text) &&
+    !text.includes("besar") &&
+    !text.includes("atas")
+  ) {
+    return "2-horizontal";
+  }
   return null;
 }
 
@@ -849,6 +874,7 @@ function cameraStylesCompatible(actual: CameraStyle, expected: CameraStyle): "ex
   const closePairs: [CameraStyle, CameraStyle][] = [
     ["two_big_rings", "rectangular_island"],
     ["two_big_rings", "frameless_rings"],
+    ["two_big_rings", "slim_pill_vertical"],
     ["square_island", "rectangular_island"],
     ["slim_pill_vertical", "rectangular_island"],
     ["slim_pill_vertical", "frameless_rings"],
@@ -908,9 +934,12 @@ export function evaluateModelPhysics(
       earned += 0.16;
       matchedCues.push(styleLabel(hw.cameraStyle));
     } else if (compat === "close") {
-      earned += 0.08;
-      penalty += 0.06;
-      maxAllowedScore = Math.min(maxAllowedScore, 0.72);
+      const darkIslandPair =
+        (features.cameraStyle === "square_island" && hw.cameraStyle === "rectangular_island") ||
+        (features.cameraStyle === "rectangular_island" && hw.cameraStyle === "square_island");
+      earned += darkIslandPair ? 0.11 : 0.09;
+      penalty += darkIslandPair ? 0.03 : 0.05;
+      maxAllowedScore = Math.min(maxAllowedScore, darkIslandPair ? 0.80 : 0.74);
     } else {
       hardContradictions += 1;
       penalty += 0.26;
@@ -921,28 +950,30 @@ export function evaluateModelPhysics(
 
   if (features.cameraVisible !== false && features.cameraShape && model.camera_shape) {
     totalWeight += 0.11;
-    const framelessRoundMatch =
+    const framelessShapeMatch =
       hw.cameraStyle === "frameless_rings" &&
-      (features.cameraShape === "bulat" || features.cameraShape === "pil") &&
+      (features.cameraShape === "bulat" ||
+        features.cameraShape === "pil" ||
+        features.cameraShape === "persegi_panjang") &&
       (model.camera_shape === "bulat" || model.camera_shape === "pil");
     const centerPillHaloMatch =
       model.camera_position === "tengah_atas" &&
-      ((features.cameraShape === "pil" && model.camera_shape === "bulat") ||
-        (features.cameraShape === "bulat" && model.camera_shape === "pil"));
-    if (features.cameraShape === model.camera_shape || framelessRoundMatch) {
+      ((model.camera_shape === "bulat" && (features.cameraShape === "pil" || features.cameraShape === "persegi_panjang")) ||
+        (features.cameraShape === "bulat" && (model.camera_shape === "pil" || model.camera_shape === "persegi_panjang")));
+    if (features.cameraShape === model.camera_shape || framelessShapeMatch) {
       earned += 0.11;
       matchedCues.push(`modul ${shapeLabel(model.camera_shape)}`);
     } else if (centerPillHaloMatch) {
       earned += 0.09;
-      penalty += 0.02;
+      penalty += 0.015;
       matchedCues.push(`modul ${shapeLabel(model.camera_shape)}`);
     } else if (
       (features.cameraShape === "kotak" && model.camera_shape === "persegi_panjang") ||
       (features.cameraShape === "persegi_panjang" && model.camera_shape === "kotak")
     ) {
-      earned += 0.06;
-      penalty += 0.05;
-      maxAllowedScore = Math.min(maxAllowedScore, 0.74);
+      earned += 0.08;
+      penalty += 0.03;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.80);
     } else {
       penalty += 0.18;
       maxAllowedScore = Math.min(maxAllowedScore, 0.52);
@@ -1003,14 +1034,22 @@ export function evaluateModelPhysics(
   }
 
   if (features.cameraVisible !== false && features.lensSizePattern) {
-    totalWeight += 0.06;
-    if (features.lensSizePattern === hw.lensSizePattern) {
-      earned += 0.06;
+    totalWeight += 0.05;
+    const equalDualRingsMatch =
+      model.camera_count === 2 &&
+      ((features.lensSizePattern === "semua_sama" && hw.lensSizePattern === "2_ring_besar") ||
+        (features.lensSizePattern === "2_ring_besar" && hw.lensSizePattern === "semua_sama"));
+    if (features.lensSizePattern === hw.lensSizePattern || equalDualRingsMatch) {
+      earned += 0.05;
       matchedCues.push(lensPatternLabel(hw.lensSizePattern));
-    } else {
-      penalty += 0.08;
-      maxAllowedScore = Math.min(maxAllowedScore, 0.70);
+    } else if (features.lensSizePattern === "tunggal" || hw.lensSizePattern === "tunggal") {
+      penalty += 0.10;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.62);
       contradictions.push(`ukuran lensa katalog ${lensPatternLabel(hw.lensSizePattern)}`);
+    } else {
+      // Soft nuance between uniform vs 1-large-plus-small; never hard-cap an otherwise verified model.
+      earned += 0.01;
+      penalty += 0.025;
     }
   }
 
@@ -1018,7 +1057,10 @@ export function evaluateModelPhysics(
     totalWeight += 0.08;
     const actualCenter = features.cameraPosition === "tengah_atas" || features.cameraPosition === "tengah";
     const expectedCenter = model.camera_position === "tengah_atas" || model.camera_position === "tengah";
-    if (features.cameraPosition === model.camera_position) {
+    const actualCorner = features.cameraPosition === "kiri_atas" || features.cameraPosition === "kanan_atas";
+    const expectedCorner = model.camera_position === "kiri_atas" || model.camera_position === "kanan_atas";
+    if (features.cameraPosition === model.camera_position || (actualCorner && expectedCorner)) {
+      // Photos rotated 90/180 degrees often shift a top-left module into top-right of the image frame.
       earned += 0.08;
       matchedCues.push(`posisi ${shapeLabel(model.camera_position)}`);
     } else if (actualCenter && expectedCenter) {
@@ -1170,19 +1212,14 @@ export function evaluateModelPhysics(
     }
   }
 
+  // Same phone model ships in matte, glossy, and textured colorways and shop lighting shifts glare,
+  // so keep backFinish as a gentle tie-breaker instead of penalizing color variants.
   if (features.backFinish) {
-    totalWeight += 0.05;
+    totalWeight += 0.03;
     if (features.backFinish === hw.backFinish) {
-      earned += 0.05;
-    } else if (
-      (features.backFinish === "glossy" && hw.backFinish === "textured") ||
-      (features.backFinish === "textured" && hw.backFinish === "glossy") ||
-      (features.backFinish === "matte" && hw.backFinish === "glass") ||
-      (features.backFinish === "glass" && hw.backFinish === "matte")
-    ) {
-      penalty += 0.08;
+      earned += 0.03;
     } else {
-      penalty += 0.05;
+      penalty += 0.015;
     }
   }
 
@@ -1230,6 +1267,58 @@ export function evaluateModelPhysics(
     contradictions,
     matchedCues,
   };
+}
+
+export function isOcrCodePhysicallyCompatible(
+  features: Features,
+  model: ModelRow,
+  confusions: ConfusionRow[] = [],
+  corrections: CorrectionRow[] = [],
+): { compatible: boolean; reason: string | null } {
+  const hw = deriveHardwareProfile(model);
+  const expectedFp = model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada");
+  const actualRearFp = hasBackFingerprint(features.fingerprintPosition);
+  const expectedRearFp = hasBackFingerprint(expectedFp);
+  if (actualRearFp !== null && expectedRearFp !== null && actualRearFp !== expectedRearFp) {
+    return {
+      compatible: false,
+      reason: expectedRearFp ? "katalog punya sidik jari belakang" : "katalog tanpa sidik jari belakang",
+    };
+  }
+
+  if (features.cameraVisible !== false && features.cameraCount !== null && model.camera_count > 0) {
+    const isBobaThreeRing =
+      hw.lensSizePattern === "3_ring_besar_segitiga" &&
+      (features.cameraCount === 2 || features.cameraCount === 3) &&
+      (model.camera_count === 2 || model.camera_count === 3);
+    const diff = isBobaThreeRing ? 0 : Math.abs(features.cameraCount - model.camera_count);
+    if (diff >= 1) {
+      return {
+        compatible: false,
+        reason: `katalog ${model.camera_count} lensa, foto menampilkan ${features.cameraCount} lensa`,
+      };
+    }
+  }
+
+  if (features.cameraVisible !== false && features.cameraPosition && model.camera_position) {
+    const actualCenter = features.cameraPosition === "tengah_atas" || features.cameraPosition === "tengah";
+    const expectedCenter = model.camera_position === "tengah_atas" || model.camera_position === "tengah";
+    if (actualCenter !== expectedCenter) {
+      return {
+        compatible: false,
+        reason: `posisi kamera katalog ${shapeLabel(model.camera_position)}`,
+      };
+    }
+  }
+
+  const physics = evaluateModelPhysics(features, model, confusions, corrections);
+  if (physics.hardContradictions > 0) {
+    return {
+      compatible: false,
+      reason: physics.contradictions[0] ?? "ciri fisik tidak cocok dengan kode terbaca",
+    };
+  }
+  return { compatible: true, reason: null };
 }
 
 export function rankVisualCandidates(
@@ -1280,16 +1369,41 @@ export function rankVisualCandidates(
         contradictions.unshift(aiGuess.reason ?? "kamera & bodi tidak cocok di verifikasi visual");
         fusedScore = Math.min(effectiveCap, physics.score * 0.45);
       } else if (physics.hardContradictions > 0) {
+        const actualCenter = features.cameraPosition === "tengah_atas" || features.cameraPosition === "tengah";
+        const expectedCenter = model.camera_position === "tengah_atas" || model.camera_position === "tengah";
+        const isBobaThreeRing =
+          hw.lensSizePattern === "3_ring_besar_segitiga" &&
+          (features.cameraCount === 2 || features.cameraCount === 3) &&
+          (model.camera_count === 2 || model.camera_count === 3);
+        const countHardConflict =
+          features.cameraVisible !== false &&
+          features.cameraCount !== null &&
+          model.camera_count > 0 &&
+          !isBobaThreeRing &&
+          Math.abs(features.cameraCount - model.camera_count) >= 2;
+        const posHardConflict =
+          features.cameraVisible !== false &&
+          Boolean(features.cameraPosition) &&
+          Boolean(model.camera_position) &&
+          actualCenter !== expectedCenter;
         const hasIroncladConflict =
           (features.portType !== null && features.portType !== undefined && features.portType !== hw.portType) ||
           (hasBackFingerprint(features.fingerprintPosition) !== null &&
             hasBackFingerprint(features.fingerprintPosition) !==
-              hasBackFingerprint(model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada")));
-        if (!hasIroncladConflict && aiGuess.verdict === "strong_match") {
-          // Stage-2 visually verified this candidate against catalog specs; soften noisy Stage-1 camera tags.
+              hasBackFingerprint(model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada"))) ||
+          posHardConflict ||
+          countHardConflict;
+        if (!hasIroncladConflict && (aiGuess.verdict === "strong_match" || aiGuess.verdict === "possible")) {
+          // Stage-2 visually verified this candidate (including physical twins marked 'possible');
+          // soften noisy coarse camera tags so an unverified mismatch cannot rank above it.
           hardCount = Math.max(0, hardCount - 1);
-          effectiveCap = Math.min(0.76, Math.max(effectiveCap, 0.72));
-          fusedScore = Math.min(effectiveCap, aiGuess.confidence * 0.65 + Math.max(0.45, physics.score) * 0.35);
+          if (aiGuess.verdict === "strong_match") {
+            effectiveCap = Math.min(0.76, Math.max(effectiveCap, 0.72));
+            fusedScore = Math.min(effectiveCap, aiGuess.confidence * 0.65 + Math.max(0.45, physics.score) * 0.35);
+          } else {
+            effectiveCap = Math.min(0.65, Math.max(effectiveCap, 0.64));
+            fusedScore = Math.min(effectiveCap, aiGuess.confidence * 0.55 + Math.max(0.45, physics.score) * 0.45);
+          }
         } else {
           const cappedAi = Math.min(aiGuess.confidence, effectiveCap);
           fusedScore = Math.min(effectiveCap, physics.score * 0.8 + cappedAi * 0.2);
@@ -1512,9 +1626,24 @@ export function sanitizeBackOnlyObservations(features: Features, hasFramePortsPh
     (Boolean(features.visualReasoning && frontScreenPattern.test(features.visualReasoning)) &&
       (features.cameraCount === null || features.cameraCount <= 1));
 
+  // Discard impossible layout strings that contradict observed cameraCount (e.g. "2-horizontal" on a 3-lens phone).
+  let sanitizedLayout = features.cameraLayout;
+  if (features.cameraCount !== null && sanitizedLayout) {
+    const layoutLead = Number(sanitizedLayout.match(/^(\d+)-/)?.[1]);
+    if (
+      Number.isFinite(layoutLead) &&
+      layoutLead === 2 &&
+      features.cameraCount >= 3 &&
+      sanitizedLayout === "2-horizontal"
+    ) {
+      sanitizedLayout = null;
+    }
+  }
+
   return {
     ...features,
     cameraVisible: looksLikeFrontScreen ? false : features.cameraVisible,
+    cameraLayout: sanitizedLayout,
     fingerprintPosition: sanitizedFp,
     sideFingerprint: sanitizedSideFp,
     portType: sanitizedPort,

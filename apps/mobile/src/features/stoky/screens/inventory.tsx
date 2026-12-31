@@ -25,7 +25,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Cpu,
   Ellipsis,
   FileSpreadsheet,
@@ -45,10 +44,14 @@ import {
 import {
   AnimatedReveal,
   DailyPulseChart,
+  PRECISION_EASE,
   ProportionalSplitBar,
+  SheetEnterView,
   StockHealthBar,
+  useReducedMotion,
 } from "@/components/logix/design-widgets";
 import { LogixLogo } from "@/components/logix/logo";
+import { buildAppRoute, useNavigateRootTab, useRootTabs } from "@/components/logix/root-tabs-context";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
   BodyText,
@@ -118,10 +121,7 @@ function transactionHeadline(item: TransactionListItem) {
   return item.invoice_no;
 }
 
-const route = (name: string, extra?: Record<string, string>) => ({
-  pathname: "/[screen]" as const,
-  params: { screen: name, ...extra },
-});
+const route = (name: string, extra?: Record<string, string>) => buildAppRoute(name, extra);
 
 function categoryVisual(category: string, isDark: boolean) {
   const lower = category.toLowerCase();
@@ -176,6 +176,8 @@ function categoryVisual(category: string, isDark: boolean) {
 
 export function DashboardScreen() {
   const router = useRouter();
+  const navigateRootTab = useNavigateRootTab();
+  const rootTabs = useRootTabs();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
   const { data: session } = authClient.useSession();
@@ -188,6 +190,38 @@ export function DashboardScreen() {
   const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [alertsOpen, setAlertsOpen] = useState(false);
+
+  const reducedMotion = useReducedMotion();
+  const [periodTrackWidth, setPeriodTrackWidth] = useState(0);
+  const periodThumbWidth = periodTrackWidth > 8 ? (periodTrackWidth - 8) / 3 : 0;
+  const periodIndex = periodTab === "today" ? 0 : periodTab === "7d" ? 1 : 2;
+  const [periodThumbX] = useState(() => new Animated.Value(0));
+  const periodInitRef = useRef(false);
+
+  useEffect(() => {
+    if (!rootTabs.inHost) return;
+    rootTabs.setSwipeLocked("dash-alerts", alertsOpen);
+    return () => rootTabs.setSwipeLocked("dash-alerts", false);
+  }, [alertsOpen, rootTabs]);
+
+  useEffect(() => {
+    if (periodThumbWidth <= 0) return;
+    const targetX = periodIndex * periodThumbWidth;
+    if (!periodInitRef.current || reducedMotion) {
+      periodInitRef.current = true;
+      periodThumbX.setValue(targetX);
+      return;
+    }
+    const anim = Animated.spring(periodThumbX, {
+      toValue: targetX,
+      damping: 24,
+      stiffness: 300,
+      mass: 0.8,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [periodIndex, periodThumbWidth, periodThumbX, reducedMotion]);
 
   const apiPeriod: "7d" | "30d" = periodTab === "30d" ? "30d" : "7d";
   const summaryQuery = useDashboardSummary(apiPeriod);
@@ -366,7 +400,7 @@ export function DashboardScreen() {
               if (!q) return;
               Keyboard.dismiss();
               setSearchQuery("");
-              router.push(route("spareparts", { q }));
+              navigateRootTab("spareparts", { q });
             }}
             returnKeyType="search"
             style={[styles.searchInput, { color: palette.text }]}
@@ -420,7 +454,26 @@ export function DashboardScreen() {
         ) : null}
       </View>
 
-      <View style={[styles.periodTrack, { backgroundColor: palette.segmentTrack }]}>
+      <View
+        onLayout={(event) => {
+          const nextW = Math.round(event.nativeEvent.layout.width);
+          if (nextW > 0 && nextW !== periodTrackWidth) setPeriodTrackWidth(nextW);
+        }}
+        style={[styles.periodTrack, { backgroundColor: palette.segmentTrack }]}
+      >
+        {periodThumbWidth > 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.periodThumb,
+              {
+                width: periodThumbWidth,
+                backgroundColor: palette.periodActiveBg,
+                transform: [{ translateX: periodThumbX }],
+              },
+            ]}
+          />
+        ) : null}
         {(
           [
             ["today", "Hari Ini"],
@@ -440,7 +493,7 @@ export function DashboardScreen() {
               }}
               style={[
                 styles.periodSeg,
-                active && { backgroundColor: palette.periodActiveBg },
+                active && periodThumbWidth === 0 && { backgroundColor: palette.periodActiveBg },
               ]}
             >
               <Text
@@ -526,7 +579,7 @@ export function DashboardScreen() {
                 safe={inventoryStats.safe}
                 low={inventoryStats.low}
                 out={inventoryStats.out}
-                onSelectStatus={(picked) => router.push(route("spareparts", { status: picked }))}
+                onSelectStatus={(picked) => navigateRootTab("spareparts", { status: picked })}
               />
             </Card>
           </AnimatedReveal>
@@ -537,7 +590,7 @@ export function DashboardScreen() {
                 <SectionTitle
                   title="Transaksi terbaru"
                   action="Lihat semua"
-                  onAction={() => router.push(route("transactions"))}
+                  onAction={() => navigateRootTab("transactions")}
                 />
                 {recentTx.map((item, idx) => (
                   <Pressable
@@ -584,100 +637,102 @@ export function DashboardScreen() {
         onRequestClose={() => setAlertsOpen(false)}
       >
         <Pressable accessible={false} onPress={() => setAlertsOpen(false)} style={styles.sheetBackdrop}>
-          <Pressable
-            accessible={false}
-            onPress={() => undefined}
-            style={[styles.sheetCard, { backgroundColor: palette.surface, borderColor: palette.borderStrong }]}
-          >
-            <View style={styles.sheetHead}>
-              <Text style={[styles.sheetTitle, { color: palette.text }]}>Pengingat toko</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Tutup pengingat" onPress={() => setAlertsOpen(false)} style={styles.iconHit}>
-                <X size={20} color={palette.textSecondary} />
-              </Pressable>
-            </View>
+          <SheetEnterView distance={20}>
+            <Pressable
+              accessible={false}
+              onPress={() => undefined}
+              style={[styles.sheetCard, { backgroundColor: palette.surface, borderColor: palette.borderStrong }]}
+            >
+              <View style={styles.sheetHead}>
+                <Text style={[styles.sheetTitle, { color: palette.text }]}>Pengingat toko</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Tutup pengingat" onPress={() => setAlertsOpen(false)} style={styles.iconHit}>
+                  <X size={20} color={palette.textSecondary} />
+                </Pressable>
+              </View>
 
-            {!offline.isOnline ? (
-              <Callout
-                title="Perangkat sedang offline"
-                message="Data terakhir tetap bisa dibaca dari cache lokal. Transaksi baru akan masuk antrean offline."
-                tone="danger"
-              />
-            ) : null}
+              {!offline.isOnline ? (
+                <Callout
+                  title="Perangkat sedang offline"
+                  message="Data terakhir tetap bisa dibaca dari cache lokal. Transaksi baru akan masuk antrean offline."
+                  tone="danger"
+                />
+              ) : null}
 
-            {offline.queue.length > 0 ? (
-              <Callout
-                title={`${offline.queue.length} transaksi offline menunggu`}
-                message="Buka antrean offline untuk mengirim transaksi saat koneksi aktif."
-                tone="warning"
-              />
-            ) : null}
+              {offline.queue.length > 0 ? (
+                <Callout
+                  title={`${offline.queue.length} transaksi offline menunggu`}
+                  message="Buka antrean offline untuk mengirim transaksi saat koneksi aktif."
+                  tone="warning"
+                />
+              ) : null}
 
-            {!lowStockReminderEnabled ? (
-              <BodyText muted>Peringatan stok minim sedang dinonaktifkan di Informasi toko.</BodyText>
-            ) : lowStockItems.length === 0 ? (
-              <BodyText muted>Semua sparepart berada di batas stok aman.</BodyText>
-            ) : (
-              <View style={styles.alertList}>
-                {lowStockItems.slice(0, 6).map((part, idx) => (
-                  <Pressable
-                    key={part.id}
-                    accessibilityRole="button"
+              {!lowStockReminderEnabled ? (
+                <BodyText muted>Peringatan stok minim sedang dinonaktifkan di Informasi toko.</BodyText>
+              ) : lowStockItems.length === 0 ? (
+                <BodyText muted>Semua sparepart berada di batas stok aman.</BodyText>
+              ) : (
+                <View style={styles.alertList}>
+                  {lowStockItems.slice(0, 6).map((part, idx) => (
+                    <Pressable
+                      key={part.id}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setAlertsOpen(false);
+                        router.push(route("stock-card", { id: part.id }));
+                      }}
+                      style={[
+                        styles.alertItemRow,
+                        idx < Math.min(lowStockItems.length, 6) - 1 && {
+                          borderBottomWidth: 1,
+                          borderBottomColor: palette.raised,
+                        },
+                      ]}
+                    >
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                          {part.name}
+                        </Text>
+                        <Text style={[styles.rowSub, { color: palette.caption }]}>
+                          <Text style={styles.monoCode}>{part.sku}</Text> · Sisa {part.stockQty} unit
+                        </Text>
+                      </View>
+                      <Chip
+                        label={part.stockStatus === "habis" ? "Habis" : "Menipis"}
+                        tone={part.stockStatus === "habis" ? "danger" : "warning"}
+                        small
+                      />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.sheetActions}>
+                {lowStockItems.length > 0 ? (
+                  <Button
+                    label="Lihat semua stok minim"
+                    fullWidth
+                    pill
                     onPress={() => {
                       setAlertsOpen(false);
-                      router.push(route("stock-card", { id: part.id }));
+                      navigateRootTab("spareparts", { status: "Menipis" });
                     }}
-                    style={[
-                      styles.alertItemRow,
-                      idx < Math.min(lowStockItems.length, 6) - 1 && {
-                        borderBottomWidth: 1,
-                        borderBottomColor: palette.raised,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
-                        {part.name}
-                      </Text>
-                      <Text style={[styles.rowSub, { color: palette.caption }]}>
-                        <Text style={styles.monoCode}>{part.sku}</Text> · Sisa {part.stockQty} unit
-                      </Text>
-                    </View>
-                    <Chip
-                      label={part.stockStatus === "habis" ? "Habis" : "Menipis"}
-                      tone={part.stockStatus === "habis" ? "danger" : "warning"}
-                      small
-                    />
-                  </Pressable>
-                ))}
+                  />
+                ) : null}
+                {!offline.isOnline || offline.queue.length > 0 ? (
+                  <Button
+                    label="Buka antrean offline"
+                    variant="secondary"
+                    fullWidth
+                    pill
+                    onPress={() => {
+                      setAlertsOpen(false);
+                      router.push(route("offline-queue"));
+                    }}
+                  />
+                ) : null}
               </View>
-            )}
-
-            <View style={styles.sheetActions}>
-              {lowStockItems.length > 0 ? (
-                <Button
-                  label="Lihat semua stok minim"
-                  fullWidth
-                  pill
-                  onPress={() => {
-                    setAlertsOpen(false);
-                    router.push(route("spareparts", { status: "Menipis" }));
-                  }}
-                />
-              ) : null}
-              {!offline.isOnline || offline.queue.length > 0 ? (
-                <Button
-                  label="Buka antrean offline"
-                  variant="secondary"
-                  fullWidth
-                  pill
-                  onPress={() => {
-                    setAlertsOpen(false);
-                    router.push(route("offline-queue"));
-                  }}
-                />
-              ) : null}
-            </View>
-          </Pressable>
+            </Pressable>
+          </SheetEnterView>
         </Pressable>
       </Modal>
     </AppShell>
@@ -695,6 +750,37 @@ const SORT_LABELS: Record<SortMode, string> = {
   stock_desc: "Stok terbanyak",
   price_desc: "Harga tertinggi",
 };
+
+const FolderChevron = memo(function FolderChevron({ open, color }: { open: boolean; color: string }) {
+  const reduced = useReducedMotion();
+  const [rot] = useState(() => new Animated.Value(open ? 1 : 0));
+
+  useEffect(() => {
+    if (reduced) {
+      rot.setValue(open ? 1 : 0);
+      return;
+    }
+    const anim = Animated.timing(rot, {
+      toValue: open ? 1 : 0,
+      duration: 180,
+      easing: PRECISION_EASE,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [open, reduced, rot]);
+
+  const rotate = rot.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "180deg"],
+  });
+
+  return (
+    <Animated.View style={{ transform: [{ rotate }] }}>
+      <ChevronDown size={18} color={color} />
+    </Animated.View>
+  );
+});
 
 const SwipeablePartRow = memo(function SwipeablePartRow({
   part,
@@ -722,9 +808,17 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
   onDelete: () => void;
 }) {
   const palette = useThemeColors();
+  const rootTabs = useRootTabs();
   const [translateX] = useState(() => new Animated.Value(0));
   const [dragging, setDragging] = useState(false);
   const prevOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!rootTabs.inHost) return;
+    const lockKey = `swipe-row-${part.id}`;
+    rootTabs.setSwipeLocked(lockKey, dragging || isSwipedOpen);
+    return () => rootTabs.setSwipeLocked(lockKey, false);
+  }, [dragging, isSwipedOpen, part.id, rootTabs]);
 
   useEffect(() => {
     const targetOpen = !bulkMode && isSwipedOpen;
@@ -734,8 +828,9 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
     Animated.spring(translateX, {
       toValue: target,
       useNativeDriver: true,
-      bounciness: 0,
-      speed: 22,
+      damping: 22,
+      stiffness: 280,
+      mass: 0.8,
     }).start();
   }, [bulkMode, isSwipedOpen, translateX]);
 
@@ -743,7 +838,10 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_evt, gesture) =>
+          !bulkMode && Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35,
+        onMoveShouldSetPanResponderCapture: (_evt, gesture) =>
           !bulkMode && Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
           setDragging(true);
         },
@@ -761,16 +859,18 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
             Animated.spring(translateX, {
               toValue: -SWIPE_ACTION_WIDTH,
               useNativeDriver: true,
-              bounciness: 0,
-              speed: 22,
+              damping: 22,
+              stiffness: 280,
+              mass: 0.8,
             }).start();
           } else {
             onSwipeClose();
             Animated.spring(translateX, {
               toValue: 0,
               useNativeDriver: true,
-              bounciness: 0,
-              speed: 22,
+              damping: 22,
+              stiffness: 280,
+              mass: 0.8,
             }).start();
           }
         },
@@ -780,8 +880,9 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
           Animated.spring(translateX, {
             toValue: 0,
             useNativeDriver: true,
-            bounciness: 0,
-            speed: 22,
+            damping: 22,
+            stiffness: 280,
+            mass: 0.8,
           }).start();
         },
       }),
@@ -916,6 +1017,7 @@ export function SparepartsScreen({
   const queryClient = useQueryClient();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
+  const rootTabs = useRootTabs();
 
   const [query, setQuery] = useState(initialQuery);
   const deferredQuery = useDeferredValue(query);
@@ -934,6 +1036,12 @@ export function SparepartsScreen({
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingBulk, setDeletingBulk] = useState(false);
+
+  useEffect(() => {
+    if (!rootTabs.inHost) return;
+    rootTabs.setSwipeLocked("stok-bulk-or-modal", bulkMode || menuOpen || folderModal);
+    return () => rootTabs.setSwipeLocked("stok-bulk-or-modal", false);
+  }, [bulkMode, folderModal, menuOpen, rootTabs]);
 
   const listQuery = useSpareparts();
   const allParts = useMemo(() => listQuery.data?.data ?? [], [listQuery.data]);
@@ -1259,6 +1367,12 @@ export function SparepartsScreen({
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            onScrollBeginDrag={() => rootTabs.setSwipeLocked("stok-chips", true)}
+            onScrollEndDrag={() => rootTabs.setSwipeLocked("stok-chips", false)}
+            onMomentumScrollEnd={() => rootTabs.setSwipeLocked("stok-chips", false)}
+            onTouchStart={() => rootTabs.setSwipeLocked("stok-chips", true)}
+            onTouchEnd={() => rootTabs.setSwipeLocked("stok-chips", false)}
+            onTouchCancel={() => rootTabs.setSwipeLocked("stok-chips", false)}
             contentContainerStyle={styles.statusChipRow}
           >
             <Chip
@@ -1371,15 +1485,11 @@ export function SparepartsScreen({
                         </Text>
                       </View>
                       <Chip label={statusSummaryLabel} tone={statusSummaryTone} small />
-                      {isOpen ? (
-                        <ChevronUp size={18} color={palette.textSecondary} />
-                      ) : (
-                        <ChevronDown size={18} color={palette.textSecondary} />
-                      )}
+                      <FolderChevron open={isOpen} color={palette.textSecondary} />
                     </TouchableOpacity>
 
                     {isOpen ? (
-                      <View style={[styles.folderItemsWrap, { borderTopColor: palette.raised }]}>
+                      <AnimatedReveal distance={6} duration={160} style={[styles.folderItemsWrap, { borderTopColor: palette.raised }]}>
                         {visibleItems.length > 0 ? (
                           <>
                             {visibleItems.map((part, idx) => (
@@ -1421,7 +1531,7 @@ export function SparepartsScreen({
                             Folder kosong. Tambahkan barang ke kategori ini lewat tombol Tambah.
                           </Text>
                         )}
-                      </View>
+                      </AnimatedReveal>
                     ) : null}
                   </View>
                 );
@@ -1437,79 +1547,81 @@ export function SparepartsScreen({
             onRequestClose={() => setMenuOpen(false)}
           >
             <Pressable accessible={false} onPress={() => setMenuOpen(false)} style={styles.sheetBackdrop}>
-              <Pressable
-                accessible={false}
-                onPress={() => undefined}
-                style={[styles.sheetCard, { backgroundColor: palette.surface, borderColor: palette.borderStrong }]}
-              >
-                <View style={styles.sheetHead}>
-                  <Text style={[styles.sheetTitle, { color: palette.text }]}>Aksi stok</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Tutup menu" onPress={() => setMenuOpen(false)} style={styles.iconHit}>
-                    <X size={20} color={palette.textSecondary} />
-                  </Pressable>
-                </View>
-
-                {[
-                  {
-                    label: "Stok masuk",
-                    icon: ArrowDownLeft,
-                    color: palette.primary,
-                    onPress: () => router.push(route("stock-in")),
-                  },
-                  {
-                    label: "Stok keluar",
-                    icon: ArrowUpRight,
-                    color: palette.warning,
-                    onPress: () => router.push(route("stock-out")),
-                  },
-                  {
-                    label: "Impor CSV/Excel",
-                    icon: FileSpreadsheet,
-                    color: palette.primary,
-                    onPress: () => router.push(route("spareparts-import")),
-                  },
-                  {
-                    label: "Cocokkan tipe HP",
-                    icon: Link2,
-                    color: palette.primary,
-                    onPress: () => router.push(route("compatibility-extract")),
-                  },
-                  {
-                    label: "Folder kategori baru",
-                    icon: FolderPlus,
-                    color: palette.primary,
-                    onPress: () => setFolderModal(true),
-                  },
-                  {
-                    label: "Pilih untuk hapus",
-                    icon: Trash2,
-                    color: palette.danger,
-                    onPress: () => enterBulkMode(),
-                  },
-                ].map((item, idx, arr) => {
-                  const MenuIcon = item.icon;
-                  return (
-                    <Pressable
-                      key={item.label}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setMenuOpen(false);
-                        item.onPress();
-                      }}
-                      style={[
-                        styles.menuRow,
-                        idx < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
-                      ]}
-                    >
-                      <MenuIcon size={18} color={item.color} strokeWidth={2} />
-                      <Text style={[styles.menuRowText, { color: item.color === palette.danger ? palette.danger : palette.text }]}>
-                        {item.label}
-                      </Text>
-                      <ChevronRight size={17} color={palette.caption} />
+              <SheetEnterView distance={20}>
+                <Pressable
+                  accessible={false}
+                  onPress={() => undefined}
+                  style={[styles.sheetCard, { backgroundColor: palette.surface, borderColor: palette.borderStrong }]}
+                >
+                  <View style={styles.sheetHead}>
+                    <Text style={[styles.sheetTitle, { color: palette.text }]}>Aksi stok</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Tutup menu" onPress={() => setMenuOpen(false)} style={styles.iconHit}>
+                      <X size={20} color={palette.textSecondary} />
                     </Pressable>
-                  );
-                })}
-              </Pressable>
+                  </View>
+
+                  {[
+                    {
+                      label: "Stok masuk",
+                      icon: ArrowDownLeft,
+                      color: palette.primary,
+                      onPress: () => router.push(route("stock-in")),
+                    },
+                    {
+                      label: "Stok keluar",
+                      icon: ArrowUpRight,
+                      color: palette.warning,
+                      onPress: () => router.push(route("stock-out")),
+                    },
+                    {
+                      label: "Impor CSV/Excel",
+                      icon: FileSpreadsheet,
+                      color: palette.primary,
+                      onPress: () => router.push(route("spareparts-import")),
+                    },
+                    {
+                      label: "Cocokkan tipe HP",
+                      icon: Link2,
+                      color: palette.primary,
+                      onPress: () => router.push(route("compatibility-extract")),
+                    },
+                    {
+                      label: "Folder kategori baru",
+                      icon: FolderPlus,
+                      color: palette.primary,
+                      onPress: () => setFolderModal(true),
+                    },
+                    {
+                      label: "Pilih untuk hapus",
+                      icon: Trash2,
+                      color: palette.danger,
+                      onPress: () => enterBulkMode(),
+                    },
+                  ].map((item, idx, arr) => {
+                    const MenuIcon = item.icon;
+                    return (
+                      <Pressable
+                        key={item.label}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setMenuOpen(false);
+                          item.onPress();
+                        }}
+                        style={[
+                          styles.menuRow,
+                          idx < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                        ]}
+                      >
+                        <MenuIcon size={18} color={item.color} strokeWidth={2} />
+                        <Text style={[styles.menuRowText, { color: item.color === palette.danger ? palette.danger : palette.text }]}>
+                          {item.label}
+                        </Text>
+                        <ChevronRight size={17} color={palette.caption} />
+                      </Pressable>
+                    );
+                  })}
+                </Pressable>
+              </SheetEnterView>
             </Pressable>
           </Modal>
 
@@ -2790,10 +2902,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   periodTrack: {
+    position: "relative",
     flexDirection: "row",
     padding: 4,
     borderRadius: radius.pill,
-    gap: 4,
+  },
+  periodThumb: {
+    position: "absolute",
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: radius.pill,
   },
   periodSeg: {
     flex: 1,

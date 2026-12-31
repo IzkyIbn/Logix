@@ -24,7 +24,8 @@ import {
   ScanLine,
   Store,
 } from "lucide-react-native";
-import { useReducedMotion } from "@/components/logix/design-widgets";
+import { ScalePressable, useReducedMotion } from "@/components/logix/design-widgets";
+import { buildAppRoute, isRootTabKey, useRootTabs } from "@/components/logix/root-tabs-context";
 import { ThemeBackgroundWave } from "@/components/logix/theme-reveal-overlay";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { KeyboardAwareScrollView } from "@/lib/keyboard-scroll";
@@ -76,6 +77,8 @@ export function AppShell({
   const { highContrast, backdropBg, themeWave, completeThemeWave } = useAccessibility();
   const reducedMotion = useReducedMotion();
   const offline = useOfflineStatus();
+  const rootTabs = useRootTabs();
+  const hostedRootTab = rootTabs.inHost && isRootTabKey(screen) ? screen : null;
 
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const topInset = Math.max(insets.top, Platform.OS === "android" ? RNStatusBar.currentHeight ?? 0 : 0);
@@ -99,7 +102,24 @@ export function AppShell({
   }
 
   const isRootTab = ROOT_SCREENS.has(screen);
-  const showBottomDock = hideBottomNav !== undefined ? !hideBottomNav : isRootTab && !stickyFooter;
+  const showBottomDock =
+    hostedRootTab !== null
+      ? false
+      : hideBottomNav !== undefined
+        ? !hideBottomNav
+        : isRootTab && !stickyFooter;
+
+  useEffect(() => {
+    if (!hostedRootTab) return;
+    rootTabs.setTabDockOverride(hostedRootTab, bottomBarOverride ?? null);
+    return () => rootTabs.setTabDockOverride(hostedRootTab, null);
+  }, [bottomBarOverride, hostedRootTab, rootTabs]);
+
+  useEffect(() => {
+    if (!hostedRootTab) return;
+    rootTabs.setTabKeyboardVisible(hostedRootTab, keyboard.visible);
+    return () => rootTabs.setTabKeyboardVisible(hostedRootTab, false);
+  }, [hostedRootTab, keyboard.visible, rootTabs]);
 
   const pathKey = pathname === "/" ? "/" : pathname.split("/").filter(Boolean).at(-1) ?? screen;
   const activeKey =
@@ -121,12 +141,18 @@ export function AppShell({
 
   function pressFabIn() {
     if (reducedMotion) return;
-    Animated.timing(fabScale, { toValue: 0.92, duration: 100, useNativeDriver: true }).start();
+    Animated.timing(fabScale, { toValue: 0.91, duration: 85, useNativeDriver: true }).start();
   }
 
   function pressFabOut() {
     if (reducedMotion) return;
-    Animated.spring(fabScale, { toValue: 1, friction: 6, tension: 220, useNativeDriver: true }).start();
+    Animated.spring(fabScale, {
+      toValue: 1,
+      damping: 16,
+      stiffness: 320,
+      mass: 0.7,
+      useNativeDriver: true,
+    }).start();
   }
 
   const dockBottomPad = Math.max(insets.bottom, 12);
@@ -141,10 +167,11 @@ export function AppShell({
   });
 
   const showOfflineBanner = !offline.isOnline || offline.queue.length > 0;
+  const shouldRenderWave = !hostedRootTab || rootTabs.activeTab === hostedRootTab;
 
   return (
     <View style={[styles.safe, { backgroundColor: backdropBg, paddingTop: topInset }]}>
-      <ThemeBackgroundWave wave={themeWave} onComplete={completeThemeWave} />
+      {shouldRenderWave ? <ThemeBackgroundWave wave={themeWave} onComplete={completeThemeWave} /> : null}
       <Animated.View
         onLayout={keyboard.onLayout}
         style={[
@@ -162,14 +189,15 @@ export function AppShell({
               </Text>
             ) : (
               <View style={styles.subHeaderLeft}>
-                <Pressable
+                <ScalePressable
+                  scaleTo={0.9}
                   accessibilityRole="button"
                   accessibilityLabel="Kembali"
                   onPress={handleBackPress}
                   style={styles.backBtn}
                 >
                   <ChevronLeft size={24} color={palette.text} strokeWidth={2.2} />
-                </Pressable>
+                </ScalePressable>
                 <Text accessibilityRole="header" style={[styles.subTitle, { color: palette.text }]} numberOfLines={1}>
                   {title}
                 </Text>
@@ -194,9 +222,11 @@ export function AppShell({
                   ? 48
                   : stickyFooter
                     ? 24
-                    : showBottomDock || bottomBarOverride
-                      ? 28
-                      : Math.max(24, insets.bottom + 16),
+                    : hostedRootTab
+                      ? 104 + insets.bottom
+                      : showBottomDock || bottomBarOverride
+                        ? 28
+                        : Math.max(24, insets.bottom + 16),
               },
             ]}
             keyboardShouldPersistTaps="handled"
@@ -264,7 +294,7 @@ export function AppShell({
           >
             <View style={styles.stickyFooterInner}>{stickyFooter}</View>
           </View>
-        ) : bottomBarOverride ? (
+        ) : bottomBarOverride && !hostedRootTab ? (
           <View
             style={[
               styles.overrideWrap,
@@ -330,7 +360,7 @@ export function AppShell({
                   onPress={() => {
                     Keyboard.dismiss();
                     if (activeKey === "stock") return;
-                    router.replace("/spareparts");
+                    router.replace(buildAppRoute("spareparts"));
                   }}
                 />
 
@@ -345,19 +375,18 @@ export function AppShell({
                       onPress={() => {
                         Keyboard.dismiss();
                         if (activeKey === "scan") return;
-                        router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } });
+                        router.replace(buildAppRoute("scan-camera"));
                       }}
                       style={[
                         styles.fabCircle,
                         {
                           backgroundColor: palette.copper,
-                          borderColor: activeKey === "scan" ? palette.primary : palette.dockBg,
+                          borderColor: palette.bg,
                         },
-                        !palette.isDark && styles.fabElevation,
                       ]}
                     >
                       <ScanLine
-                        size={24}
+                        size={22}
                         color={palette.isDark ? palette.onCopper : "#FFFFFF"}
                         strokeWidth={2.4}
                       />
@@ -372,7 +401,7 @@ export function AppShell({
                   onPress={() => {
                     Keyboard.dismiss();
                     if (activeKey === "payments") return;
-                    router.replace({ pathname: "/[screen]", params: { screen: "transactions" } });
+                    router.replace(buildAppRoute("transactions"));
                   }}
                 />
                 <NavTabButton
@@ -382,7 +411,7 @@ export function AppShell({
                   onPress={() => {
                     Keyboard.dismiss();
                     if (activeKey === "account") return;
-                    router.replace({ pathname: "/[screen]", params: { screen: "shop-settings" } });
+                    router.replace(buildAppRoute("shop-settings"));
                   }}
                 />
               </View>
@@ -408,7 +437,9 @@ function NavTabButton({
   const palette = useThemeColors();
   const color = active ? palette.navActive : palette.caption;
   return (
-    <Pressable
+    <ScalePressable
+      scaleTo={0.92}
+      containerStyle={styles.tabWrap}
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       accessibilityLabel={label}
@@ -427,7 +458,7 @@ function NavTabButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </ScalePressable>
   );
 }
 
@@ -558,8 +589,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 6,
   },
-  tab: {
+  tabWrap: {
     flex: 1,
+  },
+  tab: {
+    width: "100%",
     height: 58,
     paddingHorizontal: 2,
     alignItems: "center",

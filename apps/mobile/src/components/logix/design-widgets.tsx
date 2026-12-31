@@ -8,15 +8,16 @@ import {
   Text,
   View,
   type LayoutChangeEvent,
+  type PressableProps,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
+import Svg, { Polygon } from "react-native-svg";
 import { formatRupiah } from "@/features/logix/types";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { fonts, radius } from "@/theme/tokens";
 
-const PRECISION_EASE = Easing.bezier(0.22, 1, 0.36, 1);
+export const PRECISION_EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -40,11 +41,116 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+export function ScalePressable({
+  children,
+  scaleTo = 0.97,
+  disabled,
+  style,
+  containerStyle,
+  onPressIn,
+  onPressOut,
+  ...props
+}: PressableProps & {
+  children: ReactNode;
+  scaleTo?: number;
+  containerStyle?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReducedMotion();
+  const [scale] = useState(() => new Animated.Value(1));
+
+  function handlePressIn(event: Parameters<NonNullable<PressableProps["onPressIn"]>>[0]) {
+    if (!disabled && !reduced) {
+      Animated.timing(scale, {
+        toValue: scaleTo,
+        duration: 85,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }).start();
+    }
+    onPressIn?.(event);
+  }
+
+  function handlePressOut(event: Parameters<NonNullable<PressableProps["onPressOut"]>>[0]) {
+    if (!reduced) {
+      Animated.spring(scale, {
+        toValue: 1,
+        damping: 18,
+        stiffness: 320,
+        mass: 0.7,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      scale.setValue(1);
+    }
+    onPressOut?.(event);
+  }
+
+  return (
+    <Animated.View style={[containerStyle, { transform: [{ scale }] }]}>
+      <Pressable
+        disabled={disabled}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={style}
+        {...props}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export function SheetEnterView({
+  children,
+  style,
+  distance = 16,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  distance?: number;
+}) {
+  const reduced = useReducedMotion();
+  const [progress] = useState(() => new Animated.Value(reduced ? 1 : 0));
+
+  useEffect(() => {
+    if (reduced) {
+      progress.setValue(1);
+      return;
+    }
+    const anim = Animated.timing(progress, {
+      toValue: 1,
+      duration: 210,
+      easing: PRECISION_EASE,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [progress, reduced]);
+
+  const translateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [distance, 0],
+  });
+  const scale = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.97, 1],
+  });
+
+  return (
+    <Animated.View
+      renderToHardwareTextureAndroid
+      style={[style, { opacity: progress, transform: [{ translateY }, { scale }] }]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 export function AnimatedReveal({
   children,
   delay = 0,
-  distance = 12,
-  duration = 280,
+  distance = 10,
+  duration = 240,
   style,
 }: {
   children: ReactNode;
@@ -78,16 +184,15 @@ export function AnimatedReveal({
   });
 
   return (
-    <Animated.View style={[style, { opacity: progress, transform: [{ translateY }] }]}>
+    <Animated.View
+      renderToHardwareTextureAndroid
+      style={[style, { opacity: progress, transform: [{ translateY }] }]}
+    >
       {children}
     </Animated.View>
   );
 }
 
-/**
- * Hero Card: Dual PCB Trace Conduit with animated solder ring node.
- * Strictly flat crisp geometry without outer glow or neon bloom.
- */
 export function ProportionalSplitBar({
   leftLabel,
   leftValue,
@@ -107,146 +212,126 @@ export function ProportionalSplitBar({
   const targetRatio = total > 0 ? Math.max(0.08, Math.min(0.92, leftValue / total)) : 0.5;
 
   const [trackWidth, setTrackWidth] = useState(280);
-  const [displayRatio, setDisplayRatio] = useState(targetRatio);
-  const [ratioAnim] = useState(() => new Animated.Value(targetRatio));
-  const [pulseAnim] = useState(() => new Animated.Value(0));
+  const w = Math.max(120, trackWidth);
+  const targetNodeX = total > 0 ? Math.max(16, Math.min(w - 16, w * targetRatio)) : w / 2;
+
+  const [nodeXAnim] = useState(() => new Animated.Value(targetNodeX));
+  const [sweepAnim] = useState(() => new Animated.Value(0));
+  const initializedRef = useRef(false);
 
   useEffect(() => {
-    const subId = ratioAnim.addListener(({ value }) => {
-      setDisplayRatio(value);
-    });
-    return () => ratioAnim.removeListener(subId);
-  }, [ratioAnim]);
-
-  useEffect(() => {
-    if (reduced) {
-      ratioAnim.setValue(targetRatio);
+    if (reduced || !initializedRef.current) {
+      initializedRef.current = true;
+      nodeXAnim.setValue(targetNodeX);
       return;
     }
-    const anim = Animated.timing(ratioAnim, {
-      toValue: targetRatio,
-      duration: 650,
+    const anim = Animated.timing(nodeXAnim, {
+      toValue: targetNodeX,
+      duration: 420,
       easing: PRECISION_EASE,
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
-  }, [ratioAnim, reduced, targetRatio]);
+  }, [nodeXAnim, reduced, targetNodeX]);
 
+  // Run one sweep when data updates instead of looping indefinitely.
   useEffect(() => {
     if (reduced || total <= 0) {
-      pulseAnim.setValue(0);
+      sweepAnim.setValue(0);
       return;
     }
-    const loop = Animated.loop(
-      Animated.timing(pulseAnim, {
-        toValue: 1,
-        duration: 2800,
-        easing: Easing.inOut(Easing.quad),
-        useNativeDriver: true,
-      }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulseAnim, reduced, total]);
+    sweepAnim.setValue(0);
+    const anim = Animated.timing(sweepAnim, {
+      toValue: 1,
+      duration: 780,
+      easing: PRECISION_EASE,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [reduced, sweepAnim, total, targetRatio]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextW = Math.round(event.nativeEvent.layout.width);
-    if (nextW > 40 && nextW !== trackWidth) setTrackWidth(nextW);
+    if (nextW > 40 && nextW !== trackWidth) {
+      setTrackWidth(nextW);
+      const nextNode = total > 0 ? Math.max(16, Math.min(nextW - 16, nextW * targetRatio)) : nextW / 2;
+      nodeXAnim.setValue(nextNode);
+    }
   };
 
-  const w = Math.max(120, trackWidth);
-  const centerY = 12;
-  const nodeX = total > 0 ? Math.max(16, Math.min(w - 16, w * displayRatio)) : w / 2;
-  const leftEnd = Math.max(0, nodeX - 9);
-  const rightStart = Math.min(w, nodeX + 9);
-
-  const leftPulseX = pulseAnim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [0, Math.max(0, leftEnd - 24), Math.max(0, leftEnd - 24)],
+  // GPU translateX shifts the full-width left fill inside an overflow-hidden rail without JS layout work.
+  const leftFillShift = Animated.subtract(nodeXAnim, w + 8);
+  const nodeTranslateX = Animated.subtract(nodeXAnim, 8);
+  const sweepTranslateX = sweepAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-32, w + 16],
   });
-  const leftPulseOpacity = pulseAnim.interpolate({
-    inputRange: [0, 0.12, 0.45, 0.52, 1],
-    outputRange: [0, 0.9, 0.9, 0, 0],
-  });
-  const rightPulseX = pulseAnim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [w - 24, w - 24, Math.min(w - 24, rightStart)],
-  });
-  const rightPulseOpacity = pulseAnim.interpolate({
-    inputRange: [0, 0.5, 0.62, 0.92, 1],
-    outputRange: [0, 0, 0.9, 0.9, 0],
+  const sweepOpacity = sweepAnim.interpolate({
+    inputRange: [0, 0.15, 0.85, 1],
+    outputRange: [0, 0.55, 0.55, 0],
   });
 
   return (
     <View style={styles.splitWrap}>
       <View onLayout={handleLayout} style={styles.pcbCanvas}>
-        <Svg width={w} height={24}>
-          {total > 0 ? (
-            <>
-              <Rect x={0} y={centerY - 3} width={leftEnd} height={6} rx={3} fill={palette.mint} />
-              <Rect
-                x={rightStart}
-                y={centerY - 3}
-                width={Math.max(0, w - rightStart)}
-                height={6}
-                rx={3}
-                fill={palette.copper}
-              />
-              {/* Crisp flat solder ring at the split point */}
-              <Circle
-                cx={nodeX}
-                cy={centerY}
-                r={7}
-                fill={palette.heroBg}
-                stroke={palette.copper}
-                strokeWidth={2.5}
-              />
-              <Circle cx={nodeX} cy={centerY} r={2.2} fill={palette.mint} />
-            </>
-          ) : (
-            <>
-              <Rect x={0} y={centerY - 3} width={w} height={6} rx={3} fill={palette.darkTrack} />
-              <Circle
-                cx={w / 2}
-                cy={centerY}
-                r={6.5}
-                fill={palette.heroBg}
-                stroke={palette.darkLine}
-                strokeWidth={2}
-              />
-            </>
-          )}
-        </Svg>
-
-        {!reduced && total > 0 ? (
+        {total > 0 ? (
           <>
+            <View style={[styles.pcbTrack, { backgroundColor: palette.copper }]}>
+              <Animated.View
+                style={[
+                  styles.pcbLeftFill,
+                  {
+                    width: w,
+                    backgroundColor: palette.mint,
+                    transform: [{ translateX: leftFillShift }],
+                  },
+                ]}
+              />
+              {!reduced ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.pcbSweep,
+                    {
+                      opacity: sweepOpacity,
+                      transform: [{ translateX: sweepTranslateX }],
+                    },
+                  ]}
+                />
+              ) : null}
+            </View>
             <Animated.View
               pointerEvents="none"
               style={[
-                styles.pcbPulse,
+                styles.solderNode,
                 {
-                  top: centerY - 2,
-                  backgroundColor: "#ECFDF5",
-                  opacity: leftPulseOpacity,
-                  transform: [{ translateX: leftPulseX }],
+                  backgroundColor: palette.heroBg,
+                  borderColor: palette.copper,
+                  transform: [{ translateX: nodeTranslateX }],
                 },
               ]}
-            />
-            <Animated.View
+            >
+              <View style={[styles.solderCore, { backgroundColor: palette.mint }]} />
+            </Animated.View>
+          </>
+        ) : (
+          <>
+            <View style={[styles.pcbTrack, { backgroundColor: palette.darkTrack }]} />
+            <View
               pointerEvents="none"
               style={[
-                styles.pcbPulse,
+                styles.solderNode,
                 {
-                  top: centerY - 2,
-                  backgroundColor: "#FFF7ED",
-                  opacity: rightPulseOpacity,
-                  transform: [{ translateX: rightPulseX }],
+                  left: w / 2 - 8,
+                  backgroundColor: palette.heroBg,
+                  borderColor: palette.darkLine,
                 },
               ]}
             />
           </>
-        ) : null}
+        )}
       </View>
 
       <View style={styles.splitLabels}>
@@ -269,6 +354,27 @@ function shortDayName(isoDay: string) {
   return DAY_NAMES[parsed.getUTCDay()] ?? isoDay.slice(-2);
 }
 
+const SCREW_MIN_SHAFT = 12;
+const SCREW_MAX_SHAFT = 60;
+const SCREW_HEAD_H = 8;
+const SCREW_WELL_H = SCREW_MAX_SHAFT + SCREW_HEAD_H;
+const THREAD_PITCH = 6;
+const THREAD_CENTER_Y = -120;
+const THREAD_SVG_H = 300;
+const THREAD_BANDS = Array.from({ length: 56 }, (_, idx) => idx * THREAD_PITCH - 18);
+
+function normalizeThreadOffset(nextVal: number, anim: Animated.Value): number {
+  // Re-center modulo one thread pitch so repeated movements never run off the repeating SVG strip.
+  if (nextVal < -200 || nextVal > -40) {
+    const normalized =
+      THREAD_CENTER_Y + (((nextVal - THREAD_CENTER_Y) % THREAD_PITCH) + THREAD_PITCH) % THREAD_PITCH;
+    anim.setValue(normalized);
+    return normalized;
+  }
+  return nextVal;
+}
+
+// Screw rotation illusion built from 3 GPU-driven variables (shaft height, -18deg thread shift, head slot shift) without transform: rotate().
 function ThreadedScrewBar({
   ratio,
   active,
@@ -281,126 +387,143 @@ function ThreadedScrewBar({
   spinToken: number;
 }) {
   const palette = useThemeColors();
-  const minShaft = 16;
-  const maxShaft = 50;
-  const targetShaft = Math.round(minShaft + Math.max(0, Math.min(1, ratio)) * (maxShaft - minShaft));
+  const targetShaft = Math.round(
+    SCREW_MIN_SHAFT + Math.max(0, Math.min(1, ratio)) * (SCREW_MAX_SHAFT - SCREW_MIN_SHAFT),
+  );
+  const targetAssemblyY = SCREW_MAX_SHAFT - targetShaft;
 
-  const [shaftHeight, setShaftHeight] = useState(targetShaft);
-  const [threadPhase, setThreadPhase] = useState(0);
-  const [shaftAnim] = useState(() => new Animated.Value(targetShaft));
-  const [phaseAnim] = useState(() => new Animated.Value(0));
-  const prevTargetRef = useRef(targetShaft);
-  const [spinAnim] = useState(() => new Animated.Value(0));
+  const [assemblyYAnim] = useState(() => new Animated.Value(targetAssemblyY));
+  const [threadYAnim] = useState(() => new Animated.Value(THREAD_CENTER_Y));
+  const [slotXAnim] = useState(() => new Animated.Value(0));
 
-  useEffect(() => {
-    const sId = shaftAnim.addListener(({ value }) => setShaftHeight(value));
-    const pId = phaseAnim.addListener(({ value }) => setThreadPhase(value));
-    return () => {
-      shaftAnim.removeListener(sId);
-      phaseAnim.removeListener(pId);
-    };
-  }, [phaseAnim, shaftAnim]);
+  const prevShaftRef = useRef(targetShaft);
+  const threadOffsetRef = useRef(THREAD_CENTER_Y);
+  const slotXRef = useRef(0);
+  const prevSpinRef = useRef(spinToken);
 
   useEffect(() => {
-    const delta = targetShaft - prevTargetRef.current;
-    prevTargetRef.current = targetShaft;
+    const delta = targetShaft - prevShaftRef.current;
+    prevShaftRef.current = targetShaft;
+    if (delta === 0) return;
+
     if (reduced) {
-      shaftAnim.setValue(targetShaft);
+      assemblyYAnim.setValue(targetAssemblyY);
       return;
     }
-    // Positive delta unscrews upward; negative delta tightens downward.
-    const nextPhase = delta >= 0 ? 12 : -12;
-    phaseAnim.setValue(0);
-    Animated.parallel([
-      Animated.timing(shaftAnim, {
-        toValue: targetShaft,
+
+    const baseThread = normalizeThreadOffset(threadOffsetRef.current, threadYAnim);
+    const travel = Math.max(18, Math.abs(delta) * 1.6);
+    const nextThread = delta > 0 ? baseThread - travel : baseThread + travel;
+    const nextSlot = delta > 0 ? -6 : 6;
+    threadOffsetRef.current = nextThread;
+    slotXRef.current = nextSlot;
+
+    const anim = Animated.parallel([
+      Animated.timing(assemblyYAnim, {
+        toValue: targetAssemblyY,
         duration: 650,
         easing: PRECISION_EASE,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
-      Animated.timing(phaseAnim, {
-        toValue: nextPhase,
+      Animated.timing(threadYAnim, {
+        toValue: nextThread,
         duration: 650,
         easing: PRECISION_EASE,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
-    ]).start();
-  }, [phaseAnim, reduced, shaftAnim, targetShaft]);
+      Animated.timing(slotXAnim, {
+        toValue: nextSlot,
+        duration: 650,
+        easing: PRECISION_EASE,
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [assemblyYAnim, reduced, slotXAnim, targetAssemblyY, targetShaft, threadYAnim]);
 
   useEffect(() => {
+    if (spinToken === prevSpinRef.current) return;
+    prevSpinRef.current = spinToken;
     if (reduced || spinToken === 0) return;
-    spinAnim.setValue(0);
-    Animated.sequence([
-      Animated.timing(spinAnim, {
-        toValue: 1,
-        duration: 140,
+
+    const baseThread = normalizeThreadOffset(threadOffsetRef.current, threadYAnim);
+    const nextThread = baseThread - 6;
+    // Micro-turn slot by +4px while keeping it cleanly inside the 20px screw head [-6, +6].
+    const rawSlot = slotXRef.current + 4;
+    const nextSlot = rawSlot > 6 ? rawSlot - 12 : rawSlot;
+    threadOffsetRef.current = nextThread;
+    slotXRef.current = nextSlot;
+
+    Animated.parallel([
+      Animated.timing(threadYAnim, {
+        toValue: nextThread,
+        duration: 320,
         easing: PRECISION_EASE,
         useNativeDriver: true,
       }),
-      Animated.timing(spinAnim, {
-        toValue: 0,
-        duration: 140,
+      Animated.timing(slotXAnim, {
+        toValue: nextSlot,
+        duration: 320,
         easing: PRECISION_EASE,
         useNativeDriver: true,
       }),
     ]).start();
-  }, [reduced, spinAnim, spinToken]);
+  }, [reduced, slotXAnim, spinToken, threadYAnim]);
 
-  const headColor = active ? palette.copper : palette.screwInactiveHead;
-  const bodyColor = active ? (palette.isDark ? "#D98C36" : "#D47B1E") : palette.screwInactiveBody;
-  const slotColor = active ? "#7C3905" : palette.screwInactiveSlot;
-  const threadColor = active ? "#9A4A0B" : palette.screwInactiveSlot;
-
-  const svgHeight = 68;
-  const baseY = 64;
-  const tipH = 4;
-  const headH = 9;
-  const currentShaft = Math.max(minShaft, Math.min(maxShaft, shaftHeight));
-  const shaftBottom = baseY - tipH;
-  const shaftTop = shaftBottom - currentShaft;
-  const headTop = Math.max(2, shaftTop - headH);
-  const slotShift = Math.sin((threadPhase / 12) * Math.PI) * 1.4;
-
-  const threadLines: number[] = [];
-  const step = 5.5;
-  const offset = ((threadPhase % step) + step) % step;
-  for (let y = shaftTop + 3 + (offset % step) * 0.4; y < shaftBottom - 1.5; y += step) {
-    threadLines.push(y);
-  }
-
-  const scaleX = spinAnim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [1, 0.88, 1],
-  });
+  const barColor = active ? palette.copper : palette.screwInactiveHead;
+  const shaftGapColor = active
+    ? palette.isDark
+      ? "rgba(236,160,75,0.22)"
+      : "rgba(224,137,43,0.22)"
+    : palette.surface;
 
   return (
-    <Animated.View style={{ transform: [{ scaleX }] }}>
-      <Svg width={28} height={svgHeight}>
-        {/* Mounting socket slot */}
-        <Rect x={5} y={baseY - 1} width={18} height={3} rx={1.5} fill={palette.screwSocket} />
-        {/* Threaded shaft */}
-        <Rect x={10} y={shaftTop} width={8} height={currentShaft} fill={bodyColor} />
-        {/* Helical angled thread cuts */}
-        {threadLines.map((y, idx) => (
-          <Line
-            key={idx}
-            x1={9.4}
-            y1={y + 1.4}
-            x2={18.6}
-            y2={y - 1.2}
-            stroke={threadColor}
-            strokeWidth={1.35}
-            strokeLinecap="round"
-          />
-        ))}
-        {/* Tapered tip */}
-        <Path d={`M10 ${shaftBottom} L18 ${shaftBottom} L16 ${baseY} L12 ${baseY} Z`} fill={bodyColor} />
-        {/* Flat precision screw head */}
-        <Rect x={5} y={headTop} width={18} height={headH} rx={3} fill={headColor} />
-        {/* Center drive slot */}
-        <Rect x={12.4 + slotShift} y={headTop} width={3.2} height={4.6} rx={0.8} fill={slotColor} />
-      </Svg>
-    </Animated.View>
+    <View style={styles.screwStage}>
+      <View style={styles.screwWell}>
+        <Animated.View
+          renderToHardwareTextureAndroid
+          style={[styles.screwAssembly, { transform: [{ translateY: assemblyYAnim }] }]}
+        >
+          <View style={[styles.screwHead, { backgroundColor: barColor }]}>
+            <Animated.View
+              style={[
+                styles.screwSlot,
+                {
+                  backgroundColor: palette.canvas,
+                  transform: [{ translateX: slotXAnim }],
+                },
+              ]}
+            />
+          </View>
+          <View
+            style={[
+              styles.screwShaft,
+              {
+                borderColor: barColor,
+                backgroundColor: shaftGapColor,
+              },
+            ]}
+          >
+            <Animated.View
+              pointerEvents="none"
+              style={{ transform: [{ translateY: threadYAnim }] }}
+            >
+              <Svg width={10} height={THREAD_SVG_H}>
+                {THREAD_BANDS.map((y) => (
+                  <Polygon
+                    key={y}
+                    points={`0,${y + 3.2} 10,${y} 10,${y + 3} 0,${y + 6.2}`}
+                    fill={barColor}
+                  />
+                ))}
+              </Svg>
+            </Animated.View>
+          </View>
+        </Animated.View>
+      </View>
+      <View style={[styles.screwSocketBar, { backgroundColor: palette.screwSocket }]} />
+    </View>
   );
 }
 
@@ -494,9 +617,6 @@ export function DailyPulseChart({
   );
 }
 
-/**
- * Kesehatan Stok: Segmented Phone Battery Cell Meter with subtle 3.2s charging shimmer.
- */
 export function StockHealthBar({
   safe,
   low,
@@ -518,30 +638,22 @@ export function StockHealthBar({
   const [shimmerAnim] = useState(() => new Animated.Value(0));
   const [safeWidth, setSafeWidth] = useState(140);
 
+  // Single entrance sweep on data change; never runs as a perpetual loop.
   useEffect(() => {
     if (reduced || safe <= 0) {
       shimmerAnim.setValue(0);
       return;
     }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(shimmerAnim, {
-          toValue: 1,
-          duration: 1400,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.delay(1800),
-        Animated.timing(shimmerAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [reduced, safe, shimmerAnim]);
+    shimmerAnim.setValue(0);
+    const anim = Animated.timing(shimmerAnim, {
+      toValue: 1,
+      duration: 900,
+      easing: PRECISION_EASE,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [reduced, safe, low, out, shimmerAnim]);
 
   const shimmerX = shimmerAnim.interpolate({
     inputRange: [0, 1],
@@ -549,7 +661,7 @@ export function StockHealthBar({
   });
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 0.15, 0.85, 1],
-    outputRange: [0, 0.32, 0.32, 0],
+    outputRange: [0, 0.28, 0.28, 0],
   });
 
   const safeCellBg = "#22C55E";
@@ -670,12 +782,44 @@ const styles = StyleSheet.create({
     position: "relative",
     justifyContent: "center",
   },
-  pcbPulse: {
+  pcbTrack: {
+    height: 6,
+    width: "100%",
+    borderRadius: 3,
+    overflow: "hidden",
+    position: "relative",
+  },
+  pcbLeftFill: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 3,
+  },
+  pcbSweep: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 28,
+    borderRadius: 3,
+    backgroundColor: "#ECFDF5",
+  },
+  solderNode: {
     position: "absolute",
     left: 0,
-    width: 24,
-    height: 4,
-    borderRadius: 2,
+    top: 4,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 2.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  solderCore: {
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.5,
   },
   splitLabels: {
     flexDirection: "row",
@@ -688,6 +832,53 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
+  },
+  screwStage: {
+    width: 28,
+    height: SCREW_WELL_H + 4,
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  screwWell: {
+    width: 24,
+    height: SCREW_WELL_H,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "flex-start",
+  },
+  screwAssembly: {
+    alignItems: "center",
+  },
+  screwHead: {
+    width: 20,
+    height: SCREW_HEAD_H,
+    borderTopLeftRadius: 999,
+    borderTopRightRadius: 999,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  screwSlot: {
+    width: 2,
+    height: 4,
+    borderRadius: 1,
+  },
+  screwShaft: {
+    width: 10,
+    height: SCREW_MAX_SHAFT,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomLeftRadius: 4,
+    borderBottomRightRadius: 4,
+    overflow: "hidden",
+  },
+  screwSocketBar: {
+    width: 16,
+    height: 3,
+    borderRadius: 999,
+    marginTop: 1,
   },
   pulseWrap: {
     gap: 10,

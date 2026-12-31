@@ -2,6 +2,10 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Appearance, Text } from "react-native";
 
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+}));
+
 jest.mock("lucide-react-native", () => {
   const Icon = () => null;
   return {
@@ -18,6 +22,7 @@ import {
   ProportionalSplitBar,
   StockHealthBar,
 } from "@/components/logix/design-widgets";
+import { ROOT_TAB_ORDER, buildAppRoute, isRootTabKey } from "@/components/logix/root-tabs-context";
 import { Chip } from "@/components/stoky/ui";
 import { formatDigitsWithDots } from "@/features/logix/types";
 import { AccessibilityProvider, useAccessibility } from "@/lib/accessibility-context";
@@ -97,6 +102,22 @@ describe("Modern Precision Workbench widgets", () => {
     await render(<Chip label="5 habis · 28 menipis" tone="danger" small />);
     const labelNode = screen.getByText("5 habis · 28 menipis");
     expect(labelNode.props.numberOfLines).toBe(1);
+  });
+
+  it("defines 5 ordered root tabs with Floating Dock and translucent surface tokens", () => {
+    expect(ROOT_TAB_ORDER).toEqual(["dashboard", "spareparts", "scan-camera", "transactions", "shop-settings"]);
+    expect(isRootTabKey("scan-camera")).toBe(true);
+    expect(isRootTabKey("cashier")).toBe(false);
+    expect(buildAppRoute("scan-camera")).toEqual({ pathname: "/", params: { tab: "scan-camera" } });
+    expect(buildAppRoute("spareparts", { status: "Habis" })).toEqual({
+      pathname: "/",
+      params: { tab: "spareparts", status: "Habis" },
+    });
+    expect(buildAppRoute("cashier")).toEqual({ pathname: "/[screen]", params: { screen: "cashier" } });
+    expect(colors.dockBg).toBe("rgba(255, 255, 255, 0.92)");
+    expect(darkColors.dockBg).toBe("rgba(24, 36, 39, 0.92)");
+    expect(colors.dockBorder).toBe("#E5E9E7");
+    expect(darkColors.dockBorder).toBe("#26383C");
   });
 
   it("tracks live Appearance changes and behind-UI wave lifecycle smoothly", async () => {

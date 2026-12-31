@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Check, ChevronDown, ChevronUp, Minus, Plus, Smartphone } from "lucide-react-native";
+import { SheetEnterView } from "@/components/logix/design-widgets";
 import { Button, Card, Chip, Divider, ModalKeyboardFrame } from "@/components/stoky/ui";
 import { formatRupiah, statusLabel, type PhoneModelListItem, type SparepartDto } from "@/features/logix/types";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
@@ -87,53 +88,55 @@ export function Dropdown({
           onPress={() => setOpen(false)}
           style={styles.selectBackdrop}
         >
-          <Pressable
-            accessible={false}
-            onPress={() => undefined}
-            style={[
-              styles.selectSheet,
-              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
-            ]}
-          >
-            <View style={[styles.selectHead, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.selectTitle, { color: palette.text }]}>{label ?? placeholder}</Text>
-              <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.selectClose}>
-                <Text style={[styles.selectCloseText, { color: palette.primary }]}>Tutup</Text>
-              </Pressable>
-            </View>
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 340 }}>
-              {options.map((option) => {
-                const selected = value === option;
-                return (
-                  <Pressable
-                    key={option}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => {
-                      onSelect(option);
-                      setOpen(false);
-                    }}
-                    style={[
-                      styles.dropdownOption,
-                      { borderBottomColor: palette.raised },
-                      selected && { backgroundColor: palette.tealSoft },
-                    ]}
-                  >
-                    <Text
+          <SheetEnterView distance={14}>
+            <Pressable
+              accessible={false}
+              onPress={() => undefined}
+              style={[
+                styles.selectSheet,
+                { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+              ]}
+            >
+              <View style={[styles.selectHead, { borderBottomColor: palette.border }]}>
+                <Text style={[styles.selectTitle, { color: palette.text }]}>{label ?? placeholder}</Text>
+                <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.selectClose}>
+                  <Text style={[styles.selectCloseText, { color: palette.primary }]}>Tutup</Text>
+                </Pressable>
+              </View>
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 340 }}>
+                {options.map((option) => {
+                  const selected = value === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        onSelect(option);
+                        setOpen(false);
+                      }}
                       style={[
-                        styles.optionText,
-                        { color: selected ? palette.primary : palette.text },
-                        selected && styles.optionTextSelected,
+                        styles.dropdownOption,
+                        { borderBottomColor: palette.raised },
+                        selected && { backgroundColor: palette.tealSoft },
                       ]}
                     >
-                      {option}
-                    </Text>
-                    {selected ? <Check size={16} color={palette.primary} strokeWidth={2.5} /> : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
+                      <Text
+                        style={[
+                          styles.optionText,
+                          { color: selected ? palette.primary : palette.text },
+                          selected && styles.optionTextSelected,
+                        ]}
+                      >
+                        {option}
+                      </Text>
+                      {selected ? <Check size={16} color={palette.primary} strokeWidth={2.5} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          </SheetEnterView>
         </Pressable>
       </Modal>
     </View>

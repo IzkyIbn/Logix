@@ -3,8 +3,8 @@ import { Animated, Dimensions, Easing, StyleSheet, View } from "react-native";
 
 const BASE_RADIUS = 100;
 const BASE_DIAMETER = BASE_RADIUS * 2;
-const WAVE_DURATION_MS = 380;
-const RING_DURATION_MS = 340;
+const WAVE_DURATION_MS = 340;
+const RING_DURATION_MS = 300;
 const PRECISION_EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
 export type ThemeWaveState = {
@@ -81,6 +81,7 @@ export function ThemeBackgroundWave({
   return (
     <View pointerEvents="none" style={styles.layer}>
       <Animated.View
+        renderToHardwareTextureAndroid
         style={[
           styles.waveDisc,
           {
@@ -92,6 +93,7 @@ export function ThemeBackgroundWave({
         ]}
       />
       <Animated.View
+        renderToHardwareTextureAndroid
         style={[
           styles.edgeCircle,
           {

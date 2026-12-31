@@ -1,6 +1,22 @@
-export type Bindings = Omit<Cloudflare.Env, "APP_ORIGIN" | "ENVIRONMENT" | "TOKEN_TTL_SECONDS" | "JWT_SECRET" | "PHOTOS"> & {
+export type Bindings = Omit<
+  Cloudflare.Env,
+  | "APP_ORIGIN"
+  | "ENVIRONMENT"
+  | "TOKEN_TTL_SECONDS"
+  | "JWT_SECRET"
+  | "PHOTOS"
+  | "AI_GATEWAY_ID"
+  | "AI_GATEWAY_GEMINI_ALIASES"
+  | "AI_GATEWAY_PROVIDERS"
+  | "AI_GATEWAY_ROUTE"
+> & {
   PHOTOS?: R2Bucket;
   JWT_SECRET?: string;
+  AI_GATEWAY_ID?: string;
+  AI_GATEWAY_TOKEN?: string;
+  AI_GATEWAY_GEMINI_ALIASES?: string;
+  AI_GATEWAY_PROVIDERS?: string | unknown[];
+  AI_GATEWAY_ROUTE?: string;
   GEMINI_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_KEYS?: string;

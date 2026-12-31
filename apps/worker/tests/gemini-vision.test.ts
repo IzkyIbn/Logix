@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  GEMINI_GATEWAY_INTERACTIONS_ENDPOINT,
+  GEMINI_GATEWAY_PROVIDER,
   GEMINI_INTERACTIONS_URL,
   GEMINI_VISION_MODELS,
   callGeminiVisionModel,
+  collectAiGatewayConfig,
   collectGeminiKeys,
   extractGeminiInteractionText,
   resetGeminiKeyPoolState,
@@ -260,4 +263,175 @@ test("Stage 1 and Stage 2 prefer Gemini pool when keys exist and fall back to Wo
   );
   assert.equal(workersAiCalls, 1);
   assert.equal(stage1Fallback.features.detectedBrand, "Vivo");
+});
+
+test("collectAiGatewayConfig parses AI_GATEWAY_ID and deduplicated BYOK aliases", () => {
+  assert.equal(collectAiGatewayConfig({}), null);
+  assert.equal(collectAiGatewayConfig({ AI_GATEWAY_ID: "   " }), null);
+  assert.deepEqual(collectAiGatewayConfig({ AI_GATEWAY_ID: "gw-test" }), {
+    gatewayId: "gw-test",
+    aliases: ["default"],
+  });
+  assert.deepEqual(
+    collectAiGatewayConfig({
+      AI_GATEWAY_ID: "gw-prod",
+      AI_GATEWAY_GEMINI_ALIASES: "gemini, gemini1, gemini2, gemini1",
+    }),
+    {
+      gatewayId: "gw-prod",
+      aliases: ["gemini", "gemini1", "gemini2"],
+    },
+  );
+});
+
+test("callGeminiVisionModel routes through AI Gateway BYOK without sending x-goog-api-key and rotates aliases", async () => {
+  resetGeminiKeyPoolState();
+  const seenRequests: { gatewayId: string; provider: string; endpoint: string; headers: Record<string, unknown> }[] = [];
+
+  const fakeAi = {
+    gateway: (gatewayId: string) => ({
+      run: async (req: { provider: string; endpoint: string; headers: Record<string, unknown>; query: unknown }) => {
+        seenRequests.push({
+          gatewayId,
+          provider: req.provider,
+          endpoint: req.endpoint,
+          headers: req.headers,
+        });
+        assert.equal(req.provider, GEMINI_GATEWAY_PROVIDER);
+        assert.equal(req.endpoint, GEMINI_GATEWAY_INTERACTIONS_ENDPOINT);
+        assert.equal("x-goog-api-key" in req.headers, false, "BYOK must omit x-goog-api-key header");
+        assert.equal(req.headers["cf-aig-no-wholesale"], "true");
+
+        const alias = String(req.headers["cf-aig-byok-alias"] ?? "default");
+        if (alias === "gemini") {
+          return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), {
+            status: 429,
+            headers: { "Retry-After": "45" },
+          });
+        }
+        if (alias === "gemini1") {
+          return new Response(JSON.stringify({ error: { code: 2044, message: "provider credentials required" } }), {
+            status: 400,
+          });
+        }
+        return makeInteractionResponse({ detectedBrand: "Xiaomi", cameraCount: 3 });
+      },
+    }),
+  } as unknown as AppEnv["Bindings"]["AI"];
+
+  const res = await callGeminiVisionModel({
+    ai: fakeAi,
+    gateway: { gatewayId: "gw-prod", aliases: ["gemini", "gemini1", "gemini2"] },
+    modelConfig: GEMINI_VISION_MODELS[0],
+    images: [{ role: "full_back", dataUri: "data:image/jpeg;base64,AAAA" }],
+    systemPrompt: "sys",
+    userPrompt: "usr",
+    timeoutMs: 5000,
+  });
+
+  assert.equal(res.viaGateway, true);
+  assert.equal(res.alias, "gemini2");
+  assert.equal(res.keySlot, 3);
+  assert.deepEqual(
+    seenRequests.map((r) => `${r.gatewayId}:${r.headers["cf-aig-byok-alias"]}`),
+    ["gw-prod:gemini", "gw-prod:gemini1", "gw-prod:gemini2"],
+  );
+
+  // Next call skips cooled-down aliases and hits gemini2 directly.
+  seenRequests.length = 0;
+  const res2 = await callGeminiVisionModel({
+    ai: fakeAi,
+    gateway: { gatewayId: "gw-prod", aliases: ["gemini", "gemini1", "gemini2"] },
+    modelConfig: GEMINI_VISION_MODELS[0],
+    images: [{ role: "full_back", dataUri: "data:image/jpeg;base64,AAAA" }],
+    systemPrompt: "sys",
+    userPrompt: "usr",
+    timeoutMs: 5000,
+  });
+  assert.equal(res2.alias, "gemini2");
+  assert.equal(seenRequests.length, 1);
+});
+
+test("Stage 1 and Stage 2 route both Gemini BYOK and Workers AI fallback through AI Gateway", async () => {
+  resetGeminiKeyPoolState();
+  const workersAiGatewayIds: (string | undefined)[] = [];
+  let gatewayCalls = 0;
+
+  const fakeAiOk = {
+    gateway: () => ({
+      run: async () => {
+        gatewayCalls++;
+        return makeInteractionResponse({
+          detectedBrand: "Samsung",
+          cameraVisible: true,
+          cameraCount: 3,
+          cameraShape: "pil",
+          cameraLayout: "3-vertikal",
+          freeModelGuesses: [{ name: "Samsung Galaxy A54", confidence: 0.85 }],
+        });
+      },
+    }),
+    run: async (_id: string, _payload: unknown, opts?: { gateway?: { id: string } }) => {
+      workersAiGatewayIds.push(opts?.gateway?.id);
+      return {
+        response: JSON.stringify({
+          detectedBrand: "OPPO",
+          cameraVisible: true,
+          cameraCount: 2,
+          cameraShape: "persegi_panjang",
+          cameraLayout: "2-vertikal",
+          freeModelGuesses: [{ name: "OPPO A57", confidence: 0.8 }],
+        }),
+      };
+    },
+  } as unknown as AppEnv["Bindings"]["AI"];
+
+  const stage1Gw = await runDualBrainStage1(
+    fakeAiOk,
+    [{ role: "full_back", dataUri: "data:image/jpeg;base64,EEEE" }],
+    "sys",
+    "usr",
+    5000,
+    [],
+    undefined,
+    { gatewayId: "gw-prod", aliases: ["gemini", "gemini1"] },
+  );
+  assert.equal(gatewayCalls, 1);
+  assert.equal(workersAiGatewayIds.length, 0);
+  assert.equal(stage1Gw.features.detectedBrand, "Samsung");
+
+  // When all AI Gateway Gemini aliases fail, Workers AI fallback still passes { gateway: { id } }.
+  resetGeminiKeyPoolState();
+  const fakeAiFallback = {
+    gateway: () => ({
+      run: async () => new Response("RESOURCE_EXHAUSTED", { status: 429 }),
+    }),
+    run: fakeAiOk.run,
+  } as unknown as AppEnv["Bindings"]["AI"];
+
+  const stage1Fallback = await runDualBrainStage1(
+    fakeAiFallback,
+    [{ role: "full_back", dataUri: "data:image/jpeg;base64,EEEE" }],
+    "sys",
+    "usr",
+    5000,
+    [],
+    undefined,
+    { gatewayId: "gw-prod", aliases: ["gemini"] },
+  );
+  assert.equal(stage1Fallback.features.detectedBrand, "OPPO");
+  assert.deepEqual(workersAiGatewayIds, ["gw-prod"]);
+
+  const stage2Fallback = await runStage2Verifier(
+    fakeAiFallback,
+    [{ role: "full_back", dataUri: "data:image/jpeg;base64,EEEE" }],
+    "sys",
+    "usr",
+    5000,
+    [],
+    undefined,
+    { gatewayId: "gw-prod", aliases: ["gemini"] },
+  );
+  assert.ok(stage2Fallback.text.includes("OPPO"));
+  assert.deepEqual(workersAiGatewayIds, ["gw-prod", "gw-prod"]);
 });

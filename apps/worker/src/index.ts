@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { collectAiGatewayPoolConfig } from "./lib/ai-skills/ai-gateway-pool";
 import { collectGeminiKeys } from "./lib/ai-skills/gemini-vision";
 import { ApiError, fail, jsonError, logStructuredError, now } from "./lib/http";
 import { verifyFileAccess } from "./lib/crypto";
@@ -42,12 +43,13 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/api/health", (c) => {
+  const aiGateway = collectAiGatewayPoolConfig(c.env);
   const geminiKeyCount = collectGeminiKeys(c.env).length;
   return c.json({
     data: {
       status: "ok",
       service: "logix-api",
-      aiProvider: geminiKeyCount > 0 ? "gemini" : "workers-ai",
+      aiProvider: aiGateway ? "ai-gateway" : geminiKeyCount > 0 ? "gemini" : "workers-ai",
       time: now(),
     },
   });

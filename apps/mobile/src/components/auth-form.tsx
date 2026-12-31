@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Network from "expo-network";
 import { useRouter } from "expo-router";
 import { ChevronRight, RefreshCw } from "lucide-react-native";
+import { ScalePressable, useReducedMotion } from "@/components/logix/design-widgets";
 import { LogixLogo } from "@/components/logix/logo";
 import { ThemeBackgroundWave } from "@/components/logix/theme-reveal-overlay";
 import { Button, Callout, Card, Field } from "@/components/stoky/ui";
@@ -81,6 +82,30 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   }, [applyBootstrapStatus]);
 
   const isSignUp = mode === "sign-up";
+  const reducedMotion = useReducedMotion();
+  const [switchWidth, setSwitchWidth] = useState(0);
+  const switchThumbWidth = switchWidth > 8 ? (switchWidth - 8) / 2 : 0;
+  const [switchThumbX] = useState(() => new Animated.Value(0));
+  const switchInitRef = useRef(false);
+
+  useEffect(() => {
+    if (switchThumbWidth <= 0) return;
+    const targetX = isSignUp ? switchThumbWidth : 0;
+    if (!switchInitRef.current || reducedMotion) {
+      switchInitRef.current = true;
+      switchThumbX.setValue(targetX);
+      return;
+    }
+    const anim = Animated.spring(switchThumbX, {
+      toValue: targetX,
+      damping: 24,
+      stiffness: 300,
+      mass: 0.8,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [isSignUp, reducedMotion, switchThumbWidth, switchThumbX]);
 
   async function submit() {
     if (pending) return;
@@ -155,7 +180,26 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
               </View>
 
               <Card style={styles.card}>
-                <View style={[styles.modeSwitch, { backgroundColor: palette.segmentTrack }]}>
+                <View
+                  onLayout={(event) => {
+                    const nextW = Math.round(event.nativeEvent.layout.width);
+                    if (nextW > 0 && nextW !== switchWidth) setSwitchWidth(nextW);
+                  }}
+                  style={[styles.modeSwitch, { backgroundColor: palette.segmentTrack }]}
+                >
+                  {switchThumbWidth > 0 ? (
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[
+                        styles.modeThumb,
+                        {
+                          width: switchThumbWidth,
+                          backgroundColor: palette.primary,
+                          transform: [{ translateX: switchThumbX }],
+                        },
+                      ]}
+                    />
+                  ) : null}
                   <TouchableOpacity
                     activeOpacity={0.85}
                     accessibilityRole="tab"
@@ -166,7 +210,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                     }}
                     style={[
                       styles.modeTab,
-                      !isSignUp && { backgroundColor: palette.primary },
+                      !isSignUp && switchThumbWidth === 0 && { backgroundColor: palette.primary },
                     ]}
                   >
                     <Text
@@ -189,7 +233,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                     }}
                     style={[
                       styles.modeTab,
-                      isSignUp && { backgroundColor: palette.primary },
+                      isSignUp && switchThumbWidth === 0 && { backgroundColor: palette.primary },
                     ]}
                   >
                     <Text
@@ -300,7 +344,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   maxLength={128}
                   editable={!pending}
                   returnKeyType="go"
-                  keyboardScrollOffset={96}
+                  keyboardScrollOffset={136}
                   onSubmitEditing={incomplete ? undefined : () => void submit()}
                 />
 
@@ -322,8 +366,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   </View>
                 ) : null}
 
-                <TouchableOpacity
-                  activeOpacity={0.85}
+                <ScalePressable
+                  scaleTo={0.97}
                   accessibilityRole="button"
                   accessibilityState={{ disabled: pending || incomplete, busy: pending }}
                   disabled={pending || incomplete}
@@ -344,7 +388,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                       <ChevronRight size={18} color={palette.onPrimary} strokeWidth={2.2} />
                     </>
                   )}
-                </TouchableOpacity>
+                </ScalePressable>
               </Card>
             </Animated.View>
           </KeyboardAwareScrollView>
@@ -390,10 +434,17 @@ const styles = StyleSheet.create({
     gap: space[4],
   },
   modeSwitch: {
+    position: "relative",
     flexDirection: "row",
     padding: 4,
     borderRadius: radius.pill,
-    gap: 4,
+  },
+  modeThumb: {
+    position: "absolute",
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: radius.pill,
   },
   modeTab: {
     flex: 1,

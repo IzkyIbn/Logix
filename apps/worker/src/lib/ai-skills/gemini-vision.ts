@@ -1,4 +1,4 @@
-import type { Bindings } from "../../types";
+import type { AppEnv, Bindings } from "../../types";
 
 export type GeminiImagePart = {
   role: "full_back" | "camera_closeup" | "frame_ports" | "reference_photo";
@@ -13,6 +13,11 @@ export type GeminiModelConfig = {
   jsonMode: boolean;
   highResolution: boolean;
   timeoutMs?: number;
+};
+
+export type AiGatewayGeminiConfig = {
+  gatewayId: string;
+  aliases: string[];
 };
 
 export const GEMINI_VISION_MODELS: GeminiModelConfig[] = [
@@ -50,6 +55,8 @@ export const GEMINI_VISION_MODELS: GeminiModelConfig[] = [
 ];
 
 export const GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions";
+export const GEMINI_GATEWAY_PROVIDER = "google-ai-studio";
+export const GEMINI_GATEWAY_INTERACTIONS_ENDPOINT = "v1/interactions";
 const GEMINI_API_REVISION = "2026-05-20";
 const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000;
 const INVALID_KEY_COOLDOWN_MS = 10 * 60_000;
@@ -67,6 +74,22 @@ export function resetGeminiKeyPoolState() {
 
 export function isGeminiModelCoolingDown(model: string, nowMs = Date.now()): boolean {
   return (modelCooldownUntil.get(model) ?? 0) > nowMs;
+}
+
+export function collectAiGatewayConfig(env: Partial<Bindings> | Record<string, unknown>): AiGatewayGeminiConfig | null {
+  const rec = env as Record<string, unknown>;
+  const gatewayId = typeof rec.AI_GATEWAY_ID === "string" ? rec.AI_GATEWAY_ID.trim() : "";
+  if (!gatewayId) return null;
+
+  const rawAliases: string[] = [];
+  if (typeof rec.AI_GATEWAY_GEMINI_ALIASES === "string") {
+    for (const part of rec.AI_GATEWAY_GEMINI_ALIASES.split(/[\r\n,;]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) rawAliases.push(trimmed);
+    }
+  }
+  const aliases = rawAliases.length > 0 ? [...new Set(rawAliases)] : ["default"];
+  return { gatewayId, aliases };
 }
 
 export function collectGeminiKeys(env: Partial<Bindings> | Record<string, unknown>): string[] {
@@ -135,7 +158,23 @@ export function extractGeminiInteractionText(payload: unknown): string {
       outputTextParts.push(item.text);
     }
   }
-  return outputTextParts.join("\n").trim();
+  if (outputTextParts.length > 0) return outputTextParts.join("\n").trim();
+
+  const candidates = Array.isArray(obj.candidates) ? (obj.candidates as Record<string, unknown>[]) : [];
+  for (const cand of candidates) {
+    const content = cand.content as Record<string, unknown> | undefined;
+    const parts = Array.isArray(content?.parts) ? (content.parts as Record<string, unknown>[]) : [];
+    const candidateParts: string[] = [];
+    for (const part of parts) {
+      if (part.thought === true) continue;
+      if (typeof part.text === "string" && part.text.trim()) {
+        candidateParts.push(part.text);
+      }
+    }
+    if (candidateParts.length > 0) return candidateParts.join("\n").trim();
+  }
+
+  return "";
 }
 
 function geminiRoleLabel(img: GeminiImagePart): string {
@@ -160,30 +199,38 @@ function parseRetryAfterMs(headerValue: string | null): number {
   return DEFAULT_RATE_LIMIT_COOLDOWN_MS;
 }
 
-function cooldownUntilFor(key: string, model: string): number {
-  const globalCooldown = keyCooldownUntil.get(`${key}::*`) ?? 0;
-  const modelCooldown = keyCooldownUntil.get(`${key}::${model}`) ?? 0;
+function cooldownUntilFor(slotId: string, model: string): number {
+  const globalCooldown = keyCooldownUntil.get(`${slotId}::*`) ?? 0;
+  const modelCooldown = keyCooldownUntil.get(`${slotId}::${model}`) ?? 0;
   return Math.max(globalCooldown, modelCooldown);
 }
 
-function orderKeysForAttempt(keys: string[], model: string, nowMs: number): { key: string; slot: number }[] {
-  if (keys.length === 0) return [];
-  const start = roundRobinCursor % keys.length;
-  roundRobinCursor = (roundRobinCursor + 1) % keys.length;
+type CredentialAttempt =
+  | { kind: "gateway"; gatewayId: string; alias: string; slotId: string; slot: number }
+  | { kind: "key"; key: string; slotId: string; slot: number };
 
-  const rotated: { key: string; slot: number; cooldownUntil: number }[] = [];
-  for (let i = 0; i < keys.length; i++) {
-    const idx = (start + i) % keys.length;
-    const key = keys[idx];
-    rotated.push({ key, slot: idx + 1, cooldownUntil: cooldownUntilFor(key, model) });
+function orderCredentialsForAttempt(
+  entries: CredentialAttempt[],
+  model: string,
+  nowMs: number,
+): CredentialAttempt[] {
+  if (entries.length === 0) return [];
+  const start = roundRobinCursor % entries.length;
+  roundRobinCursor = (roundRobinCursor + 1) % entries.length;
+
+  const rotated: { entry: CredentialAttempt; cooldownUntil: number }[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const idx = (start + i) % entries.length;
+    const entry = entries[idx];
+    rotated.push({ entry, cooldownUntil: cooldownUntilFor(entry.slotId, model) });
   }
 
   const ready = rotated.filter((item) => item.cooldownUntil <= nowMs);
-  if (ready.length > 0) return ready.map(({ key, slot }) => ({ key, slot }));
+  if (ready.length > 0) return ready.map((item) => item.entry);
 
-  // If every key is currently cooling down for this model, try the earliest-expiring one once before falling back.
+  // If every credential is cooling down for this model, try the earliest-expiring one once before falling back.
   rotated.sort((a, b) => a.cooldownUntil - b.cooldownUntil);
-  return [{ key: rotated[0].key, slot: rotated[0].slot }];
+  return [rotated[0].entry];
 }
 
 export class GeminiPoolExhaustedError extends Error {
@@ -197,20 +244,12 @@ export class GeminiPoolExhaustedError extends Error {
 
 export type GeminiFetchFn = typeof fetch;
 
-export async function callGeminiVisionModel(options: {
-  keys: string[];
-  modelConfig: GeminiModelConfig;
-  images: GeminiImagePart[];
-  systemPrompt: string;
-  userPrompt: string;
-  timeoutMs: number;
-  fetchImpl?: GeminiFetchFn;
-}): Promise<{ text: string; modelTag: string; keySlot: number }> {
-  const { keys, modelConfig, images, systemPrompt, userPrompt, timeoutMs, fetchImpl = fetch } = options;
-  if (keys.length === 0) {
-    throw new GeminiPoolExhaustedError("NO_GEMINI_KEYS", false);
-  }
-
+function buildInteractionsRequest(
+  modelConfig: GeminiModelConfig,
+  images: GeminiImagePart[],
+  systemPrompt: string,
+  userPrompt: string,
+): Record<string, unknown> {
   const inputBlocks: Record<string, unknown>[] = [{ type: "text", text: userPrompt }];
   for (const img of images) {
     if (images.length > 1) {
@@ -242,27 +281,99 @@ export async function callGeminiVisionModel(options: {
       thinking_level: modelConfig.thinkingLevel,
     };
   }
+  return requestBody;
+}
 
+export async function callGeminiVisionModel(options: {
+  keys?: string[];
+  ai?: AppEnv["Bindings"]["AI"];
+  gateway?: AiGatewayGeminiConfig | null;
+  modelConfig: GeminiModelConfig;
+  images: GeminiImagePart[];
+  systemPrompt: string;
+  userPrompt: string;
+  timeoutMs: number;
+  fetchImpl?: GeminiFetchFn;
+}): Promise<{ text: string; modelTag: string; keySlot: number; viaGateway?: boolean; alias?: string }> {
+  const {
+    keys = [],
+    ai,
+    gateway,
+    modelConfig,
+    images,
+    systemPrompt,
+    userPrompt,
+    timeoutMs,
+    fetchImpl = fetch,
+  } = options;
+
+  const useGateway = Boolean(gateway && gateway.gatewayId && ai && typeof ai.gateway === "function");
+  const credentials: CredentialAttempt[] = useGateway
+    ? gateway!.aliases.map((alias, index) => ({
+        kind: "gateway" as const,
+        gatewayId: gateway!.gatewayId,
+        alias,
+        slotId: `gw:${gateway!.gatewayId}:${alias}`,
+        slot: index + 1,
+      }))
+    : keys.map((key, index) => ({
+        kind: "key" as const,
+        key,
+        slotId: `key:${key}`,
+        slot: index + 1,
+      }));
+
+  if (credentials.length === 0) {
+    throw new GeminiPoolExhaustedError("NO_GEMINI_CREDENTIALS", false);
+  }
+
+  const requestBody = buildInteractionsRequest(modelConfig, images, systemPrompt, userPrompt);
   const effectiveTimeoutMs = Math.min(timeoutMs, modelConfig.timeoutMs ?? timeoutMs);
-  const serializedBody = JSON.stringify(requestBody);
-  const candidates = orderKeysForAttempt(keys, modelConfig.model, Date.now());
+  const serializedBody = useGateway ? "" : JSON.stringify(requestBody);
+  const candidates = orderCredentialsForAttempt(credentials, modelConfig.model, Date.now());
   let sawQuotaError = false;
   let lastError = "GEMINI_REQUEST_FAILED";
 
-  for (const { key, slot } of candidates) {
+  for (const cred of candidates) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+    const label =
+      cred.kind === "gateway"
+        ? `aig:${cred.alias}#${cred.slot}/${credentials.length}`
+        : `key#${cred.slot}/${credentials.length}`;
     try {
-      const response = await fetchImpl(GEMINI_INTERACTIONS_URL, {
-        method: "POST",
-        headers: {
-          "x-goog-api-key": key,
+      let response: Response;
+      if (cred.kind === "gateway") {
+        // Omit x-goog-api-key so AI Gateway substitutes the stored BYOK secret for this alias.
+        const gatewayHeaders: Record<string, string> = {
           "Content-Type": "application/json",
           "Api-Revision": GEMINI_API_REVISION,
-        },
-        body: serializedBody,
-        signal: controller.signal,
-      });
+          "cf-aig-no-wholesale": "true",
+        };
+        if (cred.alias !== "default") {
+          gatewayHeaders["cf-aig-byok-alias"] = cred.alias;
+        }
+        response = await ai!.gateway(cred.gatewayId).run(
+          {
+            provider: GEMINI_GATEWAY_PROVIDER,
+            endpoint: GEMINI_GATEWAY_INTERACTIONS_ENDPOINT,
+            headers: gatewayHeaders,
+            query: requestBody,
+          },
+          { signal: controller.signal },
+        );
+      } else {
+        response = await fetchImpl(GEMINI_INTERACTIONS_URL, {
+          method: "POST",
+          headers: {
+            "x-goog-api-key": cred.key,
+            "Content-Type": "application/json",
+            "Api-Revision": GEMINI_API_REVISION,
+          },
+          body: serializedBody,
+          signal: controller.signal,
+        });
+      }
 
       const responseText = await response.text();
       if (response.ok) {
@@ -275,10 +386,15 @@ export async function callGeminiVisionModel(options: {
         const text = extractGeminiInteractionText(parsed);
         if (text && text.includes("{")) {
           modelCooldownUntil.delete(modelConfig.model);
-          return { text, modelTag: modelConfig.tag, keySlot: slot };
+          return {
+            text,
+            modelTag: modelConfig.tag,
+            keySlot: cred.slot,
+            ...(cred.kind === "gateway" ? { viaGateway: true, alias: cred.alias } : {}),
+          };
         }
         lastError = `EMPTY_JSON_${modelConfig.tag}`;
-        console.warn(`[Logix Gemini] ${modelConfig.tag} key#${slot}/${keys.length} returned empty JSON`);
+        console.warn(`[Logix Gemini] ${modelConfig.tag} ${label} returned empty JSON`);
         break;
       }
 
@@ -286,23 +402,26 @@ export async function callGeminiVisionModel(options: {
       const status = response.status;
       lastError = `GEMINI_HTTP_${status}_${modelConfig.tag}`;
 
-      // Rotate immediately to the next Gemini key on per-key rate limits or quota exhaustion.
+      // Rotate immediately to the next key or BYOK alias on rate limits or quota exhaustion.
       if (status === 429 || lowerBody.includes("resource_exhausted") || lowerBody.includes("quota")) {
         sawQuotaError = true;
         const cooldownMs = parseRetryAfterMs(response.headers.get("retry-after"));
-        keyCooldownUntil.set(`${key}::${modelConfig.model}`, Date.now() + cooldownMs);
-        console.warn(
-          `[Logix Gemini] ${modelConfig.tag} key#${slot}/${keys.length} rate-limited (${status}); rotating key`,
-        );
+        keyCooldownUntil.set(`${cred.slotId}::${modelConfig.model}`, Date.now() + cooldownMs);
+        console.warn(`[Logix Gemini] ${modelConfig.tag} ${label} rate-limited (${status}); rotating`);
         continue;
       }
 
-      // Cool down invalid or suspended keys globally before rotating.
-      if (status === 401 || status === 403 || lowerBody.includes("api_key_invalid")) {
-        keyCooldownUntil.set(`${key}::*`, Date.now() + INVALID_KEY_COOLDOWN_MS);
-        console.warn(
-          `[Logix Gemini] ${modelConfig.tag} key#${slot}/${keys.length} auth rejected (${status}); rotating key`,
-        );
+      // Cool down invalid, suspended, or missing BYOK credentials globally before rotating.
+      const isMissingByok =
+        cred.kind === "gateway" &&
+        status === 400 &&
+        (lowerBody.includes("2044") ||
+          lowerBody.includes("provider credentials") ||
+          lowerBody.includes("byok") ||
+          lowerBody.includes("secret"));
+      if (status === 401 || status === 403 || lowerBody.includes("api_key_invalid") || isMissingByok) {
+        keyCooldownUntil.set(`${cred.slotId}::*`, Date.now() + INVALID_KEY_COOLDOWN_MS);
+        console.warn(`[Logix Gemini] ${modelConfig.tag} ${label} auth rejected (${status}); rotating`);
         continue;
       }
 
@@ -312,9 +431,7 @@ export async function callGeminiVisionModel(options: {
       } else if (status >= 500) {
         modelCooldownUntil.set(modelConfig.model, Date.now() + MODEL_OUTAGE_COOLDOWN_MS);
       }
-      console.warn(
-        `[Logix Gemini] ${modelConfig.tag} key#${slot}/${keys.length} model error (${status}); switching model`,
-      );
+      console.warn(`[Logix Gemini] ${modelConfig.tag} ${label} model error (${status}); switching model`);
       break;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -323,7 +440,7 @@ export async function callGeminiVisionModel(options: {
       if (isTimeout) {
         modelCooldownUntil.set(modelConfig.model, Date.now() + MODEL_OUTAGE_COOLDOWN_MS);
       }
-      console.warn(`[Logix Gemini] ${modelConfig.tag} key#${slot}/${keys.length} failed (${lastError}); switching model`);
+      console.warn(`[Logix Gemini] ${modelConfig.tag} ${label} failed (${lastError}); switching model`);
       break;
     } finally {
       clearTimeout(timer);
@@ -334,14 +451,16 @@ export async function callGeminiVisionModel(options: {
 }
 
 export async function runGeminiVisionWithFallback(options: {
-  keys: string[];
+  keys?: string[];
+  ai?: AppEnv["Bindings"]["AI"];
+  gateway?: AiGatewayGeminiConfig | null;
   models?: GeminiModelConfig[];
   images: GeminiImagePart[];
   systemPrompt: string;
   userPrompt: string;
   timeoutMs: number;
   fetchImpl?: GeminiFetchFn;
-}): Promise<{ text: string; modelTag: string; keySlot: number }> {
+}): Promise<{ text: string; modelTag: string; keySlot: number; viaGateway?: boolean; alias?: string }> {
   const allModels = options.models ?? GEMINI_VISION_MODELS;
   const nowMs = Date.now();
   const readyModels = allModels.filter((m) => (modelCooldownUntil.get(m.model) ?? 0) <= nowMs);
@@ -355,6 +474,8 @@ export async function runGeminiVisionWithFallback(options: {
     try {
       return await callGeminiVisionModel({
         keys: options.keys,
+        ai: options.ai,
+        gateway: options.gateway,
         modelConfig,
         images: options.images,
         systemPrompt: options.systemPrompt,

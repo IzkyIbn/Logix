@@ -20,7 +20,8 @@ Backend Logix berjalan di Cloudflare Workers (`logix-api`), Cloudflare D1 (`logi
 Konfigurasi lokal di `apps/worker/wrangler.jsonc` (tidak di-commit ke Git) terhubung ke:
 - Worker: `logix-api` (`https://<your-worker>.workers.dev`)
 - D1 Database: `logix` (`<YOUR_D1_DATABASE_ID>`, region APAC)
-- Workers AI: binding `AI` (opsional: tambahkan secret `GEMINI_KEY` / `GEMINI_KEY1..N` untuk Gemini Vision)
+- AI Kamera: binding `AI` terhubung ke Cloudflare AI Gateway multi-provider (`AI_GATEWAY_ID`, `AI_GATEWAY_PROVIDERS`, opsional `AI_GATEWAY_ROUTE` untuk Dynamic Route atau Model Alias) dengan fallback otomatis ke Workers AI melalui gateway yang sama. Format yang didukung otomatis: `google-interactions` (`google-ai-studio`), `google-generate-content`, `openai-chat` (OpenAI, OpenRouter, Groq, Grok, Z.AI, NVIDIA NIM, dan custom provider lain), serta `anthropic-messages`.
+- Menambah key alias atau provider baru di kemudian hari cukup dengan menambah key BYOK di Cloudflare AI Gateway lalu memperbarui variabel `AI_GATEWAY_PROVIDERS` di Cloudflare Dashboard Worker (Settings -> Variables and Secrets) atau `wrangler.jsonc`, tanpa mengubah kode Worker. Tiap entri provider juga mendukung field opsional `extraBody` (misalnya `{"thinking":{"type":"disabled"}}` untuk model reasoning) dan `timeoutMs`. Khusus custom provider (`custom-*`) di gateway terautentikasi, tambahkan secret opsional `AI_GATEWAY_TOKEN` (Cloudflare API Token dengan izin `AI Gateway - Run`) agar permintaan diteruskan lewat endpoint native custom provider.
 - Penyimpanan foto: otomatis memakai tabel D1 (`media_objects` dan `media_chunks` dari migrasi `0009_media_blobs.sql`) ketika bucket R2 belum diaktifkan.
 
 Untuk menerapkan migrasi terbaru ke D1 remote dan deploy Worker:
