@@ -317,7 +317,8 @@ export function AppShell({
                   icon={House}
                   onPress={() => {
                     Keyboard.dismiss();
-                    router.push("/");
+                    if (activeKey === "home") return;
+                    router.replace("/");
                   }}
                 />
                 <NavTabButton
@@ -326,7 +327,8 @@ export function AppShell({
                   icon={Package}
                   onPress={() => {
                     Keyboard.dismiss();
-                    router.push("/spareparts");
+                    if (activeKey === "stock") return;
+                    router.replace("/spareparts");
                   }}
                 />
 
@@ -340,6 +342,7 @@ export function AppShell({
                       onPressOut={pressFabOut}
                       onPress={() => {
                         Keyboard.dismiss();
+                        if (activeKey === "scan") return;
                         router.push({ pathname: "/[screen]", params: { screen: "scan-camera" } });
                       }}
                       style={[
@@ -366,7 +369,8 @@ export function AppShell({
                   icon={ArrowLeftRight}
                   onPress={() => {
                     Keyboard.dismiss();
-                    router.push({ pathname: "/[screen]", params: { screen: "transactions" } });
+                    if (activeKey === "payments") return;
+                    router.replace({ pathname: "/[screen]", params: { screen: "transactions" } });
                   }}
                 />
                 <NavTabButton
@@ -375,7 +379,8 @@ export function AppShell({
                   icon={Store}
                   onPress={() => {
                     Keyboard.dismiss();
-                    router.push({ pathname: "/[screen]", params: { screen: "shop-settings" } });
+                    if (activeKey === "account") return;
+                    router.replace({ pathname: "/[screen]", params: { screen: "shop-settings" } });
                   }}
                 />
               </View>

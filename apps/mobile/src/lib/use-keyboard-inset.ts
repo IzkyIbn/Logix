@@ -55,6 +55,8 @@ export function useKeyboardInset(options?: { topOffset?: number }) {
 
   const visibleRef = useRef(initial.visible);
   const insetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevInsetRef = useRef(0);
+  const prevAnimVisibleRef = useRef(initial.visible);
 
   const [animatedInset] = useState(() => new Animated.Value(0));
   const [progress] = useState(() => new Animated.Value(initial.visible ? 1 : 0));
@@ -151,6 +153,9 @@ export function useKeyboardInset(options?: { topOffset?: number }) {
       insetTimerRef.current = null;
     }
 
+    if (prevInsetRef.current === androidInset) return;
+    prevInsetRef.current = androidInset;
+
     let anim: Animated.CompositeAnimation | null = null;
     const duration = reducedMotion ? 0 : keyboardDuration;
     const runAnim = () => {
@@ -180,6 +185,8 @@ export function useKeyboardInset(options?: { topOffset?: number }) {
   }, [animatedInset, androidInset, keyboardDuration, reducedMotion]);
 
   useEffect(() => {
+    if (prevAnimVisibleRef.current === visible) return;
+    prevAnimVisibleRef.current = visible;
     const duration = reducedMotion ? 0 : Math.min(240, keyboardDuration);
     const anim = Animated.parallel([
       Animated.timing(progress, {

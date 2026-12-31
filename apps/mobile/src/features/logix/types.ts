@@ -297,6 +297,8 @@ export type ScanResultDto = {
   compatibleSpareparts: SparepartDto[];
   manualRequired: boolean;
   reused?: boolean;
+  alreadyConfirmed?: boolean;
+  isCorrected?: boolean;
 };
 
 export type ScanHistoryItemDto = {
@@ -305,6 +307,7 @@ export type ScanHistoryItemDto = {
   imageUrl: string | null;
   detected_code: string | null;
   code_match: string | null;
+  cameraFeatures?: ScanResultDto["features"] | null;
   match_method: string;
   confidence: number | null;
   predicted_model_id: string | null;

@@ -43,7 +43,7 @@ import { formatRupiah } from "@/features/logix/types";
 import { useAccessibility, useThemeColors, type ThemeMode } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
 import { authClient, clearSession, displayUsername, updateSessionUser } from "@/lib/auth-client";
-import type { TextInputRef } from "@/lib/keyboard-scroll";
+import { useKeyboardScroll, type TextInputRef } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
 import { fonts, radius, space } from "@/theme/tokens";
 
@@ -224,6 +224,7 @@ export function ReportsScreen() {
 
 export function ProfileScreen() {
   const palette = useThemeColors();
+  const keyboardScroll = useKeyboardScroll();
   const { data: session } = authClient.useSession();
   const user = session?.user;
 
@@ -238,6 +239,7 @@ export function ProfileScreen() {
   const [repeatPassword, setRepeatPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
 
+  const profileNameRef = useRef<TextInputRef>(null);
   const profileUsernameRef = useRef<TextInputRef>(null);
   const profilePhoneRef = useRef<TextInputRef>(null);
   const newPasswordRef = useRef<TextInputRef>(null);
@@ -411,11 +413,14 @@ export function ProfileScreen() {
         <View style={[styles.inlineFieldGroup, { borderBottomColor: palette.raised }]}>
           <Text style={[styles.inlineLabel, { color: palette.caption }]}>Nama</Text>
           <TextInput
+            ref={profileNameRef}
             accessibilityLabel="Nama"
             value={name}
             onChangeText={setNameDraft}
             returnKeyType="next"
             submitBehavior="submit"
+            onFocus={() => keyboardScroll?.onInputFocus(profileNameRef.current, 64)}
+            onBlur={() => keyboardScroll?.onInputBlur(profileNameRef.current)}
             onSubmitEditing={() => profileUsernameRef.current?.focus()}
             style={[styles.inlineValueInput, { color: palette.text }]}
           />
@@ -431,6 +436,8 @@ export function ProfileScreen() {
             autoCorrect={false}
             returnKeyType="next"
             submitBehavior="submit"
+            onFocus={() => keyboardScroll?.onInputFocus(profileUsernameRef.current, 64)}
+            onBlur={() => keyboardScroll?.onInputBlur(profileUsernameRef.current)}
             onSubmitEditing={() => profilePhoneRef.current?.focus()}
             style={[styles.inlineValueInput, { color: palette.text }]}
           />
@@ -446,6 +453,8 @@ export function ProfileScreen() {
             placeholder="08..."
             placeholderTextColor={palette.placeholder}
             returnKeyType="done"
+            onFocus={() => keyboardScroll?.onInputFocus(profilePhoneRef.current, 88)}
+            onBlur={() => keyboardScroll?.onInputBlur(profilePhoneRef.current)}
             style={[styles.inlineValueInput, { color: palette.text }]}
           />
         </View>
@@ -822,7 +831,7 @@ export function ShopSettingsScreen() {
               {offline.queue.length > 0 ? ` (${offline.queue.length} antrean)` : ""}
             </Text>
           </View>
-          {offline.queue.length > 0 ? <ChevronRight size={18} color={palette.caption} /> : null}
+          <ChevronRight size={18} color={palette.caption} />
         </Pressable>
 
         <TouchableOpacity
@@ -857,12 +866,36 @@ export function ShopInfoScreen() {
   const [footerDraft, setFooterDraft] = useState<string | null>(null);
   const [lowStockDraft, setLowStockDraft] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const shopName = shopNameDraft ?? settingsQuery.data?.shop_name ?? session?.user.name ?? "";
   const phone = phoneDraft ?? settingsQuery.data?.shop_phone ?? "";
   const address = addressDraft ?? settingsQuery.data?.shop_address ?? "";
   const footer = footerDraft ?? settingsQuery.data?.receipt_footer ?? "";
   const lowStockReminder = lowStockDraft ?? Boolean(settingsQuery.data?.low_stock_reminder ?? true);
+  const [reminderAnim] = useState(() => new Animated.Value(lowStockReminder ? 1 : 0));
+
+  useEffect(() => {
+    const target = lowStockReminder ? 1 : 0;
+    if (reducedMotion) {
+      reminderAnim.setValue(target);
+      return;
+    }
+    const anim = Animated.spring(reminderAnim, {
+      toValue: target,
+      damping: 20,
+      stiffness: 280,
+      mass: 0.8,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [lowStockReminder, reducedMotion, reminderAnim]);
+
+  const reminderKnobX = reminderAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 18],
+  });
 
   async function saveSettings() {
     if (!isOwner || saving) return;
@@ -945,12 +978,12 @@ export function ShopInfoScreen() {
             <Text style={[styles.sub, { color: palette.caption }]}>Tampilkan pengingat stok habis dan menipis</Text>
           </View>
           <View style={[styles.toggle, { backgroundColor: lowStockReminder ? palette.primary : palette.borderStrong }]}>
-            <View
+            <Animated.View
               style={[
                 styles.toggleKnob,
                 {
                   backgroundColor: "#FFFFFF",
-                  alignSelf: lowStockReminder ? "flex-end" : "flex-start",
+                  transform: [{ translateX: reminderKnobX }],
                 },
               ]}
             />

@@ -209,11 +209,13 @@ export function DashboardScreen() {
     return { total: allParts.length, safe, low, out };
   }, [allParts]);
 
+  const lowStockReminderEnabled = settingsQuery.data?.low_stock_reminder !== 0;
   const lowStockItems = useMemo(
     () => allParts.filter((part) => part.stockStatus !== "aman"),
     [allParts],
   );
-  const hasRealAlerts = lowStockItems.length > 0 || !offline.isOnline || offline.queue.length > 0;
+  const hasRealAlerts =
+    (lowStockReminderEnabled && lowStockItems.length > 0) || !offline.isOnline || offline.queue.length > 0;
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const searchHits = useMemo(() => {
@@ -610,7 +612,9 @@ export function DashboardScreen() {
               />
             ) : null}
 
-            {lowStockItems.length === 0 ? (
+            {!lowStockReminderEnabled ? (
+              <BodyText muted>Peringatan stok minim sedang dinonaktifkan di Informasi toko.</BodyText>
+            ) : lowStockItems.length === 0 ? (
               <BodyText muted>Semua sparepart berada di batas stok aman.</BodyText>
             ) : (
               <View style={styles.alertList}>
@@ -719,9 +723,14 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
 }) {
   const palette = useThemeColors();
   const [translateX] = useState(() => new Animated.Value(0));
+  const [dragging, setDragging] = useState(false);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    const target = !bulkMode && isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0;
+    const targetOpen = !bulkMode && isSwipedOpen;
+    if (prevOpenRef.current === targetOpen) return;
+    prevOpenRef.current = targetOpen;
+    const target = targetOpen ? -SWIPE_ACTION_WIDTH : 0;
     Animated.spring(translateX, {
       toValue: target,
       useNativeDriver: true,
@@ -735,12 +744,16 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
       PanResponder.create({
         onMoveShouldSetPanResponder: (_evt, gesture) =>
           !bulkMode && Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+        onPanResponderGrant: () => {
+          setDragging(true);
+        },
         onPanResponderMove: (_evt, gesture) => {
           const base = isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0;
           const clamped = Math.max(-SWIPE_ACTION_WIDTH, Math.min(0, base + gesture.dx));
           translateX.setValue(clamped);
         },
         onPanResponderRelease: (_evt, gesture) => {
+          setDragging(false);
           const base = isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0;
           const finalX = base + gesture.dx;
           if (finalX < -SWIPE_ACTION_WIDTH * 0.42 || gesture.vx < -0.35) {
@@ -762,6 +775,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
           }
         },
         onPanResponderTerminate: () => {
+          setDragging(false);
           onSwipeClose();
           Animated.spring(translateX, {
             toValue: 0,
@@ -782,6 +796,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
         ? palette.warning
         : palette.success;
   const brandsMeta = part.phoneBrands ? part.phoneBrands.replaceAll(" / ", ", ") : "";
+  const showBackActions = !bulkMode && (dragging || isSwipedOpen);
 
   return (
     <View
@@ -790,7 +805,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
         !isLast && { borderBottomWidth: 1, borderBottomColor: palette.raised },
       ]}
     >
-      {!bulkMode ? (
+      {showBackActions ? (
         <View style={styles.swipeActionsBack}>
           <Pressable
             accessibilityRole="button"
@@ -995,12 +1010,11 @@ export function SparepartsScreen({
       );
   }, [allCategories, shown, deferredQuery, category, customFolders]);
 
-  const defaultOpenFolder = grouped[0]?.name ?? "";
-
+  // Keep category folders collapsed on initial mount so opening Stok stays instantaneous;
+  // auto-expand only when the user searches or filters by category/brand/status.
   function isFolderOpen(name: string) {
     if (name in toggledFolders) return toggledFolders[name];
-    if (shouldAutoExpand) return true;
-    return name === defaultOpenFolder;
+    return shouldAutoExpand;
   }
 
   function toggleFolder(name: string) {
@@ -1048,6 +1062,7 @@ export function SparepartsScreen({
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
                 queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                queryClient.invalidateQueries({ queryKey: ["reports"] }),
               ]);
             } catch (error) {
               Alert.alert("Gagal menghapus sparepart", errorMessage(error));
@@ -1075,6 +1090,7 @@ export function SparepartsScreen({
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
                 queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                queryClient.invalidateQueries({ queryKey: ["reports"] }),
               ]);
               exitBulkMode();
             } catch (error) {
@@ -1607,6 +1623,7 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
         queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
         queryClient.invalidateQueries({ queryKey: ["sparepart", result.id] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
       ]);
       Alert.alert(editing ? "Sparepart diperbarui" : "Sparepart tersimpan", `${result.sku} sudah disimpan.`, [
         { text: "Buka kartu stok", onPress: () => router.replace(route("stock-card", { id: result.id })) },
@@ -1634,6 +1651,7 @@ function PartFormBody({ partId, existing }: { partId?: string; existing?: Sparep
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
                 queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                queryClient.invalidateQueries({ queryKey: ["reports"] }),
               ]);
               router.replace(route("spareparts"));
             } catch (error) {
@@ -1820,6 +1838,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
   const palette = useThemeColors();
   const incoming = direction === "in";
   const partsQuery = useSpareparts();
+  const initialPartQuery = useSparepart(initialPartId);
   const parts = useMemo(() => partsQuery.data?.data ?? [], [partsQuery.data]);
 
   const [selectedId, setSelectedId] = useState(initialPartId ?? "");
@@ -1832,7 +1851,10 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const selected = parts.find((item) => item.id === selectedId) ?? (initialPartId ? undefined : parts[0]);
+  const selected =
+    parts.find((item) => item.id === selectedId) ??
+    (initialPartId && selectedId === initialPartId ? initialPartQuery.data : undefined) ??
+    (initialPartId ? undefined : parts[0]);
   const unitCost = unitCostInput ?? (selected && incoming ? formatDigitsWithDots(String(selected.costPrice)) : "");
 
   const filteredParts = useMemo(() => {
@@ -1873,6 +1895,7 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
         queryClient.invalidateQueries({ queryKey: ["sparepart", selected.id] }),
         queryClient.invalidateQueries({ queryKey: ["sparepart-movements", selected.id] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
       ]);
       Alert.alert(
         "Mutasi tersimpan",
@@ -2127,6 +2150,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
                 queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                queryClient.invalidateQueries({ queryKey: ["reports"] }),
               ]);
               router.replace(route("spareparts"));
             } catch (error) {

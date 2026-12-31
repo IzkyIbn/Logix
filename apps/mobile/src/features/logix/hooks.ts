@@ -8,7 +8,7 @@ import type {
   TransactionListItem,
 } from "./types";
 import { isNetworkError } from "@/lib/api/client";
-import { getOfflineSnapshot, readCache, saveCache } from "@/lib/offline-store";
+import { getOfflineSnapshot, readCache, readCacheSync, saveCache } from "@/lib/offline-store";
 
 async function withCache<T>(cacheKey: string, loader: () => Promise<T>): Promise<T> {
   if (!getOfflineSnapshot().isOnline) {
@@ -17,7 +17,7 @@ async function withCache<T>(cacheKey: string, loader: () => Promise<T>): Promise
   }
   try {
     const fresh = await loader();
-    await saveCache(cacheKey, fresh);
+    void saveCache(cacheKey, fresh);
     return fresh;
   } catch (error) {
     if (isNetworkError(error)) {
@@ -55,9 +55,13 @@ async function withBaseCacheFallback<Base, Result>(
 }
 
 export function useDashboardSummary(period: "7d" | "30d" | "month") {
+  const cacheKey = `dashboard:${period}`;
   return useQuery({
     queryKey: ["dashboard", period],
-    queryFn: () => withCache(`dashboard:${period}`, () => logixApi.dashboardSummary(period)),
+    initialData: () => readCacheSync<Awaited<ReturnType<typeof logixApi.dashboardSummary>>>(cacheKey) ?? undefined,
+    initialDataUpdatedAt: 0,
+    placeholderData: (prev) => prev,
+    queryFn: () => withCache(cacheKey, () => logixApi.dashboardSummary(period)),
   });
 }
 
@@ -66,6 +70,13 @@ export function useSpareparts(params?: { q?: string; category?: string; brand?: 
   const isBaseList = !params?.q && !params?.category && !params?.brand && !params?.status && !params?.modelId;
   return useQuery({
     queryKey: ["spareparts", key],
+    initialData: isBaseList
+      ? () =>
+          readCacheSync<{ data: SparepartDto[]; meta: { total: number; hasMore: boolean } }>("spareparts:all") ??
+          undefined
+      : undefined,
+    initialDataUpdatedAt: 0,
+    placeholderData: (prev) => prev,
     queryFn: () =>
       isBaseList
         ? withCache("spareparts:all", () => logixApi.listSpareparts({ limit: 200 }))
@@ -184,6 +195,12 @@ export function useTransactions(params?: { q?: string; status?: string; from?: s
   const isBase = !params?.q && !params?.status && !params?.from && !params?.to;
   return useQuery({
     queryKey: ["transactions", key],
+    initialData: isBase
+      ? () =>
+          readCacheSync<{ data: TransactionListItem[]; meta: { total: number } }>("transactions:recent") ?? undefined
+      : undefined,
+    initialDataUpdatedAt: 0,
+    placeholderData: (prev) => prev,
     queryFn: () =>
       isBase
         ? withCache("transactions:recent", () => logixApi.listTransactions({ limit: 100 }))
@@ -251,6 +268,9 @@ export function useCustomerTransactions(id?: string) {
 export function useScanHistory() {
   return useQuery({
     queryKey: ["scan-history"],
+    initialData: () => readCacheSync<Awaited<ReturnType<typeof logixApi.listScanHistory>>>("scan-history") ?? undefined,
+    initialDataUpdatedAt: 0,
+    placeholderData: (prev) => prev,
     queryFn: () => withCache("scan-history", () => logixApi.listScanHistory()),
   });
 }

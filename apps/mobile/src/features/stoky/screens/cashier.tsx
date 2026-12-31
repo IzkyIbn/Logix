@@ -64,7 +64,7 @@ import {
 } from "@/features/logix/types";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, isNetworkError } from "@/lib/api/client";
-import type { TextInputRef } from "@/lib/keyboard-scroll";
+import { useKeyboardScroll, type TextInputRef } from "@/lib/keyboard-scroll";
 import {
   enqueueOfflineTransaction,
   refreshConnectivity,
@@ -154,6 +154,8 @@ export function CashierScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const palette = useThemeColors();
+  const keyboardScroll = useKeyboardScroll();
+  const modelSearchInputRef = useRef<TextInputRef>(null);
 
   const modelsQuery = usePhoneModels();
   const servicesQuery = useServices();
@@ -443,12 +445,15 @@ export function CashierScreen() {
           >
             <Search size={17} color={palette.caption} strokeWidth={2} />
             <TextInput
+              ref={modelSearchInputRef}
               accessibilityLabel="Tipe HP"
               value={modelQuery}
               onChangeText={(value) => {
                 setModelQuery(value);
                 if (!value.trim() || selectedModel) setSelectedModelId(undefined);
               }}
+              onFocus={() => keyboardScroll?.onInputFocus(modelSearchInputRef.current, 140)}
+              onBlur={() => keyboardScroll?.onInputBlur(modelSearchInputRef.current)}
               placeholder="Cari merek atau kode..."
               placeholderTextColor={palette.placeholder}
               returnKeyType="search"
@@ -599,7 +604,7 @@ export function CashierScreen() {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[styles.rowTitle, { color: palette.text }]}>{part.name}</Text>
               <Text style={[styles.sub, { color: palette.caption }]}>
-                {part.sku} · Stok {part.stockQty} · {part.sellPriceMissing ? "Harga belum diisi" : formatRupiah(part.sellPrice)}
+                <Text style={styles.monoCode}>{part.sku}</Text> · Stok {part.stockQty} · {part.sellPriceMissing ? "Harga belum diisi" : formatRupiah(part.sellPrice)}
               </Text>
             </View>
             <StepperControl
@@ -1027,6 +1032,8 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
                 queryClient.invalidateQueries({ queryKey: ["transactions"] }),
                 queryClient.invalidateQueries({ queryKey: ["spareparts"] }),
                 queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                queryClient.invalidateQueries({ queryKey: ["reports"] }),
+                queryClient.invalidateQueries({ queryKey: ["customers"] }),
               ]);
               Alert.alert("Transaksi dibatalkan", "Stok sparepart sudah dikembalikan ke kartu stok.");
             } catch (error) {
@@ -1294,34 +1301,38 @@ export function CustomersScreen() {
             <Card>
               <SectionTitle title={`${customers.length} pelanggan`} />
               {customers.map((item, idx) => (
-                <Pressable
+                <View
                   key={item.id}
-                  accessibilityRole="button"
-                  onPress={() => setSelectedCustomer(item)}
                   style={[
                     styles.customerRow,
                     idx < customers.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
                   ]}
                 >
-                  <View style={[styles.customerAvatar, { backgroundColor: palette.tealSoft }]}>
-                    <Text style={[styles.customerInitial, { color: palette.isDark ? palette.mint : palette.primary }]}>
-                      {item.name
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .map((part) => part[0])
-                        .join("")
-                        .slice(0, 2)
-                        .toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
-                    <Text style={[styles.sub, { color: palette.caption }]}>
-                      {item.phone_number || "Tanpa nomor HP"} · {item.visit_count ?? 0} transaksi
-                    </Text>
-                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setSelectedCustomer(item)}
+                    style={styles.customerRowTap}
+                  >
+                    <View style={[styles.customerAvatar, { backgroundColor: palette.tealSoft }]}>
+                      <Text style={[styles.customerInitial, { color: palette.isDark ? palette.mint : palette.primary }]}>
+                        {item.name
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .map((part) => part[0])
+                          .join("")
+                          .slice(0, 2)
+                          .toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
+                      <Text style={[styles.sub, { color: palette.caption }]}>
+                        {item.phone_number || "Tanpa nomor HP"} · {item.visit_count ?? 0} transaksi
+                      </Text>
+                    </View>
+                  </Pressable>
                   <Button label="Edit" variant="ghost" compact onPress={() => openForm(item)} />
-                </Pressable>
+                </View>
               ))}
             </Card>
           )}
@@ -1864,6 +1875,13 @@ const styles = StyleSheet.create({
   customerRow: {
     minHeight: 66,
     paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  customerRowTap: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

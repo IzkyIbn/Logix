@@ -123,11 +123,25 @@ async function storageSet(key: string, value: string): Promise<void> {
   }
 }
 
+export function readCacheSync<T>(key: string): T | null {
+  const raw = memoryFallback.get(`${CACHE_PREFIX}${key}`);
+  if (!raw) return null;
+  try {
+    return (JSON.parse(raw) as { data: T }).data;
+  } catch {
+    return null;
+  }
+}
+
 export async function saveCache<T>(key: string, data: T): Promise<void> {
   const updatedAt = new Date().toISOString();
+  const prevMinute = snapshot.lastSyncedAt?.slice(0, 16);
+  const nextMinute = updatedAt.slice(0, 16);
   await storageSet(`${CACHE_PREFIX}${key}`, JSON.stringify({ updatedAt, data }));
-  await storageSet(LAST_SYNC_KEY, updatedAt);
-  updateSnapshot({ lastSyncedAt: updatedAt });
+  if (prevMinute !== nextMinute) {
+    await storageSet(LAST_SYNC_KEY, updatedAt);
+    updateSnapshot({ lastSyncedAt: updatedAt });
+  }
 }
 
 export async function readCache<T>(key: string): Promise<{ updatedAt: string; data: T } | null> {

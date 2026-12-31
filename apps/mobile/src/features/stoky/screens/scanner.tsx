@@ -46,6 +46,7 @@ import {
 } from "@/components/stoky/ui";
 import { logixApi } from "@/features/logix/api";
 import {
+  buildScanResultFromHistory,
   getLastScanResult,
   makeSyntheticScanResult,
   setCashierPrefill,
@@ -54,13 +55,19 @@ import {
 import {
   useLearningSummary,
   usePhoneModel,
+  usePhoneModelSpareparts,
   usePhoneModels,
   useScanHistory,
 } from "@/features/logix/hooks";
-import { formatDateTime, type ScanResultDto, type SparepartDto } from "@/features/logix/types";
+import {
+  formatDateTime,
+  type ScanResultDto,
+  type SparepartDto,
+} from "@/features/logix/types";
 import { PartCard } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
+import { useKeyboardScroll, type TextInputRef } from "@/lib/keyboard-scroll";
 import { fonts, radius, shadows } from "@/theme/tokens";
 
 const POPULAR_BRAND_CHOICES = [
@@ -120,7 +127,9 @@ export function ScanCameraScreen() {
   const queryClient = useQueryClient();
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
+  const keyboardScroll = useKeyboardScroll();
   const cameraRef = useRef<CameraView>(null);
+  const manualCodeInputRef = useRef<TextInputRef>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [focusMode, setFocusMode] = useState<FocusMode>("off");
   const [focusing, setFocusing] = useState(false);
@@ -357,7 +366,7 @@ export function ScanCameraScreen() {
       });
       setLastScanResult({ ...scanResult, localPhotoUri: file.uri });
       await queryClient.invalidateQueries({ queryKey: ["scan-history"] });
-      router.push(route("scan-result"));
+      router.push(route("scan-result", { scanId: scanResult.scanLogId }));
     } catch (error) {
       Alert.alert("Pindai gagal diproses", errorMessage(error));
     } finally {
@@ -547,11 +556,7 @@ export function ScanCameraScreen() {
           </View>
 
           <View style={styles.actionPair}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              disabled={uploading}
-              onPress={() => promptExtraPhoto("camera_closeup")}
+            <View
               style={[
                 styles.extraSlot,
                 {
@@ -560,14 +565,22 @@ export function ScanCameraScreen() {
                 },
               ]}
             >
-              {cameraCloseup ? (
-                <Image source={{ uri: cameraCloseup.uri }} style={styles.extraThumb} resizeMode="cover" />
-              ) : (
-                <Camera size={16} color={palette.textSecondary} />
-              )}
-              <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
-                {cameraCloseup ? "Dekat kamera" : "+ Dekat kamera"}
-              </Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                disabled={uploading}
+                onPress={() => promptExtraPhoto("camera_closeup")}
+                style={styles.extraSlotTrigger}
+              >
+                {cameraCloseup ? (
+                  <Image source={{ uri: cameraCloseup.uri }} style={styles.extraThumb} resizeMode="cover" />
+                ) : (
+                  <Camera size={16} color={palette.textSecondary} />
+                )}
+                <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
+                  {cameraCloseup ? "Dekat kamera" : "+ Dekat kamera"}
+                </Text>
+              </TouchableOpacity>
               {cameraCloseup ? (
                 <Pressable
                   accessibilityRole="button"
@@ -578,13 +591,9 @@ export function ScanCameraScreen() {
                   <X size={14} color={palette.caption} />
                 </Pressable>
               ) : null}
-            </TouchableOpacity>
+            </View>
 
-            <TouchableOpacity
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              disabled={uploading}
-              onPress={() => promptExtraPhoto("frame_ports")}
+            <View
               style={[
                 styles.extraSlot,
                 {
@@ -593,14 +602,22 @@ export function ScanCameraScreen() {
                 },
               ]}
             >
-              {framePortsPhoto ? (
-                <Image source={{ uri: framePortsPhoto.uri }} style={styles.extraThumb} resizeMode="cover" />
-              ) : (
-                <Camera size={16} color={palette.textSecondary} />
-              )}
-              <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
-                {framePortsPhoto ? "Bingkai & port" : "+ Bingkai & port"}
-              </Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                disabled={uploading}
+                onPress={() => promptExtraPhoto("frame_ports")}
+                style={styles.extraSlotTrigger}
+              >
+                {framePortsPhoto ? (
+                  <Image source={{ uri: framePortsPhoto.uri }} style={styles.extraThumb} resizeMode="cover" />
+                ) : (
+                  <Camera size={16} color={palette.textSecondary} />
+                )}
+                <Text style={[styles.extraSlotLabel, { color: palette.text }]} numberOfLines={1}>
+                  {framePortsPhoto ? "Bingkai & port" : "+ Bingkai & port"}
+                </Text>
+              </TouchableOpacity>
               {framePortsPhoto ? (
                 <Pressable
                   accessibilityRole="button"
@@ -611,7 +628,7 @@ export function ScanCameraScreen() {
                   <X size={14} color={palette.caption} />
                 </Pressable>
               ) : null}
-            </TouchableOpacity>
+            </View>
           </View>
 
           <Field
@@ -643,6 +660,7 @@ export function ScanCameraScreen() {
         <Text style={[styles.manualHeading, { color: palette.text }]}>Cari kode model manual</Text>
         <View style={styles.manualInputRow}>
           <TextInput
+            ref={manualCodeInputRef}
             accessibilityLabel="Kode model HP"
             value={codeInput}
             onChangeText={setCodeInput}
@@ -650,6 +668,8 @@ export function ScanCameraScreen() {
             placeholderTextColor={palette.placeholder}
             autoCapitalize="characters"
             returnKeyType="search"
+            onFocus={() => keyboardScroll?.onInputFocus(manualCodeInputRef.current, 64)}
+            onBlur={() => keyboardScroll?.onInputBlur(manualCodeInputRef.current)}
             onSubmitEditing={() => void lookupCode()}
             style={[
               styles.manualInlineInput,
@@ -823,23 +843,28 @@ export function ScanCameraScreen() {
   );
 }
 
-export function ScanResultScreen({ modelId }: { modelId?: string }) {
+export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId?: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const palette = useThemeColors();
-  const [resultOverride, setResultOverride] = useState<(ScanResultDto & { localPhotoUri?: string }) | null>(() => getLastScanResult());
-  const modelQuery = usePhoneModel(!resultOverride && modelId ? modelId : undefined);
+  const [resultOverride, setResultOverride] = useState<(ScanResultDto & { localPhotoUri?: string }) | null>(() => {
+    const cached = getLastScanResult();
+    if (!cached) return null;
+    if (scanId && cached.scanLogId !== scanId) return null;
+    return cached;
+  });
+  const historyQuery = useScanHistory();
+  const historyMatch = useMemo(() => {
+    if (!scanId || resultOverride) return null;
+    const item = (historyQuery.data ?? []).find((entry) => entry.id === scanId);
+    return item ? buildScanResultFromHistory(item) : null;
+  }, [historyQuery.data, resultOverride, scanId]);
+  const modelQuery = usePhoneModel(!resultOverride && !historyMatch && modelId ? modelId : undefined);
   const allModelsQuery = usePhoneModels();
 
-  const [showCorrection, setShowCorrection] = useState(false);
-  const [correctionSearch, setCorrectionSearch] = useState("");
-  const [correctCodeInput, setCorrectCodeInput] = useState("");
-  const [busyAction, setBusyAction] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
-  const [confirmedNotice, setConfirmedNotice] = useState<{ title: string; message: string } | null>(null);
-
-  const result = useMemo<(ScanResultDto & { localPhotoUri?: string }) | null>(() => {
+  const baseResult = useMemo<(ScanResultDto & { localPhotoUri?: string }) | null>(() => {
     if (resultOverride) return resultOverride;
+    if (historyMatch) return historyMatch;
     if (!modelQuery.data) return null;
     const m = modelQuery.data;
     return makeSyntheticScanResult({
@@ -849,9 +874,29 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
       code: m.codes[0]?.code ?? "",
       compatibleSpareparts: m.compatibleSpareparts,
     });
-  }, [resultOverride, modelQuery.data]);
+  }, [resultOverride, historyMatch, modelQuery.data]);
 
-  const topCandidate = result?.candidates[0];
+  const topCandidate = baseResult?.candidates[0];
+  const needPartsFetch = Boolean(
+    topCandidate?.id && (!baseResult?.compatibleSpareparts || baseResult.compatibleSpareparts.length === 0),
+  );
+  const compatPartsQuery = usePhoneModelSpareparts(needPartsFetch ? topCandidate?.id : undefined);
+
+  const result = useMemo<(ScanResultDto & { localPhotoUri?: string }) | null>(() => {
+    if (!baseResult) return null;
+    if (baseResult.compatibleSpareparts.length > 0 || !compatPartsQuery.data) return baseResult;
+    return { ...baseResult, compatibleSpareparts: compatPartsQuery.data };
+  }, [baseResult, compatPartsQuery.data]);
+
+  const [showCorrection, setShowCorrection] = useState(() =>
+    Boolean(resultOverride && resultOverride.candidates.length === 0),
+  );
+  const [correctionSearch, setCorrectionSearch] = useState("");
+  const [correctCodeInput, setCorrectCodeInput] = useState("");
+  const [busyAction, setBusyAction] = useState(false);
+  const [confirmed, setConfirmed] = useState(() => Boolean(resultOverride?.alreadyConfirmed));
+  const [confirmedNotice, setConfirmedNotice] = useState<{ title: string; message: string } | null>(null);
+  const isConfirmed = confirmed || Boolean(result?.alreadyConfirmed);
 
   const allModels = useMemo(() => allModelsQuery.data?.data ?? [], [allModelsQuery.data]);
   const filteredModels = useMemo(() => {
@@ -876,19 +921,27 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
     setBusyAction(true);
     try {
       const res = await logixApi.answerClarification(result.scanLogId, clarificationId, answer);
-      setResultOverride({
+      const nextResult: ScanResultDto & { localPhotoUri?: string } = {
         ...result,
         candidates: res.candidates.length ? res.candidates : result.candidates,
         questions: result.questions.filter((q) => q.id !== clarificationId),
         compatibleSpareparts: res.compatibleSpareparts,
         manualRequired: res.candidates.length === 0,
-      });
+        ...(res.decidedModelId ? { alreadyConfirmed: true, certainty: "confident" as const } : {}),
+      };
+      setResultOverride(nextResult);
+      setLastScanResult(nextResult);
       if (res.decidedModelId) {
         setConfirmed(true);
         setConfirmedNotice({
           title: "Tipe HP dipastikan",
           message: "Foto otomatis disimpan ke database AI bersama untuk meningkatkan akurasi.",
         });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["scan-history"] }),
+          queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
+          queryClient.invalidateQueries({ queryKey: ["phone-models"] }),
+        ]);
       }
     } catch (error) {
       Alert.alert("Gagal mengirim jawaban", errorMessage(error));
@@ -898,7 +951,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
   }
 
   async function confirmTop() {
-    if (!result || !topCandidate || busyAction || confirmed) return;
+    if (!result || !topCandidate || busyAction || isConfirmed) return;
     if (!result.scanLogId) {
       setConfirmed(true);
       setConfirmedNotice({
@@ -913,14 +966,17 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
       const nextCandidates = result.candidates.map((cand, idx) =>
         idx === 0 ? { ...cand, score: 1 } : cand,
       );
-      setResultOverride({
+      const nextResult: ScanResultDto & { localPhotoUri?: string } = {
         ...result,
         candidates: nextCandidates,
         questions: [],
         certainty: "confident",
         manualRequired: false,
+        alreadyConfirmed: true,
         compatibleSpareparts: res.compatibleSpareparts,
-      });
+      };
+      setResultOverride(nextResult);
+      setLastScanResult(nextResult);
       setConfirmed(true);
       const fallbackMessage =
         res.photoLimitReached && res.maxPhotosPerModel
@@ -955,15 +1011,19 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
       if (result.scanLogId) {
         const res = await logixApi.correctScan(result.scanLogId, targetId, correctCodeInput.trim() || undefined);
         noticeMessage = res.message;
-        setResultOverride({
+        const nextResult: ScanResultDto & { localPhotoUri?: string } = {
           ...result,
           candidates: [{ id: targetId, brand: targetBrand, modelName: targetName, code: correctCodeInput.trim() || targetCode, score: 1 }],
           questions: [],
           certainty: "confident",
           compatibleSpareparts: res.compatibleSpareparts,
           manualRequired: false,
+          alreadyConfirmed: true,
+          isCorrected: true,
           reason: res.message,
-        });
+        };
+        setResultOverride(nextResult);
+        setLastScanResult(nextResult);
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["scan-history"] }),
           queryClient.invalidateQueries({ queryKey: ["learning-summary"] }),
@@ -972,7 +1032,9 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
         ]);
       } else {
         const parts = await logixApi.getPhoneModelSpareparts(targetId);
-        setResultOverride(makeSyntheticScanResult({ id: targetId, brand: targetBrand, modelName: targetName, code: targetCode, compatibleSpareparts: parts }));
+        const nextResult = makeSyntheticScanResult({ id: targetId, brand: targetBrand, modelName: targetName, code: targetCode, compatibleSpareparts: parts });
+        setResultOverride(nextResult);
+        setLastScanResult(nextResult);
       }
       setShowCorrection(false);
       setConfirmed(true);
@@ -1019,7 +1081,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
       screen="scan-result"
       title={topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Hasil pindai"}
     >
-      {!result && modelQuery.isLoading ? (
+      {!result && (modelQuery.isLoading || (Boolean(scanId) && historyQuery.isLoading)) ? (
         <StateView kind="loading" title="Memuat hasil pindai" />
       ) : !result ? (
         <StateView
@@ -1188,12 +1250,12 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
             <View style={styles.actions}>
               {topCandidate ? (
                 <Button
-                  label={confirmed ? "Terkonfirmasi" : "Konfirmasi benar"}
+                  label={isConfirmed ? "Terkonfirmasi" : "Konfirmasi benar"}
                   icon={Check}
                   compact
                   pill
                   loading={busyAction}
-                  disabled={confirmed}
+                  disabled={isConfirmed}
                   onPress={() => void confirmTop()}
                 />
               ) : null}
@@ -1369,10 +1431,13 @@ export function ScanHistoryScreen() {
                 key={item.id}
                 accessibilityRole="button"
                 onPress={() => {
-                  if (targetModelId) {
-                    setLastScanResult(null);
-                    router.push(route("scan-result", { model: targetModelId }));
-                  }
+                  setLastScanResult(buildScanResultFromHistory(item));
+                  router.push(
+                    route("scan-result", {
+                      scanId: item.id,
+                      ...(targetModelId ? { model: targetModelId } : {}),
+                    }),
+                  );
                 }}
                 style={[
                   styles.historyRow,
@@ -1812,6 +1877,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     paddingHorizontal: 10,
     paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  extraSlotTrigger: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
