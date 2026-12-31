@@ -101,14 +101,22 @@ test("Confusion pair: Redmi 12C (Micro-USB + FP inside camera) vs Redmi 13C (USB
   };
 
   const ranked = rankVisualCandidates(redmi12cFeatures, redmiPool, modelById, codeByModel, [], [], "Xiaomi / Redmi");
-  assert.ok(
-    ["model-xiaomi-redmi-redmi-10c", "model-xiaomi-redmi-redmi-12c"].includes(ranked[0].id),
-    `Expected Redmi 10C/12C, got ${ranked[0].id}`,
+  assert.equal(ranked[0].id, "model-xiaomi-redmi-redmi-12c", `Expected Redmi 12C (Micro-USB), got ${ranked[0].id}`);
+
+  // Without port visibility, Redmi 10C (USB-C) and Redmi 12C (Micro-USB) look like back-only twins.
+  const backOnlyRanked = rankVisualCandidates(
+    { ...redmi12cFeatures, portType: null },
+    redmiPool,
+    modelById,
+    codeByModel,
+    [],
+    [],
+    "Xiaomi / Redmi",
   );
   const certainty = determineScanCertainty(
     "none",
-    ranked.map((r) => ({ id: r.id, brand: r.brand, modelName: r.model_name, score: r.score })),
-    redmi12cFeatures,
+    backOnlyRanked.map((r) => ({ id: r.id, brand: r.brand, modelName: r.model_name, score: r.score })),
+    { ...redmi12cFeatures, portType: null },
     modelById,
   );
   assert.equal(certainty.status, "uncertain");

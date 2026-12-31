@@ -289,7 +289,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
       portType = "micro_usb";
     }
   } else if (brand.includes("xiaomi") || brand.includes("redmi")) {
-    if (/^(redmi 6a|redmi 7a|redmi 9a|redmi 9c|redmi 10a|redmi 10c|redmi 12c|redmi a1|redmi a2)$/i.test(name)) {
+    if (/^(redmi 6a|redmi 7a|redmi 9a|redmi 9c|redmi 10a|redmi 12c|redmi a1|redmi a2)$/i.test(name)) {
       portType = "micro_usb";
     }
   } else if (brand.includes("samsung")) {
@@ -335,7 +335,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
       (brand.includes("oppo") && /^(a1k|a3s|a16k)$/i.test(name)) ||
       (brand.includes("vivo") && /^(y01|y02|y02t|y03|y91c)$/i.test(name)) ||
       (brand.includes("samsung") && /^(galaxy a01|galaxy a02|galaxy a02s|galaxy a03|galaxy a03 core|galaxy a04|galaxy a04e|galaxy a05|galaxy a10|galaxy j2 prime)$/i.test(name)) ||
-      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 6a|redmi 7a|redmi 8a|redmi 9a|redmi a1)$/i.test(name)) ||
+      ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 6a|redmi 7a|redmi 8a|redmi 9a|redmi a1|redmi a2)$/i.test(name)) ||
       (brand.includes("realme") && /^(c1|c2|c11|c11 2021|c20|c30)$/i.test(name)) ||
       (brand.includes("polytron") && /^rocket t6$/i.test(name));
     const inDisplayFp =
@@ -450,6 +450,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(a5 2020|a9 2020)$/i.test(name)) twinGroup = "oppo-a5-a9-2020";
     else if (/^(f11|f11 pro)$/i.test(name)) twinGroup = "oppo-f11-series";
     else if (/^(a33|a53)$/i.test(name)) twinGroup = "oppo-a33-a53";
+    else if (/^(a16|a54)$/i.test(name)) twinGroup = "oppo-a16-a54";
     else if (/^(a18|a38)$/i.test(name)) twinGroup = "oppo-a18-a38";
     else if (/^(a58|a78)$/i.test(name)) twinGroup = "oppo-a58-a78";
     else if (/^(a57|a77s)$/i.test(name)) twinGroup = "oppo-a57-a77s";
@@ -1340,4 +1341,72 @@ export function determineScanCertainty(
   }
 
   return { status: "confident", uncertainReason: null, twinModels: [] };
+}
+
+export function buildVerifiedExactCodeReason(
+  model: ModelRow,
+  detectedCode: string | null | undefined,
+  features: Partial<Features> | null | undefined,
+  printedHint?: string | null,
+): string {
+  const fullName = `${model.brand} ${model.model_name}`;
+  const lead = detectedCode
+    ? `Kode model ${detectedCode} cocok persis dengan ${fullName} di katalog.`
+    : printedHint
+      ? `Tulisan "${printedHint.slice(0, 40)}" pada foto cocok dengan ${fullName} di katalog.`
+      : `Cocok persis dengan ${fullName} di katalog.`;
+
+  const cues: string[] = [];
+  if (features?.cameraCount) {
+    const layoutText = features.cameraLayout ? ` (${features.cameraLayout.replaceAll("-", " ")})` : "";
+    cues.push(`${features.cameraCount} lensa${layoutText}`);
+  }
+  if (features?.cameraShape) {
+    cues.push(`modul ${shapeLabel(features.cameraShape)}`);
+  }
+  if (features?.fingerprintPosition === "tidak_ada") {
+    cues.push("tanpa sidik jari belakang");
+  } else if (features?.fingerprintPosition) {
+    cues.push(`sidik jari ${shapeLabel(features.fingerprintPosition)}`);
+  }
+  if (features?.frameEdge) {
+    cues.push(features.frameEdge === "flat" ? "tepi datar" : "tepi melengkung");
+  }
+
+  return cues.length > 0 ? `${lead} Ciri teramati: ${cues.join(", ")}.` : lead;
+}
+
+export function reconcileExactCodeFeatures(
+  features: Features,
+  model: ModelRow,
+  detectedCode: string | null | undefined,
+  hasFramePortsPhoto: boolean,
+  printedHint?: string | null,
+): Features {
+  const hw = deriveHardwareProfile(model);
+  const fullName = `${model.brand} ${model.model_name}`;
+
+  // On back-only photos, discard hallucinated port/audio jack guesses that conflict with the verified model.
+  const nextPortType =
+    !hasFramePortsPhoto && features.portType && features.portType !== hw.portType
+      ? null
+      : (features.portType ?? null);
+  const nextAudioJack =
+    !hasFramePortsPhoto && features.audioJack && features.audioJack !== hw.audioJack
+      ? null
+      : (features.audioJack ?? null);
+
+  const reconciled: Features = {
+    ...features,
+    portType: nextPortType,
+    audioJack: nextAudioJack,
+    detectedBrand: model.brand,
+    detectedModelName: fullName,
+    ...(detectedCode ? { detectedCode } : {}),
+  };
+
+  return {
+    ...reconciled,
+    visualReasoning: buildVerifiedExactCodeReason(model, detectedCode, reconciled, printedHint),
+  };
 }

@@ -21,10 +21,21 @@ import {
 import { Chip } from "@/components/stoky/ui";
 import { formatDigitsWithDots } from "@/features/logix/types";
 import { AccessibilityProvider, useAccessibility } from "@/lib/accessibility-context";
+import { colors, darkColors } from "@/theme/tokens";
 
 function ThemeProbe() {
-  const { themeMode, resolvedScheme, isDark } = useAccessibility();
-  return <Text testID="theme-state">{`${themeMode}:${resolvedScheme}:${isDark}`}</Text>;
+  const { themeMode, resolvedScheme, isDark, backdropBg, themeWave, setThemeMode } = useAccessibility();
+  return (
+    <>
+      <Text testID="theme-state">{`${themeMode}:${resolvedScheme}:${isDark}:${Boolean(themeWave)}:${backdropBg}`}</Text>
+      <Text testID="switch-dark" onPress={() => setThemeMode("dark", { x: 300, y: 640 })}>
+        Dark
+      </Text>
+      <Text testID="switch-light" onPress={() => setThemeMode("light", { x: 180, y: 640 })}>
+        Light
+      </Text>
+    </>
+  );
 }
 
 describe("Modern Precision Workbench widgets", () => {
@@ -88,7 +99,7 @@ describe("Modern Precision Workbench widgets", () => {
     expect(labelNode.props.numberOfLines).toBe(1);
   });
 
-  it("tracks live Appearance changes with staged smooth transition when Otomatis is active", async () => {
+  it("tracks live Appearance changes and behind-UI wave lifecycle smoothly", async () => {
     jest.useFakeTimers();
     let listener: Parameters<typeof Appearance.addChangeListener>[0] | null = null;
     const getSpy = jest.spyOn(Appearance, "getColorScheme").mockReturnValue("light");
@@ -103,25 +114,35 @@ describe("Modern Precision Workbench widgets", () => {
           <ThemeProbe />
         </AccessibilityProvider>,
       );
-      expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
+      expect(screen.getByTestId("theme-state").props.children).toBe(`system:light:false:false:${colors.bg}`);
 
+      // Trigger OS dark mode while Otomatis is active: wave begins behind UI while backdrop holds old bg
       getSpy.mockReturnValue("dark");
       await act(async () => {
         listener?.({ colorScheme: "dark" });
       });
-      await act(async () => {
-        jest.advanceTimersByTime(600);
-      });
-      expect(screen.getByTestId("theme-state").props.children).toBe("system:dark:true");
+      expect(screen.getByTestId("theme-state").props.children).toBe(`system:light:false:true:${colors.bg}`);
 
-      getSpy.mockReturnValue("light");
+      // Mid-wave (~150ms): cards/scheme commit to dark while background wave is still completing
       await act(async () => {
-        listener?.({ colorScheme: "light" });
+        jest.advanceTimersByTime(150);
       });
+      expect(screen.getByTestId("theme-state").props.children).toBe(`system:dark:true:true:${colors.bg}`);
+
+      // Wave finishes: backdrop seamlessly hands off to dark bg with wave cleared
       await act(async () => {
-        jest.advanceTimersByTime(600);
+        jest.advanceTimersByTime(400);
       });
-      expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
+      expect(screen.getByTestId("theme-state").props.children).toBe(`system:dark:true:false:${darkColors.bg}`);
+
+      // Manual tap to light mode then rapid cancel back to dark before commit delay
+      await fireEvent.press(screen.getByTestId("switch-light"));
+      expect(screen.getByTestId("theme-state").props.children).toBe(`light:dark:true:true:${darkColors.bg}`);
+      await act(async () => {
+        jest.advanceTimersByTime(60);
+      });
+      await fireEvent.press(screen.getByTestId("switch-dark"));
+      expect(screen.getByTestId("theme-state").props.children).toBe(`dark:dark:true:false:${darkColors.bg}`);
     } finally {
       getSpy.mockRestore();
       addSpy.mockRestore();

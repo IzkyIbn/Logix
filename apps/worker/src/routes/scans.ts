@@ -33,6 +33,7 @@ import {
   normalizeShape,
   portLabel,
   rankVisualCandidates,
+  reconcileExactCodeFeatures,
   type AiCandidateGuess,
   type Features,
   type ModelRow,
@@ -495,7 +496,7 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   const user = c.get("user");
   const shopId = shopIdOf(user);
   const rawPhotoHash = await sha256(bytes);
-  const hintBytes = new TextEncoder().encode(`|v9|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
+  const hintBytes = new TextEncoder().encode(`|v10|${brandHint ?? ""}|${modelHint ?? ""}${extraHashSalt}`);
   const combined = new Uint8Array(bytes.byteLength + hintBytes.byteLength);
   combined.set(bytes, 0);
   combined.set(hintBytes, bytes.byteLength);
@@ -791,13 +792,13 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
     const stage1System = [
       "You are a master Indonesian smartphone repair technician performing forensic hardware identification from 1 to 3 photos.",
       "FOLLOW THIS STRICT EVIDENCE HIERARCHY (strongest first; NEVER be fooled by phone color or protective cases!):",
-      "1) [STRONGEST] TEXT & MODEL CODE: Read EVERY legible character on back Postel/KOMINFO stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22/23/24xxxxxx', 'Mxxxx', 'Xxxx'), tiny regulatory text at the bottom back, and text near camera lenses ('50MP', '48MP', 'ULTRA', 'PREMIUM', '1:1.8-2.4 ASPH', 'AI TRIPLE CAMERA', 'QUAD CAMERA'). CRITICAL OCR RULE: ONLY set detectedCode when EVERY SINGLE CHARACTER/DIGIT is sharply legible in the photo! If a sticker or code is blurry, washed out, or partially unreadable, you MUST set detectedCode: null; NEVER guess or autocomplete a model code from memory! Put all clearly legible text in ocrText, camera text in cameraText, exact legible model name in detectedModelName (null if not printed). A brand LOGO only proves brand, NEVER model!",
+      "1) [STRONGEST] TEXT & MODEL CODE: Read EVERY legible character on back Postel/KOMINFO stickers ('Tipe:', 'Model:', 'CPHxxxx', 'SM-xxxx', 'RMXxxxx', 'Vxxxx', '22/23/24xxxxxx', 'Mxxxx', 'Xxxx'), tiny regulatory text at the bottom back, and text near camera lenses ('50MP', '48MP', 'ULTRA', 'PREMIUM', '1:1.8-2.4 ASPH', 'AI TRIPLE CAMERA', 'QUAD CAMERA'). CRITICAL OCR RULE: ONLY set detectedCode when EVERY SINGLE CHARACTER/DIGIT is sharply legible in the photo! If a sticker or code is blurry, washed out, or partially unreadable, you MUST set detectedCode: null; NEVER guess or autocomplete a model code from memory! Put all clearly legible text in ocrText, camera text in cameraText, exact legible model name in detectedModelName (null if not literally printed on the phone or sticker; NEVER invent a marketing model name from a code!). A brand LOGO only proves brand, NEVER model!",
       "2) [SECOND] CAMERA MODULE (judge orientation relative to the PHONE'S OWN TOP-TO-BOTTOM axis even if the photo is rotated 90 degrees!): Set cameraVisible (true/false). Count real lenses (for 3-ring boba designs like Tecno Spark/Infinix Hot 40/Realme C51-C63 where 2 lenses + 1 identical-size ring flash form a triangle, set cameraCount: 3 and cameraLayout: '3-segitiga'). Choose cameraStyle CAREFULLY: 'slim_pill_horizontal' = thin horizontal pill with 2 side-by-side lenses across the top (OPPO F9/A5s/A12/A3s, Realme C1/C2); 'slim_pill_vertical' = thin vertical pill; 'two_big_rings' = ONLY modern 2022-2025 giant protruding dual circles (OPPO A18/A38/A57/A58/A78, Vivo Y16/Y27/Y28, Realme C55/C67); NEVER use two_big_rings for small slim pills!; 'frameless_rings' = separate lenses protruding directly from the back with NO island bump (Samsung A04-A55/A13/A32, Redmi 12/13); 'square_island' = square camera bump (iPhone 11-15, Tecno Spark, Infinix Note 40/50, Samsung A12); 'rectangular_island' = tall vertical rectangle bump (Vivo Y21s/Y20/Y15s, Redmi Note 10/11, Realme C35, OPPO A53/A54); 'center_circle' = large circular camera module at TOP CENTER (POCO X3 NFC/Pro, Redmi A3/14C, Redmi 9 halo); 'wide_visor' = full-width black horizontal bar across top (POCO M3/M4/M5/X5/X6). Check cameraLayout carefully: '2-horizontal' (side by side left-to-right), '2-vertikal' (stacked top-to-bottom), '2-diagonal' (slanted corner-to-corner like iPhone 13/14/15), '3-vertikal', '3-segitiga', '3-kotak', '4-kotak', '4-vertikal', '4-l'. Also set cameraShape ('pil', 'kotak', 'persegi_panjang', 'bulat'), lensSizePattern ('tunggal', 'semua_sama', '1_besar_lainnya_kecil', '2_ring_besar', '3_ring_besar_segitiga'), cameraPosition ('kiri_atas', 'tengah_atas', 'kanan_atas', 'tengah'), flashPosition ('dalam_modul', 'samping_kanan', 'samping_kiri', 'atas_modul', 'bawah_modul').",
-      "3) [THIRD] FRAME, PORTS & FINGERPRINT: Identify portType ('usb_c', 'micro_usb', 'lightning', or null if not visible), audioJack ('bawah', 'atas', 'tidak_ada', or null if not visible), sideFingerprint (true ONLY if a side edge photo clearly shows a flat/indented side fingerprint power button, otherwise null; NEVER set false from a back-only photo!), and fingerprintPosition on back ('tengah_atas' for oval/round sensor in upper center back, 'dalam_modul_kamera' for round sensor embedded INSIDE/BOTTOM of the camera island like Redmi 9/10C/12C/Infinix Smart 7, 'samping_modul', 'tidak_ada', or null if obscured/cropped). Look carefully inside dark camera strips (like Redmi 9) for an embedded round fingerprint pad!",
+      "3) [THIRD] FRAME, PORTS & FINGERPRINT: CRITICAL PORT RULE: Set portType ('usb_c', 'micro_usb', 'lightning') and audioJack ('bawah', 'atas', 'tidak_ada') ONLY if the bare bottom/top port opening or 3.5mm hole is directly, unobstructedly visible in the photo (for example in a frame_ports close-up). If the photo only shows the back or a cable/stand covers the bottom edge, you MUST return portType: null and audioJack: null; NEVER guess portType from memory! Set sideFingerprint: true ONLY if a side edge photo clearly shows a flat/indented side fingerprint power button, otherwise null; NEVER set false from a back-only photo! Set fingerprintPosition on back ('tengah_atas' for oval/round sensor in upper center back, 'dalam_modul_kamera' for round sensor embedded INSIDE/BOTTOM of the camera island like Redmi 9/10C/12C/Infinix Smart 7, 'samping_modul', 'tidak_ada', or null if obscured/cropped). Look carefully inside dark camera strips (like Redmi 9) for an embedded round fingerprint pad!",
       "4) [FOURTH] BODY SHAPE & MATERIAL (IGNORE COLOR!): Set frameEdge ('flat' boxy edges vs 'curved' rounded edges, or null) and backFinish ('glossy', 'matte', 'glass', 'textured', or null). Distinguish matte/frosted glass (e.g. iPhone 15) from glossy glass (e.g. iPhone 13/14) and distinctive camera accents (e.g. silver bottom flash bar on Vivo Y21s, silver top lens bezel on Redmi Note 10/11, chamfered octagonal metallic island on Infinix Note 50)!",
       "5) [MODIFICATION CHECK]: Report protective case (hasCase), skin/garskin/plastic wrap/store sticker (hasSkinOrSticker), or possible non-original replacement back (possibleAftermarketBack) in modifications: { hasCase, hasSkinOrSticker, possibleAftermarketBack, note }.",
       "6) FREE RECALL & HONESTY: List up to 4 likely Indonesian models in freeModelGuesses: [{ name, confidence (0.1-0.90), reason }]. Keep confidence <= 0.65 for physical twins without a sharply legible model code.",
-      "7) Write 1-2 concise Indonesian sentences in visualReasoning referencing ONLY strong physical evidence (legible code/text, camera module shape/lenses/accents, fingerprint, ports, body edge/finish; never color).",
+      "7) Write 1-2 concise Indonesian sentences in visualReasoning referencing ONLY direct visual observations (exact legible code/text, camera module shape/lenses/accents, fingerprint, visible ports, body edge/finish; never color). NEVER claim or guess which marketing model name a model code belongs to inside visualReasoning (the database verifies codes separately).",
       "Return ONLY valid JSON with keys: detectedBrand, detectedCode, detectedModelName, ocrText, cameraText, cameraVisible, cameraCount, cameraStyle, cameraShape, cameraLayout, lensSizePattern, cameraPosition, cameraModuleWidthRatio, flashPosition, portType, audioJack, sideFingerprint, fingerprintPosition, frameEdge, backFinish, backDesign, modifications, freeModelGuesses, visualReasoning.",
     ].join(" ");
 
@@ -1224,6 +1225,20 @@ scanRoutes.post("/scans", requireTrustedOrigin, async (c) => {
   }));
   const best = matched[0];
   const confidence = best?.score ?? 0;
+  const hasFramePortsPhoto = extraVisionImages.some((img) => img.role === "frame_ports");
+
+  if (codeMatch === "exact" && best) {
+    const exactMatchedModel = modelById.get(best.id);
+    if (exactMatchedModel) {
+      features = reconcileExactCodeFeatures(
+        features,
+        exactMatchedModel,
+        features.detectedCode ?? (best.code || null),
+        hasFramePortsPhoto,
+        strictNameHints[0]?.text ?? null,
+      );
+    }
+  }
 
   let frequentPair: { a: ModelRow; b: ModelRow } | null = null;
   if (candidates.length >= 2) {
@@ -1416,7 +1431,7 @@ scanRoutes.post("/scans/:id/confirm", requireTrustedOrigin, async (c) => {
 
 scanRoutes.get("/scans/history", async (c) => {
   const rows = await c.env.DB.prepare(
-    "SELECT s.id,s.image_key,s.detected_code,s.code_match,s.camera_features,s.match_method,s.confidence,s.candidates,s.predicted_model_id,s.confirmed_model_id,s.is_corrected,s.created_at,m.brand,m.model_name FROM scan_logs s LEFT JOIN phone_models m ON m.id=COALESCE(s.confirmed_model_id, s.predicted_model_id) WHERE s.user_id=?1 ORDER BY s.created_at DESC LIMIT 100",
+    "SELECT s.id,s.image_key,s.detected_code,s.code_match,s.camera_features,s.match_method,s.confidence,s.candidates,s.predicted_model_id,s.confirmed_model_id,s.is_corrected,s.created_at,m.id AS model_id,m.brand,m.model_name,m.release_year,m.camera_count,m.camera_layout,m.camera_shape,m.camera_position,m.camera_module_width_ratio,m.flash_position,m.has_back_fingerprint_sensor,m.fingerprint_position,m.correction_count FROM scan_logs s LEFT JOIN phone_models m ON m.id=COALESCE(s.confirmed_model_id, s.predicted_model_id) WHERE s.user_id=?1 ORDER BY s.created_at DESC LIMIT 100",
   )
     .bind(c.get("user").id)
     .all<Record<string, unknown>>();
@@ -1442,13 +1457,43 @@ scanRoutes.get("/scans/history", async (c) => {
   }
 
   const data = await Promise.all(
-    rows.results.map(async (row) => ({
-      ...row,
-      imageUrl: await signedFileUrl(String(row.image_key), c.env.JWT_SECRET),
-      cameraFeatures: typeof row.camera_features === "string" ? JSON.parse(row.camera_features) : null,
-      candidates: typeof row.candidates === "string" ? JSON.parse(row.candidates) : [],
-      clarifications: clarificationsByScan.get(String(row.id)) ?? [],
-    })),
+    rows.results.map(async (row) => {
+      let cameraFeatures =
+        typeof row.camera_features === "string" ? (JSON.parse(row.camera_features) as Features) : null;
+      if (cameraFeatures && row.code_match === "exact" && row.model_id && row.brand && row.model_name) {
+        const matchedModel: ModelRow = {
+          id: String(row.model_id),
+          brand: String(row.brand),
+          model_name: String(row.model_name),
+          release_year: row.release_year ? Number(row.release_year) : null,
+          camera_count: Number(row.camera_count ?? 0),
+          camera_layout: row.camera_layout ? String(row.camera_layout) : null,
+          camera_shape: row.camera_shape ? String(row.camera_shape) : null,
+          camera_position: row.camera_position ? String(row.camera_position) : null,
+          camera_module_width_ratio:
+            row.camera_module_width_ratio !== null && row.camera_module_width_ratio !== undefined
+              ? Number(row.camera_module_width_ratio)
+              : null,
+          flash_position: row.flash_position ? String(row.flash_position) : null,
+          has_back_fingerprint_sensor: Number(row.has_back_fingerprint_sensor ?? 0),
+          fingerprint_position: row.fingerprint_position ? String(row.fingerprint_position) : null,
+          correction_count: Number(row.correction_count ?? 0),
+        };
+        cameraFeatures = reconcileExactCodeFeatures(
+          cameraFeatures,
+          matchedModel,
+          row.detected_code ? String(row.detected_code) : null,
+          false,
+        );
+      }
+      return {
+        ...row,
+        imageUrl: await signedFileUrl(String(row.image_key), c.env.JWT_SECRET),
+        cameraFeatures,
+        candidates: typeof row.candidates === "string" ? JSON.parse(row.candidates) : [],
+        clarifications: clarificationsByScan.get(String(row.id)) ?? [],
+      };
+    }),
   );
   return c.json({ data });
 });

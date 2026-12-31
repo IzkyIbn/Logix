@@ -3,14 +3,15 @@ import { Animated, Dimensions, Easing, StyleSheet, View } from "react-native";
 
 const BASE_RADIUS = 100;
 const BASE_DIAMETER = BASE_RADIUS * 2;
-const EXPAND_DURATION_MS = 220;
-const DISSOLVE_DURATION_MS = 220;
+const WAVE_DURATION_MS = 380;
+const RING_DURATION_MS = 340;
 const PRECISION_EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
-export type ThemeRevealRequest = {
+export type ThemeWaveState = {
   id: number;
   x: number;
   y: number;
+  fromBg: string;
   toBg: string;
   edgeColor: string;
 };
@@ -29,111 +30,67 @@ function getViewportSize() {
 }
 
 /**
- * Pure GPU-composited circular veil transition (100% useNativeDriver: true).
- * Phase 1 expands smoothly on the native RenderThread before React re-renders
- * the theme tree, Phase 2 commits the new palette invisibly behind the veil,
- * and Phase 3 dissolves the veil to reveal the painted screen without jank.
+ * Pure GPU-composited circular canvas wave (100% useNativeDriver: true)
+ * rendered at the bottom background layer (behind header, cards, and dock)
+ * so all UI content stays visible while the new theme flows underneath it.
  */
-export function ThemeRevealOverlay({
-  reveal,
-  onCovered,
+export function ThemeBackgroundWave({
+  wave,
   onComplete,
 }: {
-  reveal: ThemeRevealRequest | null;
-  onCovered: (id: number) => void;
+  wave: ThemeWaveState | null;
   onComplete: (id: number) => void;
 }) {
-  const [scaleAnim] = useState(() => new Animated.Value(0.08));
-  const [veilOpacity] = useState(() => new Animated.Value(0));
+  const [scaleAnim] = useState(() => new Animated.Value(0.06));
   const [ringOpacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    if (!reveal) return;
+    if (!wave) return;
     let cancelled = false;
-    let raf1: number | null = null;
-    let raf2: number | null = null;
-    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-    let dissolveAnim: Animated.CompositeAnimation | null = null;
 
     const { width, height } = getViewportSize();
-    const endRadius = computeRevealEndRadius(reveal.x, reveal.y, width, height) + 36;
+    const endRadius = computeRevealEndRadius(wave.x, wave.y, width, height) + 40;
     const targetScale = Math.max(1, endRadius / BASE_RADIUS);
 
-    scaleAnim.setValue(0.08);
-    veilOpacity.setValue(0.18);
-    ringOpacity.setValue(0.45);
+    scaleAnim.setValue(0.06);
+    ringOpacity.setValue(0.42);
 
-    const startDissolve = () => {
-      if (cancelled) return;
-      dissolveAnim = Animated.timing(veilOpacity, {
-        toValue: 0,
-        duration: DISSOLVE_DURATION_MS,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      });
-      dissolveAnim.start(({ finished }) => {
-        if (!cancelled && finished) onComplete(reveal.id);
-      });
-    };
-
-    const expandAnim = Animated.parallel([
+    const anim = Animated.parallel([
       Animated.timing(scaleAnim, {
         toValue: targetScale,
-        duration: EXPAND_DURATION_MS,
+        duration: WAVE_DURATION_MS,
         easing: PRECISION_EASE,
-        useNativeDriver: true,
-      }),
-      Animated.timing(veilOpacity, {
-        toValue: 1,
-        duration: 130,
-        easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(ringOpacity, {
         toValue: 0,
-        duration: EXPAND_DURATION_MS,
+        duration: RING_DURATION_MS,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]);
 
-    expandAnim.start(({ finished }) => {
-      if (cancelled || !finished) return;
-      onCovered(reveal.id);
-      if (typeof requestAnimationFrame === "function") {
-        raf1 = requestAnimationFrame(() => {
-          if (cancelled) return;
-          raf2 = requestAnimationFrame(() => {
-            startDissolve();
-          });
-        });
-      } else {
-        fallbackTimer = setTimeout(startDissolve, 32);
-      }
+    anim.start(({ finished }) => {
+      if (!cancelled && finished) onComplete(wave.id);
     });
 
     return () => {
       cancelled = true;
-      expandAnim.stop();
-      dissolveAnim?.stop();
-      if (raf1 !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf1);
-      if (raf2 !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf2);
-      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      anim.stop();
     };
-  }, [onComplete, onCovered, reveal, ringOpacity, scaleAnim, veilOpacity]);
+  }, [onComplete, ringOpacity, scaleAnim, wave]);
 
-  if (!reveal) return null;
+  if (!wave) return null;
 
   return (
-    <View pointerEvents="none" style={styles.overlay}>
+    <View pointerEvents="none" style={styles.layer}>
       <Animated.View
         style={[
-          styles.veilCircle,
+          styles.waveDisc,
           {
-            left: reveal.x - BASE_RADIUS,
-            top: reveal.y - BASE_RADIUS,
-            backgroundColor: reveal.toBg,
-            opacity: veilOpacity,
+            left: wave.x - BASE_RADIUS,
+            top: wave.y - BASE_RADIUS,
+            backgroundColor: wave.toBg,
             transform: [{ scale: scaleAnim }],
           },
         ]}
@@ -142,9 +99,9 @@ export function ThemeRevealOverlay({
         style={[
           styles.edgeCircle,
           {
-            left: reveal.x - BASE_RADIUS,
-            top: reveal.y - BASE_RADIUS,
-            borderColor: reveal.edgeColor,
+            left: wave.x - BASE_RADIUS,
+            top: wave.y - BASE_RADIUS,
+            borderColor: wave.edgeColor,
             opacity: ringOpacity,
             transform: [{ scale: scaleAnim }],
           },
@@ -155,17 +112,16 @@ export function ThemeRevealOverlay({
 }
 
 const styles = StyleSheet.create({
-  overlay: {
+  layer: {
     position: "absolute",
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
     overflow: "hidden",
-    zIndex: 9999,
-    elevation: 9999,
+    zIndex: 0,
   },
-  veilCircle: {
+  waveDisc: {
     position: "absolute",
     width: BASE_DIAMETER,
     height: BASE_DIAMETER,
@@ -176,6 +132,6 @@ const styles = StyleSheet.create({
     width: BASE_DIAMETER,
     height: BASE_DIAMETER,
     borderRadius: BASE_RADIUS,
-    borderWidth: 0.8,
+    borderWidth: 1,
   },
 });

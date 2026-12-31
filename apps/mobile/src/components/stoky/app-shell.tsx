@@ -25,6 +25,7 @@ import {
   Store,
 } from "lucide-react-native";
 import { useReducedMotion } from "@/components/logix/design-widgets";
+import { ThemeBackgroundWave } from "@/components/logix/theme-reveal-overlay";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { KeyboardAwareScrollView } from "@/lib/keyboard-scroll";
 import { refreshConnectivity, useOfflineStatus } from "@/lib/offline-store";
@@ -72,7 +73,7 @@ export function AppShell({
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const palette = useThemeColors();
-  const { highContrast } = useAccessibility();
+  const { highContrast, backdropBg, themeWave, completeThemeWave } = useAccessibility();
   const reducedMotion = useReducedMotion();
   const offline = useOfflineStatus();
 
@@ -142,16 +143,17 @@ export function AppShell({
   const showOfflineBanner = !offline.isOnline || offline.queue.length > 0;
 
   return (
-    <View style={[styles.safe, { backgroundColor: palette.bg, paddingTop: topInset }]}>
+    <View style={[styles.safe, { backgroundColor: backdropBg, paddingTop: topInset }]}>
+      <ThemeBackgroundWave wave={themeWave} onComplete={completeThemeWave} />
       <Animated.View
         onLayout={keyboard.onLayout}
         style={[
           styles.bodyStage,
-          { backgroundColor: palette.bg, paddingBottom: keyboard.animatedInset },
+          { paddingBottom: keyboard.animatedInset },
         ]}
       >
         {!hideHeader ? (
-          <View style={[styles.headerWrap, { backgroundColor: palette.bg }]}>
+          <View style={styles.headerWrap}>
             {headerLeft ? (
               <View style={styles.headerCustomLeft}>{headerLeft}</View>
             ) : isRootTab ? (
@@ -430,11 +432,12 @@ function NavTabButton({
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  bodyStage: { flex: 1, position: "relative" },
-  scroll: { flex: 1 },
+  safe: { flex: 1, overflow: "hidden" },
+  bodyStage: { flex: 1, position: "relative", backgroundColor: "transparent", zIndex: 1 },
+  scroll: { flex: 1, backgroundColor: "transparent" },
   scrollContent: { flexGrow: 1 },
   headerWrap: {
+    backgroundColor: "transparent",
     minHeight: 58,
     paddingHorizontal: space[4],
     paddingTop: 8,

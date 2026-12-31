@@ -29,7 +29,7 @@ function devApiPort() {
 export default (): ExpoConfig => ({
   name: "Logix",
   slug: "logix",
-  version: "1.2.3",
+  version: "1.2.4",
   platforms: ["ios", "android"],
   scheme: "logix",
   orientation: "portrait",

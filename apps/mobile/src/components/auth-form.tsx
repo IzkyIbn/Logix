@@ -16,8 +16,9 @@ import * as Network from "expo-network";
 import { useRouter } from "expo-router";
 import { ChevronRight, RefreshCw } from "lucide-react-native";
 import { LogixLogo } from "@/components/logix/logo";
+import { ThemeBackgroundWave } from "@/components/logix/theme-reveal-overlay";
 import { Button, Callout, Card, Field } from "@/components/stoky/ui";
-import { useThemeColors } from "@/lib/accessibility-context";
+import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { authClient, getBootstrapStatus } from "@/lib/auth-client";
 import { KeyboardAwareScrollView, type TextInputRef } from "@/lib/keyboard-scroll";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
@@ -27,6 +28,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const palette = useThemeColors();
+  const { backdropBg, themeWave, completeThemeWave } = useAccessibility();
   const topInset = Math.max(insets.top, Platform.OS === "android" ? RNStatusBar.currentHeight ?? 0 : 0);
   const keyboard = useKeyboardInset({ topOffset: topInset });
   const phoneRef = useRef<TextInputRef>(null);
@@ -125,10 +127,11 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   });
 
   return (
-    <View style={[styles.safe, { backgroundColor: palette.bg, paddingTop: topInset }]}>
+    <View style={[styles.safe, { backgroundColor: backdropBg, paddingTop: topInset }]}>
+      <ThemeBackgroundWave wave={themeWave} onComplete={completeThemeWave} />
       <Animated.View
         onLayout={keyboard.onLayout}
-        style={[styles.stage, { backgroundColor: palette.bg, paddingBottom: keyboard.animatedInset }]}
+        style={[styles.stage, { paddingBottom: keyboard.animatedInset }]}
       >
         <KeyboardAvoidingView
           style={styles.stage}
@@ -352,8 +355,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  stage: { flex: 1 },
+  safe: { flex: 1, overflow: "hidden" },
+  stage: { flex: 1, backgroundColor: "transparent", zIndex: 1 },
   scrollContent: {
     flexGrow: 1,
     justifyContent: "center",

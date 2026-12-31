@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { POPULAR_PHONE_MODELS } from "../src/data/popular-models";
 import {
+  buildVerifiedExactCodeReason,
   deriveHardwareProfile,
   evaluateModelPhysics,
   normalizeFingerprint,
   rankVisualCandidates,
+  reconcileExactCodeFeatures,
   type Features,
   type ModelRow,
 } from "../src/lib/scan-scoring";
@@ -270,4 +272,126 @@ test("sideFingerprint=false on back-only photo does not hard-veto side-fingerpri
   );
   assert.equal(evalResult.hardContradictions, 0);
   assert.ok(evalResult.score >= 0.72, `Expected >= 0.72, got ${evalResult.score}`);
+});
+
+test("POPULAR_PHONE_MODELS has zero duplicate model codes and accurate audited specs", () => {
+  const seenCodes = new Map<string, string>();
+  for (const model of POPULAR_PHONE_MODELS) {
+    for (const item of model.codes) {
+      const code = item.code.toUpperCase();
+      assert.ok(
+        !seenCodes.has(code),
+        `Duplicate model code ${code} shared by ${seenCodes.get(code)} and ${model.brand} ${model.modelName}`,
+      );
+      seenCodes.set(code, `${model.brand} ${model.modelName}`);
+    }
+  }
+
+  assert.equal(seenCodes.get("CPH2269"), "OPPO A16");
+  assert.equal(seenCodes.get("CPH2239"), "OPPO A54");
+  assert.equal(seenCodes.get("A3293"), "iPhone 16 Pro");
+  assert.equal(seenCodes.get("A3083"), "iPhone 16 Pro");
+  assert.equal(seenCodes.get("CPH2701"), "OPPO Reno 13 F");
+  assert.equal(seenCodes.get("V2424"), "Vivo V40 Lite");
+  assert.equal(seenCodes.get("V2315"), "Vivo Y28");
+  assert.equal(seenCodes.get("V2412"), "Vivo Y100");
+  assert.equal(seenCodes.get("KI5K"), "Tecno Spark 10C");
+  assert.equal(seenCodes.get("X688C"), "Infinix Hot 11 Play");
+  assert.equal(seenCodes.get("X688"), "Infinix Hot 10 Play");
+
+  const redmi10cSpec = POPULAR_PHONE_MODELS.find((m) => m.seedKey === "xiaomi-redmi-redmi-10c")!;
+  const redmiA2Spec = POPULAR_PHONE_MODELS.find((m) => m.seedKey === "xiaomi-redmi-redmi-a2")!;
+  const oppoA16Spec = POPULAR_PHONE_MODELS.find((m) => m.seedKey === "oppo-a16")!;
+  assert.equal(
+    deriveHardwareProfile({
+      id: `model-${redmi10cSpec.seedKey}`,
+      brand: redmi10cSpec.brand,
+      model_name: redmi10cSpec.modelName,
+      release_year: redmi10cSpec.releaseYear,
+      camera_count: redmi10cSpec.cameraCount,
+      camera_layout: redmi10cSpec.cameraLayout,
+      camera_shape: redmi10cSpec.cameraShape,
+      camera_position: redmi10cSpec.cameraPosition,
+      camera_module_width_ratio: redmi10cSpec.cameraModuleWidthRatio,
+      flash_position: redmi10cSpec.flashPosition,
+      has_back_fingerprint_sensor: redmi10cSpec.hasBackFingerprintSensor ? 1 : 0,
+      fingerprint_position: redmi10cSpec.fingerprintPosition,
+      correction_count: 0,
+    }).portType,
+    "usb_c",
+  );
+  assert.equal(redmiA2Spec.hasBackFingerprintSensor, false);
+  assert.equal(
+    deriveHardwareProfile({
+      id: `model-${redmiA2Spec.seedKey}`,
+      brand: redmiA2Spec.brand,
+      model_name: redmiA2Spec.modelName,
+      release_year: redmiA2Spec.releaseYear,
+      camera_count: redmiA2Spec.cameraCount,
+      camera_layout: redmiA2Spec.cameraLayout,
+      camera_shape: redmiA2Spec.cameraShape,
+      camera_position: redmiA2Spec.cameraPosition,
+      camera_module_width_ratio: redmiA2Spec.cameraModuleWidthRatio,
+      flash_position: redmiA2Spec.flashPosition,
+      has_back_fingerprint_sensor: 0,
+      fingerprint_position: "tidak_ada",
+      correction_count: 0,
+    }).fingerprintType,
+    "tidak_ada",
+  );
+  assert.equal(
+    deriveHardwareProfile({
+      id: `model-${oppoA16Spec.seedKey}`,
+      brand: oppoA16Spec.brand,
+      model_name: oppoA16Spec.modelName,
+      release_year: oppoA16Spec.releaseYear,
+      camera_count: oppoA16Spec.cameraCount,
+      camera_layout: oppoA16Spec.cameraLayout,
+      camera_shape: oppoA16Spec.cameraShape,
+      camera_position: oppoA16Spec.cameraPosition,
+      camera_module_width_ratio: oppoA16Spec.cameraModuleWidthRatio,
+      flash_position: oppoA16Spec.flashPosition,
+      has_back_fingerprint_sensor: 0,
+      fingerprint_position: "tidak_ada",
+      correction_count: 0,
+    }).portType,
+    "usb_c",
+  );
+});
+
+test("reconcileExactCodeFeatures removes hallucinated wrong model name and wrong port on back-only OPPO A16 scan", () => {
+  const a16 = modelById.get("model-oppo-a16")!;
+  const rawFeatures: Features = {
+    cameraVisible: true,
+    cameraCount: 3,
+    cameraLayout: "3-vertikal",
+    cameraShape: "persegi_panjang",
+    cameraStyle: "rectangular_island",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.25,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    portType: "micro_usb",
+    frameEdge: "curved",
+    detectedBrand: "OPPO",
+    detectedCode: "CPH2269",
+    detectedModelName: "OPPO A54",
+    ocrText: "Tipe: CPH2269 Model: CPH2269",
+    visualReasoning:
+      "Berdasarkan stiker Postel, terbaca jelas kode Tipe: CPH2269 yang merupakan kode resmi untuk OPPO A54.",
+    rankedCandidates: [],
+  };
+
+  const reconciled = reconcileExactCodeFeatures(rawFeatures, a16, "CPH2269", false);
+  assert.equal(reconciled.detectedModelName, "OPPO A16");
+  assert.equal(reconciled.portType, null);
+  assert.ok(reconciled.visualReasoning?.includes("CPH2269"));
+  assert.ok(reconciled.visualReasoning?.includes("OPPO A16"));
+  assert.ok(!reconciled.visualReasoning?.includes("A54"));
+
+  const withPortsPhoto = reconcileExactCodeFeatures({ ...rawFeatures, portType: "usb_c" }, a16, "CPH2269", true);
+  assert.equal(withPortsPhoto.portType, "usb_c");
+
+  const directReason = buildVerifiedExactCodeReason(a16, "CPH2269", reconciled);
+  assert.ok(directReason.startsWith("Kode model CPH2269 cocok persis dengan OPPO A16"));
 });

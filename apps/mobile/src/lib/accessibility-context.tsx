@@ -2,10 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AccessibilityInfo, Appearance, AppState, Dimensions } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as SystemUI from "expo-system-ui";
-import {
-  ThemeRevealOverlay,
-  type ThemeRevealRequest,
-} from "@/components/logix/theme-reveal-overlay";
+import type { ThemeWaveState } from "@/components/logix/theme-reveal-overlay";
 import {
   colors,
   darkColors,
@@ -18,6 +15,9 @@ export type ThemeMode = "system" | "light" | "dark";
 export type ResolvedScheme = "light" | "dark";
 export type RevealOrigin = { x: number; y: number };
 
+const WAVE_COMMIT_DELAY_MS = 135;
+const WAVE_SAFETY_CLEAR_MS = 460;
+
 type AccessibilityContextValue = {
   highContrast: boolean;
   setHighContrast: (enabled: boolean) => void;
@@ -26,6 +26,9 @@ type AccessibilityContextValue = {
   isDark: boolean;
   setThemeMode: (mode: ThemeMode, origin?: RevealOrigin) => void;
   palette: ThemeColors;
+  backdropBg: string;
+  themeWave: ThemeWaveState | null;
+  completeThemeWave: (id: number) => void;
 };
 
 const HIGH_CONTRAST_KEY = "logix_high_contrast";
@@ -49,6 +52,9 @@ const AccessibilityContext = createContext<AccessibilityContextValue>({
   isDark: false,
   setThemeMode: () => undefined,
   palette: colors,
+  backdropBg: colors.bg,
+  themeWave: null,
+  completeThemeWave: () => undefined,
 });
 
 export function AccessibilityProvider({ children }: { children: ReactNode }) {
@@ -59,13 +65,27 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     resolveColorScheme("system", initialSystem),
   );
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [reveal, setReveal] = useState<ThemeRevealRequest | null>(null);
+  const [themeWave, setThemeWave] = useState<ThemeWaveState | null>(null);
 
   const themeModeRef = useRef<ThemeMode>(themeMode);
   const committedSchemeRef = useRef<ResolvedScheme>(committedScheme);
   const highContrastRef = useRef<boolean>(highContrast);
   const reducedMotionRef = useRef<boolean>(reducedMotion);
-  const pendingRef = useRef<{ id: number; scheme: ResolvedScheme } | null>(null);
+  const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearWaveTimers = useCallback(() => {
+    if (commitTimerRef.current !== null) {
+      clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+    if (safetyTimerRef.current !== null) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearWaveTimers, [clearWaveTimers]);
 
   useEffect(() => {
     themeModeRef.current = themeMode;
@@ -83,31 +103,49 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
 
-  const transitionToScheme = useCallback((nextScheme: ResolvedScheme, origin?: RevealOrigin) => {
-    if (nextScheme === committedSchemeRef.current) {
-      pendingRef.current = null;
-      setReveal(null);
-      return;
-    }
-    if (reducedMotionRef.current) {
-      pendingRef.current = null;
-      setReveal(null);
-      committedSchemeRef.current = nextScheme;
-      setCommittedScheme(nextScheme);
-      return;
-    }
-    const { width, height } = Dimensions.get("window");
-    const id = Date.now() + Math.random();
-    const nextPalette = selectThemePalette(nextScheme, highContrastRef.current);
-    pendingRef.current = { id, scheme: nextScheme };
-    setReveal({
-      id,
-      x: origin?.x ?? width / 2,
-      y: origin?.y ?? height * 0.72,
-      toBg: nextPalette.bg,
-      edgeColor: nextScheme === "dark" ? darkColors.copper : colors.copper,
-    });
-  }, []);
+  const transitionToScheme = useCallback(
+    (nextScheme: ResolvedScheme, origin?: RevealOrigin) => {
+      clearWaveTimers();
+
+      if (nextScheme === committedSchemeRef.current) {
+        setThemeWave(null);
+        return;
+      }
+
+      if (reducedMotionRef.current) {
+        setThemeWave(null);
+        committedSchemeRef.current = nextScheme;
+        setCommittedScheme(nextScheme);
+        return;
+      }
+
+      const { width, height } = Dimensions.get("window");
+      const id = Date.now() + Math.random();
+      const fromPalette = selectThemePalette(committedSchemeRef.current, highContrastRef.current);
+      const nextPalette = selectThemePalette(nextScheme, highContrastRef.current);
+
+      setThemeWave({
+        id,
+        x: origin?.x ?? width / 2,
+        y: origin?.y ?? height * 0.72,
+        fromBg: fromPalette.bg,
+        toBg: nextPalette.bg,
+        edgeColor: nextScheme === "dark" ? darkColors.copper : colors.copper,
+      });
+
+      commitTimerRef.current = setTimeout(() => {
+        commitTimerRef.current = null;
+        committedSchemeRef.current = nextScheme;
+        setCommittedScheme(nextScheme);
+      }, WAVE_COMMIT_DELAY_MS);
+
+      safetyTimerRef.current = setTimeout(() => {
+        safetyTimerRef.current = null;
+        setThemeWave((current) => (current?.id === id ? null : current));
+      }, WAVE_SAFETY_CLEAR_MS);
+    },
+    [clearWaveTimers],
+  );
 
   useEffect(() => {
     const handleSystemScheme = (nextSystem: string | null | undefined) => {
@@ -173,10 +211,11 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
   const resolvedScheme = committedScheme;
   const isDark = resolvedScheme === "dark";
   const palette = selectThemePalette(resolvedScheme, highContrast);
+  const backdropBg = themeWave ? themeWave.fromBg : palette.bg;
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(palette.bg).catch(() => undefined);
-  }, [palette.bg]);
+    void SystemUI.setBackgroundColorAsync(backdropBg).catch(() => undefined);
+  }, [backdropBg]);
 
   const setHighContrast = useCallback((enabled: boolean) => {
     highContrastRef.current = enabled;
@@ -195,16 +234,15 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     [transitionToScheme],
   );
 
-  const handleRevealCovered = useCallback((coveredId: number) => {
-    const pending = pendingRef.current;
-    if (!pending || pending.id !== coveredId) return;
-    pendingRef.current = null;
-    committedSchemeRef.current = pending.scheme;
-    setCommittedScheme(pending.scheme);
-  }, []);
-
-  const handleRevealComplete = useCallback((finishedId: number) => {
-    setReveal((current) => (current?.id === finishedId ? null : current));
+  const completeThemeWave = useCallback((finishedId: number) => {
+    setThemeWave((current) => {
+      if (current?.id !== finishedId) return current;
+      if (safetyTimerRef.current !== null) {
+        clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+      return null;
+    });
   }, []);
 
   return (
@@ -217,14 +255,12 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
         isDark,
         setThemeMode,
         palette,
+        backdropBg,
+        themeWave,
+        completeThemeWave,
       }}
     >
       {children}
-      <ThemeRevealOverlay
-        reveal={reveal}
-        onCovered={handleRevealCovered}
-        onComplete={handleRevealComplete}
-      />
     </AccessibilityContext.Provider>
   );
 }

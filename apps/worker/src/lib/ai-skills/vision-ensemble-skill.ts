@@ -174,6 +174,18 @@ function parseModifications(parsed: Record<string, unknown>): ModificationSignal
   };
 }
 
+function truncateCleanText(text: string, maxLen: number): string {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const slice = cleaned.slice(0, maxLen);
+  const lastPeriod = slice.lastIndexOf(".");
+  if (lastPeriod >= Math.floor(maxLen * 0.55)) {
+    return slice.slice(0, lastPeriod + 1).trim();
+  }
+  const lastSpace = slice.lastIndexOf(" ");
+  return (lastSpace > 40 ? slice.slice(0, lastSpace) : slice).trim();
+}
+
 export function parseStage1Output(value: unknown): Features {
   const parsed = parseJsonObject(value);
   const count = Number(parsed.cameraCount ?? parsed.camera_count);
@@ -264,7 +276,7 @@ export function parseStage1Output(value: unknown): Features {
     detectedCode: directCode ?? textClues.codes[0] ?? null,
     detectedModelName: detectedModelNameRaw ? detectedModelNameRaw.slice(0, 80) : null,
     ocrText: ocrTextRaw ? ocrTextRaw.slice(0, 240) : null,
-    visualReasoning: reasoningRaw ? reasoningRaw.slice(0, 280) : null,
+    visualReasoning: reasoningRaw ? truncateCleanText(reasoningRaw, 340) : null,
     freeModelGuesses,
     rankedCandidates,
   };

@@ -16,7 +16,7 @@ SplashScreen.preventAutoHideAsync();
 function RootNavigator() {
   const [queryClient] = useState(createQueryClient);
   const { data: session, isPending } = authClient.useSession();
-  const { palette, resolvedScheme, isDark } = useAccessibility();
+  const { backdropBg, resolvedScheme, isDark } = useAccessibility();
   const userId = session?.user.id;
   const signedIn = Boolean(session);
 
@@ -43,7 +43,7 @@ function RootNavigator() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider value={NAV_THEME[resolvedScheme]}>
         <StatusBar style={isDark ? "light" : "dark"} />
-        <Stack screenOptions={{ contentStyle: { backgroundColor: palette.bg } }}>
+        <Stack screenOptions={{ contentStyle: { backgroundColor: backdropBg } }}>
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
             <Stack.Screen name="index" options={{ headerShown: false, title: siteConfig.name }} />
             <Stack.Screen name="[screen]" options={{ headerShown: false }} />
