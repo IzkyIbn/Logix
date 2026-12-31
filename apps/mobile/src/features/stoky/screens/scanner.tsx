@@ -61,7 +61,7 @@ import { formatDateTime, type ScanResultDto, type SparepartDto } from "@/feature
 import { PartCard } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
-import { radius, shadows } from "@/theme/tokens";
+import { fonts, radius, shadows } from "@/theme/tokens";
 
 const POPULAR_BRAND_CHOICES = [
   "OPPO",
@@ -387,8 +387,11 @@ export function ScanCameraScreen() {
       <View
         style={[
           styles.viewfinderCard,
-          { backgroundColor: "#141D20", borderColor: highContrast ? palette.borderStrong : "#1E2A2E" },
-          !highContrast && shadows.card,
+          {
+            backgroundColor: "#141D20",
+            borderColor: highContrast ? palette.borderStrong : palette.isDark ? palette.border : "#1E2A2E",
+          },
+          !highContrast && !palette.isDark && shadows.card,
         ]}
       >
         {photo ? (
@@ -489,7 +492,7 @@ export function ScanCameraScreen() {
                 style={styles.shutterOuter}
               >
                 <View style={[styles.shutterInner, { backgroundColor: palette.copper }]}>
-                  {capturing ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+                  {capturing ? <ActivityIndicator size="small" color={palette.onCopper} /> : null}
                 </View>
               </TouchableOpacity>
 
@@ -652,7 +655,7 @@ export function ScanCameraScreen() {
               styles.manualInlineInput,
               {
                 color: palette.text,
-                backgroundColor: palette.surface,
+                backgroundColor: palette.elevated,
                 borderColor: palette.borderStrong,
               },
             ]}
@@ -670,9 +673,9 @@ export function ScanCameraScreen() {
             ]}
           >
             {lookingUp ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={palette.onCopper} />
             ) : (
-              <Search size={20} color="#FFFFFF" strokeWidth={2.3} />
+              <Search size={20} color={palette.onCopper} strokeWidth={2.3} />
             )}
           </TouchableOpacity>
         </View>
@@ -713,7 +716,7 @@ export function ScanCameraScreen() {
                     <Text style={[styles.manualName, { color: palette.text }]}>
                       {item.brand} {item.modelName}
                     </Text>
-                    <Text style={[styles.sub, { color: palette.caption }]}>{item.code}</Text>
+                    <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>{item.code}</Text>
                   </View>
                   <ChevronRight size={18} color={palette.primary} />
                 </Pressable>
@@ -731,7 +734,7 @@ export function ScanCameraScreen() {
           style={[
             styles.quickPillCard,
             { backgroundColor: palette.surface, borderColor: highContrast ? palette.borderStrong : palette.border },
-            !highContrast && shadows.soft,
+            !highContrast && !palette.isDark && shadows.soft,
           ]}
         >
           <History size={17} color={palette.textSecondary} strokeWidth={2} />
@@ -747,7 +750,7 @@ export function ScanCameraScreen() {
           style={[
             styles.quickPillCard,
             { backgroundColor: palette.surface, borderColor: highContrast ? palette.borderStrong : palette.border },
-            !highContrast && shadows.soft,
+            !highContrast && !palette.isDark && shadows.soft,
           ]}
         >
           <FileEdit size={17} color={palette.textSecondary} strokeWidth={2} />
@@ -1042,7 +1045,17 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                   {topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Belum dikenali"}
                 </Text>
                 <Text style={[styles.sub, { color: palette.textSecondary }]}>
-                  {result.detectedCode ? `Kode terbaca: ${result.detectedCode}` : topCandidate?.code ? `Kode katalog: ${topCandidate.code}` : "Tanpa kode terbaca"}
+                  {result.detectedCode ? (
+                    <>
+                      Kode terbaca: <Text style={styles.monoCode}>{result.detectedCode}</Text>
+                    </>
+                  ) : topCandidate?.code ? (
+                    <>
+                      Kode katalog: <Text style={styles.monoCode}>{topCandidate.code}</Text>
+                    </>
+                  ) : (
+                    "Tanpa kode terbaca"
+                  )}
                   {topCandidate ? ` · Yakin ${Math.round(topCandidate.score * 100)}%` : ""}
                   {result.photoCount && result.photoCount > 1 ? ` · ${result.photoCount} foto` : ""}
                 </Text>
@@ -1224,7 +1237,7 @@ export function ScanResultScreen({ modelId }: { modelId?: string }) {
                       <Text style={[styles.manualName, { color: palette.text }]}>
                         {model.brand} {model.model_name}
                       </Text>
-                      <Text style={[styles.sub, { color: palette.caption }]}>{model.model_codes ?? "Tanpa kode"}</Text>
+                      <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>{model.model_codes ?? "Tanpa kode"}</Text>
                     </View>
                     <Check size={16} color={palette.primary} />
                   </Pressable>
@@ -1374,7 +1387,11 @@ export function ScanHistoryScreen() {
                     {item.brand ? `${item.brand} ${item.model_name}` : "Belum dikenali"}
                   </Text>
                   <Text style={[styles.sub, { color: palette.textSecondary }]}>
-                    {item.detected_code ? `Kode ${item.detected_code} · ` : ""}
+                    {item.detected_code ? (
+                      <>
+                        Kode <Text style={styles.monoCode}>{item.detected_code}</Text> ·{" "}
+                      </>
+                    ) : null}
                     {methodLabel(item.match_method)}
                     {item.confidence ? ` · ${Math.round(item.confidence * 100)}%` : ""}
                   </Text>
@@ -1750,6 +1767,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     paddingHorizontal: 14,
     fontSize: 16,
+    fontFamily: fonts.mono,
+    fontWeight: "500",
   },
   copperSearchBtn: {
     width: 48,
@@ -1842,4 +1861,5 @@ const styles = StyleSheet.create({
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   rowTitle: { fontSize: 14, fontWeight: "700" },
   addModalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: 20, gap: 12 },
+  monoCode: { fontFamily: fonts.mono, fontWeight: "500" },
 });

@@ -5,7 +5,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react-native";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
-  BodyText,
   Button,
   Card,
   Field,
@@ -106,7 +105,9 @@ export function ServicesScreen() {
       screen="services"
       title="Jasa servis"
       headerRight={
-        isOwner ? <Button label="Tambah" icon={Plus} compact pill onPress={() => openService()} /> : undefined
+        isOwner && services.length > 0 ? (
+          <Button label="Tambah" icon={Plus} compact pill onPress={() => openService()} />
+        ) : undefined
       }
       refreshing={servicesQuery.isRefetching}
       onRefresh={() => void servicesQuery.refetch()}
@@ -121,45 +122,49 @@ export function ServicesScreen() {
           actionLabel="Coba lagi"
           onAction={() => void servicesQuery.refetch()}
         />
+      ) : services.length === 0 ? (
+        <StateView
+          kind="empty"
+          title="Belum ada jasa servis"
+          message="Tambahkan daftar tarif jasa servis agar langsung siap dipilih saat mencatat transaksi di kasir."
+          actionLabel={isOwner ? "Tambah jasa servis" : undefined}
+          onAction={isOwner ? () => openService() : undefined}
+        />
       ) : (
         <Card>
           <SectionTitle title={`${services.length} layanan aktif`} />
-          {services.length === 0 ? (
-            <BodyText muted>Belum ada jasa servis di katalog.</BodyText>
-          ) : (
-            services.map((service, idx) => (
-              <View
-                key={service.id}
-                style={[
-                  styles.serviceRow,
-                  idx < services.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
-                ]}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[styles.serviceName, { color: palette.text }]}>{service.name}</Text>
-                  <Text style={[styles.sub, { color: palette.caption }]}>
-                    {service.estimated_minutes ? `Estimasi ${service.estimated_minutes} menit` : "Tarif standar"}
-                  </Text>
-                </View>
-                <Text style={[styles.servicePrice, { color: palette.primary }]}>
-                  {formatRupiah(service.default_price)}
+          {services.map((service, idx) => (
+            <View
+              key={service.id}
+              style={[
+                styles.serviceRow,
+                idx < services.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+              ]}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.serviceName, { color: palette.text }]}>{service.name}</Text>
+                <Text style={[styles.sub, { color: palette.caption }]}>
+                  {service.estimated_minutes ? `Estimasi ${service.estimated_minutes} menit` : "Tarif standar"}
                 </Text>
-                {isOwner ? (
-                  <View style={styles.rowBtns}>
-                    <Button label="Edit" variant="ghost" compact onPress={() => openService(service)} />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Hapus ${service.name}`}
-                      onPress={() => void removeService(service)}
-                      style={styles.deleteBtn}
-                    >
-                      <Trash2 size={16} color={palette.danger} />
-                    </Pressable>
-                  </View>
-                ) : null}
               </View>
-            ))
-          )}
+              <Text style={[styles.servicePrice, { color: palette.isDark ? palette.copper : palette.primary }]}>
+                {formatRupiah(service.default_price)}
+              </Text>
+              {isOwner ? (
+                <View style={styles.rowBtns}>
+                  <Button label="Edit" variant="ghost" compact onPress={() => openService(service)} />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Hapus ${service.name}`}
+                    onPress={() => void removeService(service)}
+                    style={styles.deleteBtn}
+                  >
+                    <Trash2 size={16} color={palette.danger} />
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ))}
           <View style={styles.actions}>
             <Button label="Buka kasir servis" pill fullWidth onPress={() => router.push(route("cashier"))} />
           </View>

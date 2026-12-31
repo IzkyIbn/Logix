@@ -40,12 +40,12 @@ import {
   useTechnicians,
 } from "@/features/logix/hooks";
 import { formatRupiah } from "@/features/logix/types";
-import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
+import { useAccessibility, useThemeColors, type ThemeMode } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
 import { authClient, clearSession, displayUsername, updateSessionUser } from "@/lib/auth-client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
-import { radius, space } from "@/theme/tokens";
+import { fonts, radius, space } from "@/theme/tokens";
 
 const route = (screen: string) => ({ pathname: "/[screen]" as const, params: { screen } });
 
@@ -160,8 +160,9 @@ export function ReportsScreen() {
 
           {hasSales && bars.length > 0 ? (
             <Card>
-              <SectionTitle title="Penjualan harian" />
               <DailyPulseChart
+                title="Penjualan harian"
+                subtitle="7 hari terakhir"
                 data={bars}
                 selectedIndex={Math.min(selectedDay, bars.length - 1)}
                 onSelectIndex={setSelectedDay}
@@ -197,7 +198,7 @@ export function ReportsScreen() {
                       {item.name}
                     </Text>
                     <Text style={[styles.sub, { color: palette.caption }]}>
-                      {item.sku} · Stok {item.stock_qty} unit
+                      <Text style={styles.monoCode}>{item.sku}</Text> · Stok {item.stock_qty} unit
                     </Text>
                   </View>
                   <Text style={[styles.sub, { color: palette.textSecondary }]}>Terjual {item.moved_units}</Text>
@@ -387,7 +388,7 @@ export function ProfileScreen() {
           onPress={promptAvatarPicker}
           style={styles.avatarAnchor}
         >
-          <View style={[styles.profileAvatar, { backgroundColor: palette.primary }]}>
+          <View style={[styles.profileAvatar, { backgroundColor: palette.isDark ? "#17383A" : palette.primary }]}>
             {avatarUri ? (
               <Image source={{ uri: avatarUri }} style={styles.profileAvatarImage} resizeMode="cover" />
             ) : (
@@ -396,9 +397,9 @@ export function ProfileScreen() {
           </View>
           <View style={[styles.cameraBadge, { backgroundColor: palette.copper, borderColor: palette.bg }]}>
             {uploadingPhoto ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={palette.onCopper} />
             ) : (
-              <Camera size={14} color="#FFFFFF" strokeWidth={2.3} />
+              <Camera size={14} color={palette.onCopper} strokeWidth={2.3} />
             )}
           </View>
         </TouchableOpacity>
@@ -535,7 +536,7 @@ export function ShopSettingsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const palette = useThemeColors();
-  const { highContrast, setHighContrast } = useAccessibility();
+  const { highContrast, setHighContrast, themeMode, setThemeMode } = useAccessibility();
   const { data: session } = authClient.useSession();
   const isOwner = session?.user.role === "owner";
   const offline = useOfflineStatus();
@@ -565,11 +566,51 @@ export function ShopSettingsScreen() {
   const syncTime = formatTimeOnly(offline.lastSyncedAt);
 
   const menuItems = [
-    { label: "Informasi toko", icon: Store, bg: "#E7F4F5", fg: "#0E3A3B", target: "shop-info" },
-    { label: "Laporan & ekspor", icon: FileBarChart2, bg: "#FDF2E5", fg: "#C7751F", target: "reports" },
-    { label: "Jasa servis", icon: Wrench, bg: "#E7F4F5", fg: "#0E3A3B", target: "services" },
-    { label: "Data pelanggan", icon: Users, bg: "#ECFDF3", fg: "#15803D", target: "customers" },
-    ...(isOwner ? [{ label: "Akun teknisi", icon: UserCog, bg: "#EFF6FF", fg: "#1D4ED8", target: "technicians" }] : []),
+    {
+      label: "Informasi toko",
+      icon: Store,
+      bg: palette.isDark ? "rgba(52,211,153,0.12)" : "#E7F4F5",
+      fg: palette.isDark ? "#34D399" : "#0E3A3B",
+      target: "shop-info",
+    },
+    {
+      label: "Laporan & ekspor",
+      icon: FileBarChart2,
+      bg: palette.isDark ? "rgba(236,160,75,0.14)" : "#FDF2E5",
+      fg: palette.isDark ? "#ECA04B" : "#C7751F",
+      target: "reports",
+    },
+    {
+      label: "Jasa servis",
+      icon: Wrench,
+      bg: palette.isDark ? "rgba(45,212,191,0.12)" : "#E7F4F5",
+      fg: palette.isDark ? "#5EEAD4" : "#0E3A3B",
+      target: "services",
+    },
+    {
+      label: "Data pelanggan",
+      icon: Users,
+      bg: palette.isDark ? "rgba(74,222,128,0.12)" : "#ECFDF3",
+      fg: palette.isDark ? "#4ADE80" : "#15803D",
+      target: "customers",
+    },
+    ...(isOwner
+      ? [
+          {
+            label: "Akun teknisi",
+            icon: UserCog,
+            bg: palette.isDark ? "rgba(96,165,250,0.14)" : "#EFF6FF",
+            fg: palette.isDark ? "#60A5FA" : "#1D4ED8",
+            target: "technicians",
+          },
+        ]
+      : []),
+  ];
+
+  const themeChoices: { key: ThemeMode; label: string }[] = [
+    { key: "system", label: "Otomatis" },
+    { key: "light", label: "Terang" },
+    { key: "dark", label: "Gelap" },
   ];
 
   return (
@@ -581,7 +622,7 @@ export function ShopSettingsScreen() {
           onPress={() => router.push(route("profile"))}
           style={styles.hubProfileRow}
         >
-          <View style={[styles.hubAvatar, { backgroundColor: palette.primary }]}>
+          <View style={[styles.hubAvatar, { backgroundColor: palette.isDark ? "#17383A" : palette.primary }]}>
             {avatarUri ? (
               <Image source={{ uri: avatarUri }} style={styles.hubAvatarImg} resizeMode="cover" />
             ) : (
@@ -625,6 +666,70 @@ export function ShopSettingsScreen() {
       </Card>
 
       <Card style={styles.syncCard}>
+        <Text style={[styles.groupCaption, { color: palette.text }]}>Tampilan</Text>
+
+        <View
+          accessibilityRole="tablist"
+          style={[styles.themeTrack, { backgroundColor: palette.segmentTrack }]}
+        >
+          {themeChoices.map((choice) => {
+            const active = themeMode === choice.key;
+            return (
+              <Pressable
+                key={choice.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={(event) => {
+                  const { pageX, pageY } = event.nativeEvent;
+                  setThemeMode(
+                    choice.key,
+                    Number.isFinite(pageX) && Number.isFinite(pageY) ? { x: pageX, y: pageY } : undefined,
+                  );
+                }}
+                style={[
+                  styles.themeSeg,
+                  active && { backgroundColor: palette.primary },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.themeSegText,
+                    {
+                      color: active ? palette.onPrimary : palette.textSecondary,
+                      fontFamily: active ? fonts.bold : fonts.semibold,
+                      fontWeight: active ? "700" : "600",
+                    },
+                  ]}
+                >
+                  {choice.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: highContrast }}
+          onPress={() => setHighContrast(!highContrast)}
+          style={styles.syncSwitchRow}
+        >
+          <Text style={[styles.syncText, { color: palette.text }]}>Mode kontras tinggi</Text>
+          <View style={[styles.toggle, { backgroundColor: highContrast ? palette.primary : palette.borderStrong }]}>
+            <View
+              style={[
+                styles.toggleKnob,
+                {
+                  backgroundColor: "#FFFFFF",
+                  alignSelf: highContrast ? "flex-end" : "flex-start",
+                },
+              ]}
+            />
+          </View>
+        </Pressable>
+      </Card>
+
+      <Card style={styles.syncCard}>
         <Text style={[styles.groupCaption, { color: palette.textSecondary }]}>Sinkronisasi & data</Text>
 
         <Pressable
@@ -656,7 +761,7 @@ export function ShopSettingsScreen() {
           accessibilityRole="button"
           disabled={refreshingCatalog}
           onPress={() => void refreshCatalog()}
-          style={[styles.syncRow, { borderBottomColor: palette.raised }]}
+          style={styles.syncSwitchRow}
         >
           <Text style={[styles.syncText, { color: palette.text }]}>Perbarui katalog HP</Text>
           {refreshingCatalog ? (
@@ -665,26 +770,6 @@ export function ShopSettingsScreen() {
             <ChevronRight size={18} color={palette.caption} />
           )}
         </TouchableOpacity>
-
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: highContrast }}
-          onPress={() => setHighContrast(!highContrast)}
-          style={styles.syncSwitchRow}
-        >
-          <Text style={[styles.syncText, { color: palette.text }]}>Mode kontras tinggi</Text>
-          <View style={[styles.toggle, { backgroundColor: highContrast ? palette.primary : palette.borderStrong }]}>
-            <View
-              style={[
-                styles.toggleKnob,
-                {
-                  backgroundColor: "#FFFFFF",
-                  alignSelf: highContrast ? "flex-end" : "flex-start",
-                },
-              ]}
-            />
-          </View>
-        </Pressable>
       </Card>
     </AppShell>
   );
@@ -908,7 +993,8 @@ export function TechniciansScreen() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
                 <Text style={[styles.sub, { color: palette.caption }]}>
-                  @{item.username || item.email.split("@")[0]} · {item.role === "owner" ? "Pemilik" : "Teknisi"}
+                  @{item.username || item.email.split("@")[0]}
+                  {item.role === "owner" ? "" : " · Teknisi"}
                 </Text>
               </View>
               {item.role === "technician" ? (
@@ -1122,7 +1208,28 @@ const styles = StyleSheet.create({
   hubMenuText: { flex: 1, fontSize: 15, fontWeight: "600" },
   syncCard: {
     paddingVertical: 14,
+    gap: 8,
+  },
+  themeTrack: {
+    flexDirection: "row",
+    padding: 4,
+    borderRadius: radius.pill,
     gap: 4,
+  },
+  themeSeg: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  themeSegText: {
+    fontSize: 13,
+  },
+  monoCode: {
+    fontFamily: fonts.mono,
+    fontWeight: "500",
   },
   syncRow: {
     minHeight: 48,

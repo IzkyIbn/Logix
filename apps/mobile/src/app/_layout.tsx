@@ -7,7 +7,7 @@ import { SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { siteConfig } from "@starter/shared/site";
 import { consumeCashierPrefill, setLastScanResult } from "@/features/logix/cashier-draft";
-import { AccessibilityProvider, useThemeColors } from "@/lib/accessibility-context";
+import { AccessibilityProvider, useAccessibility } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
 import { clearOfflineStoreForSignOut, useOfflineAutoSync } from "@/lib/offline-store";
 import { createQueryClient } from "@/lib/query-client";
@@ -18,7 +18,7 @@ SplashScreen.preventAutoHideAsync();
 function RootNavigator() {
   const [queryClient] = useState(createQueryClient);
   const { data: session, isPending } = authClient.useSession();
-  const palette = useThemeColors();
+  const { palette, resolvedScheme, isDark } = useAccessibility();
   const userId = session?.user.id;
   const signedIn = Boolean(session);
 
@@ -43,8 +43,8 @@ function RootNavigator() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider value={NAV_THEME.light}>
-        <StatusBar style="dark" />
+      <ThemeProvider value={NAV_THEME[resolvedScheme]}>
+        <StatusBar style={isDark ? "light" : "dark"} />
         <Stack screenOptions={{ contentStyle: { backgroundColor: palette.bg } }}>
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
             <Stack.Screen name="index" options={{ headerShown: false, title: siteConfig.name }} />

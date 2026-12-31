@@ -29,7 +29,7 @@ import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { KeyboardAwareScrollView } from "@/lib/keyboard-scroll";
 import { refreshConnectivity, useOfflineStatus } from "@/lib/offline-store";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
-import { radius, shadows, space } from "@/theme/tokens";
+import { fonts, radius, shadows, space } from "@/theme/tokens";
 
 const ROOT_SCREENS = new Set(["dashboard", "spareparts", "scan-camera", "transactions", "shop-settings"]);
 
@@ -273,10 +273,10 @@ export function AppShell({
               style={[
                 styles.overridePill,
                 {
-                  backgroundColor: palette.surface,
+                  backgroundColor: palette.dockBg,
                   borderColor: highContrast ? palette.borderStrong : palette.border,
                 },
-                !highContrast && shadows.dock,
+                !highContrast && !palette.isDark && shadows.dock,
               ]}
             >
               {bottomBarOverride}
@@ -305,10 +305,10 @@ export function AppShell({
                 style={[
                   styles.dockPill,
                   {
-                    backgroundColor: palette.surface,
+                    backgroundColor: palette.dockBg,
                     borderColor: highContrast ? palette.borderStrong : palette.border,
                   },
-                  !highContrast && shadows.dock,
+                  !highContrast && !palette.isDark && shadows.dock,
                 ]}
               >
                 <NavTabButton
@@ -346,11 +346,16 @@ export function AppShell({
                         styles.fabCircle,
                         {
                           backgroundColor: palette.copper,
-                          borderColor: activeKey === "scan" ? palette.primary : palette.surface,
+                          borderColor: activeKey === "scan" ? palette.primary : palette.dockBg,
                         },
+                        !palette.isDark && styles.fabElevation,
                       ]}
                     >
-                      <ScanLine size={24} color="#FFFFFF" strokeWidth={2.4} />
+                      <ScanLine
+                        size={24}
+                        color={palette.isDark ? palette.onCopper : "#FFFFFF"}
+                        strokeWidth={2.4}
+                      />
                     </TouchableOpacity>
                   </Animated.View>
                 </View>
@@ -394,7 +399,7 @@ function NavTabButton({
   onPress: () => void;
 }) {
   const palette = useThemeColors();
-  const color = active ? palette.primary : palette.caption;
+  const color = active ? palette.navActive : palette.caption;
   return (
     <Pressable
       accessibilityRole="tab"
@@ -435,8 +440,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     fontSize: 23,
+    fontFamily: fonts.bold,
     fontWeight: "700",
-    letterSpacing: -0.4,
+    letterSpacing: -0.46,
   },
   subHeaderLeft: {
     flex: 1,
@@ -558,10 +564,12 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#E0892B",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 6,
+  },
+  fabElevation: {
+    shadowColor: "#0E3A3B",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 4,
   },
 });

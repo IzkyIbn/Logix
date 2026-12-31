@@ -62,7 +62,7 @@ import {
   type TransactionDetailDto,
   type TransactionListItem,
 } from "@/features/logix/types";
-import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
+import { useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, isNetworkError } from "@/lib/api/client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
 import {
@@ -72,7 +72,7 @@ import {
   syncOfflineQueue,
   useOfflineStatus,
 } from "@/lib/offline-store";
-import { colors, radius, shadows, space } from "@/theme/tokens";
+import { colors, fonts, radius, space } from "@/theme/tokens";
 
 function parseMoney(value: string) {
   return Number(value.replace(/[^\d]/g, "")) || 0;
@@ -127,7 +127,7 @@ function StepperControl({
         accessibilityRole="button"
         accessibilityLabel="Kurangi jumlah"
         onPress={onMinus}
-        style={[styles.qtyButton, { borderColor: palette.borderStrong, backgroundColor: palette.surface }]}
+        style={[styles.qtyButton, { borderColor: palette.borderStrong, backgroundColor: palette.elevated }]}
       >
         <Minus size={15} color={palette.textSecondary} strokeWidth={2.2} />
       </Pressable>
@@ -140,11 +140,11 @@ function StepperControl({
           styles.qtyButton,
           {
             borderColor: active ? palette.primary : palette.borderStrong,
-            backgroundColor: active ? palette.primary : palette.surface,
+            backgroundColor: active ? palette.primary : palette.elevated,
           },
         ]}
       >
-        <Plus size={15} color={active ? "#FFFFFF" : palette.textSecondary} strokeWidth={2.3} />
+        <Plus size={15} color={active ? palette.onPrimary : palette.textSecondary} strokeWidth={2.3} />
       </Pressable>
     </View>
   );
@@ -438,7 +438,7 @@ export function CashierScreen() {
           <View
             style={[
               styles.inlineSearchField,
-              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+              { backgroundColor: palette.elevated, borderColor: palette.borderStrong },
             ]}
           >
             <Search size={17} color={palette.caption} strokeWidth={2} />
@@ -498,7 +498,7 @@ export function CashierScreen() {
                 <Text style={[styles.rowTitle, { color: palette.text, flex: 1 }]}>
                   {model.brand} {model.model_name}
                 </Text>
-                <Text style={[styles.sub, { color: palette.caption }]}>{model.model_codes?.split(",")[0] ?? ""}</Text>
+                <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>{model.model_codes?.split(",")[0] ?? ""}</Text>
               </Pressable>
             ))}
           </View>
@@ -567,7 +567,7 @@ export function CashierScreen() {
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.rowTitle, { color: palette.text }]}>{part.name}</Text>
                   <Text style={[styles.sub, { color: palette.caption }]}>
-                    {part.sku} · Stok {part.stockQty} · {part.sellPriceMissing ? "Harga belum diisi" : formatRupiah(part.sellPrice)}
+                    <Text style={styles.monoCode}>{part.sku}</Text> · Stok {part.stockQty} · {part.sellPriceMissing ? "Harga belum diisi" : formatRupiah(part.sellPrice)}
                   </Text>
                 </View>
                 <StepperControl
@@ -668,7 +668,6 @@ export function CashierScreen() {
 export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: string }) {
   const router = useRouter();
   const palette = useThemeColors();
-  const { highContrast } = useAccessibility();
   const [query, setQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "unpaid" | "cancelled">("all");
   const [rangeDays, setRangeDays] = useState<"all" | "7" | "30">("all");
@@ -743,14 +742,15 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           style={[
             styles.statusPill,
             {
-              backgroundColor: statusFilter === "paid" ? palette.primary : palette.raised,
+              backgroundColor: statusFilter === "paid" ? palette.periodActiveBg : palette.elevated,
+              borderColor: statusFilter === "paid" ? palette.periodActiveBg : palette.border,
             },
           ]}
         >
           <Text
             style={[
               styles.statusPillText,
-              { color: statusFilter === "paid" ? "#FFFFFF" : palette.textSecondary },
+              { color: statusFilter === "paid" ? palette.periodActiveText : palette.textSecondary },
             ]}
           >
             Lunas
@@ -759,14 +759,19 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
             style={[
               styles.statusPillBadge,
               {
-                backgroundColor: statusFilter === "paid" ? "rgba(255,255,255,0.18)" : palette.surface,
+                backgroundColor:
+                  statusFilter === "paid"
+                    ? palette.isDark
+                      ? "rgba(11,17,18,0.2)"
+                      : "rgba(255,255,255,0.2)"
+                    : palette.raised,
               },
             ]}
           >
             <Text
               style={[
                 styles.statusPillBadgeText,
-                { color: statusFilter === "paid" ? "#FFFFFF" : palette.text },
+                { color: statusFilter === "paid" ? palette.periodActiveText : palette.text },
               ]}
             >
               {allCounts.paid}
@@ -781,14 +786,15 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           style={[
             styles.statusPill,
             {
-              backgroundColor: statusFilter === "unpaid" ? palette.primary : palette.raised,
+              backgroundColor: statusFilter === "unpaid" ? palette.periodActiveBg : palette.elevated,
+              borderColor: statusFilter === "unpaid" ? palette.periodActiveBg : palette.border,
             },
           ]}
         >
           <Text
             style={[
               styles.statusPillText,
-              { color: statusFilter === "unpaid" ? "#FFFFFF" : palette.textSecondary },
+              { color: statusFilter === "unpaid" ? palette.periodActiveText : palette.textSecondary },
             ]}
           >
             Belum bayar
@@ -797,14 +803,19 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
             style={[
               styles.statusPillBadge,
               {
-                backgroundColor: statusFilter === "unpaid" ? "rgba(255,255,255,0.18)" : palette.surface,
+                backgroundColor:
+                  statusFilter === "unpaid"
+                    ? palette.isDark
+                      ? "rgba(11,17,18,0.2)"
+                      : "rgba(255,255,255,0.2)"
+                    : palette.raised,
               },
             ]}
           >
             <Text
               style={[
                 styles.statusPillBadgeText,
-                { color: statusFilter === "unpaid" ? "#FFFFFF" : palette.text },
+                { color: statusFilter === "unpaid" ? palette.periodActiveText : palette.text },
               ]}
             >
               {allCounts.unpaid}
@@ -819,12 +830,15 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           style={[
             styles.searchToggleBtn,
             {
-              backgroundColor: showSearch ? palette.tealSoft : palette.surface,
-              borderColor: showSearch ? `${palette.primary}33` : palette.border,
+              backgroundColor: showSearch ? palette.tealSoft : palette.elevated,
+              borderColor: showSearch ? palette.borderStrong : palette.border,
             },
           ]}
         >
-          <Search size={17} color={showSearch ? palette.primary : palette.textSecondary} />
+          <Search
+            size={17}
+            color={showSearch ? (palette.isDark ? palette.mint : palette.primary) : palette.textSecondary}
+          />
         </Pressable>
       </View>
 
@@ -910,9 +924,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           }
         />
       ) : (
-        <Card
-          style={!highContrast && shadows.card}
-        >
+        <Card>
           <SectionTitle
             title="Transaksi terbaru"
             action={statusFilter !== "all" ? "Lihat semua" : undefined}
@@ -937,7 +949,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
                   {transactionHeadline(item)}
                 </Text>
                 <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={1}>
-                  {item.invoice_no} · {formatTimeOnly(item.created_at)}
+                  <Text style={styles.monoCode}>{item.invoice_no}</Text> · {formatTimeOnly(item.created_at)}
                 </Text>
               </View>
               <View style={styles.txListRight}>
@@ -1041,11 +1053,13 @@ export function TransactionDetailScreen({ id }: { id?: string }) {
         <>
           <Card>
             <SectionTitle title="Informasi nota" />
+            <KeyValue label="Invoice" value={tx.invoice_no} code />
             <KeyValue label="Status" value={statusLabel(tx.status)} />
             <KeyValue label="Tanggal" value={formatDateTime(tx.created_at)} />
             <KeyValue label="Pelanggan" value={tx.customer_name ?? "Pelanggan umum"} />
             {tx.customer_phone ? <KeyValue label="Nomor HP" value={tx.customer_phone} mono /> : null}
             {tx.phone_model ? <KeyValue label="Perangkat" value={`${tx.phone_brand ?? ""} ${tx.phone_model}`.trim()} /> : null}
+            {tx.device_identifier ? <KeyValue label="IMEI / No. seri" value={tx.device_identifier} code /> : null}
             {tx.complaint ? <KeyValue label="Keluhan" value={tx.complaint} /> : null}
             {tx.technician_name ? <KeyValue label="Kasir / teknisi" value={tx.technician_name} /> : null}
             {tx.payment_method ? <KeyValue label="Metode bayar" value={tx.payment_method === "qris" ? "QRIS" : tx.payment_method === "transfer" ? "Transfer" : "Tunai"} /> : null}
@@ -1206,67 +1220,111 @@ export function CustomersScreen() {
     }
   }
 
+  const isEmptyNoQuery = !listQuery.isLoading && !listQuery.isError && customers.length === 0 && !query.trim();
+
   return (
     <AppShell
       screen="customers"
       title="Data pelanggan"
-      headerRight={<Button label="Tambah" icon={Plus} compact pill onPress={() => openForm()} />}
+      headerRight={
+        !isEmptyNoQuery ? <Button label="Tambah" icon={Plus} compact pill onPress={() => openForm()} /> : undefined
+      }
       refreshing={listQuery.isRefetching}
       onRefresh={() => void listQuery.refetch()}
     >
-      <Card>
-        <Field
-          label="Cari nama atau nomor HP"
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Ketik nama atau 08..."
-          returnKeyType="search"
-          keyboardScrollOffset={140}
+      {listQuery.isLoading ? (
+        <StateView kind="loading" title="Memuat data pelanggan" />
+      ) : listQuery.isError ? (
+        <StateView
+          kind="error"
+          title="Gagal memuat data pelanggan"
+          message={errorMessage(listQuery.error)}
+          actionLabel="Coba lagi"
+          onAction={() => void listQuery.refetch()}
         />
-        <SectionTitle title={`${customers.length} pelanggan`} />
-        {listQuery.isLoading ? (
-          <StateView kind="loading" title="Memuat data pelanggan" />
-        ) : customers.length === 0 ? (
-          <StateView
-            kind="empty"
-            title="Belum ada data pelanggan"
-            message="Pelanggan otomatis tersimpan saat transaksi dibuat."
-            actionLabel="Tambah pelanggan"
-            onAction={() => openForm()}
-          />
-        ) : (
-          customers.map((item, idx) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              onPress={() => setSelectedCustomer(item)}
-              style={[
-                styles.customerRow,
-                idx < customers.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
-              ]}
-            >
-              <View style={[styles.customerAvatar, { backgroundColor: palette.tealSoft }]}>
-                <Text style={[styles.customerInitial, { color: palette.primary }]}>
-                  {item.name
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .map((part) => part[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </Text>
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
-                <Text style={[styles.sub, { color: palette.caption }]}>
-                  {item.phone_number || "Tanpa nomor HP"} · {item.visit_count ?? 0} transaksi
-                </Text>
-              </View>
-              <Button label="Edit" variant="ghost" compact onPress={() => openForm(item)} />
-            </Pressable>
-          ))
-        )}
-      </Card>
+      ) : isEmptyNoQuery ? (
+        <StateView
+          kind="empty"
+          title="Belum ada data pelanggan"
+          message="Pelanggan otomatis tersimpan saat transaksi dibuat."
+          actionLabel="Tambah pelanggan"
+          onAction={() => openForm()}
+        />
+      ) : (
+        <>
+          <View
+            style={[
+              styles.inlineSearchField,
+              { backgroundColor: palette.elevated, borderColor: palette.border },
+            ]}
+          >
+            <Search size={17} color={palette.caption} strokeWidth={2} />
+            <TextInput
+              accessibilityLabel="Cari nama atau nomor HP"
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Cari nama atau nomor HP..."
+              placeholderTextColor={palette.placeholder}
+              returnKeyType="search"
+              style={[styles.inlineSearchInput, { color: palette.text }]}
+            />
+            {query ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hapus pencarian pelanggan"
+                onPress={() => setQuery("")}
+                style={styles.inlineClearHit}
+              >
+                <X size={16} color={palette.caption} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {customers.length === 0 ? (
+            <StateView
+              kind="empty"
+              title="Pelanggan tidak ditemukan"
+              message="Ubah kata kunci pencarian atau tambah pelanggan baru."
+              actionLabel="Reset pencarian"
+              onAction={() => setQuery("")}
+            />
+          ) : (
+            <Card>
+              <SectionTitle title={`${customers.length} pelanggan`} />
+              {customers.map((item, idx) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  onPress={() => setSelectedCustomer(item)}
+                  style={[
+                    styles.customerRow,
+                    idx < customers.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                  ]}
+                >
+                  <View style={[styles.customerAvatar, { backgroundColor: palette.tealSoft }]}>
+                    <Text style={[styles.customerInitial, { color: palette.isDark ? palette.mint : palette.primary }]}>
+                      {item.name
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .map((part) => part[0])
+                        .join("")
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.rowTitle, { color: palette.text }]}>{item.name}</Text>
+                    <Text style={[styles.sub, { color: palette.caption }]}>
+                      {item.phone_number || "Tanpa nomor HP"} · {item.visit_count ?? 0} transaksi
+                    </Text>
+                  </View>
+                  <Button label="Edit" variant="ghost" compact onPress={() => openForm(item)} />
+                </Pressable>
+              ))}
+            </Card>
+          )}
+        </>
+      )}
 
       {selectedCustomer ? (
         <Card>
@@ -1292,7 +1350,7 @@ export function CustomersScreen() {
                 ]}
               >
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>{tx.invoice_no}</Text>
+                  <Text style={[styles.rowTitle, styles.monoCode, { color: palette.text }]}>{tx.invoice_no}</Text>
                   <Text style={[styles.sub, { color: palette.caption }]}>
                     {tx.phone_model ? `${tx.phone_brand ?? ""} ${tx.phone_model}` : "Servis"} · {formatDateTime(tx.created_at)}
                   </Text>
@@ -1556,7 +1614,7 @@ export function ReceiptScreen({ idOrInvoice }: { idOrInvoice?: string }) {
               {tx.shop?.shop_phone ? <Text style={styles.paperSub}>Telp: {tx.shop.shop_phone}</Text> : null}
             </View>
             <View style={styles.paperRule} />
-            <PaperRow label="Invoice" value={tx.invoice_no} mono />
+            <PaperRow label="Invoice" value={tx.invoice_no} code />
             <PaperRow label="Tanggal" value={formatDateTime(tx.created_at)} />
             <PaperRow label="Status" value={statusLabel(tx.status)} />
             <PaperRow label="Pelanggan" value={tx.customer_name || "Pelanggan umum"} />
@@ -1600,11 +1658,21 @@ export function ReceiptScreen({ idOrInvoice }: { idOrInvoice?: string }) {
   );
 }
 
-function PaperRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+function PaperRow({
+  label,
+  value,
+  mono = false,
+  code = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  code?: boolean;
+}) {
   return (
     <View style={styles.paperRow}>
       <Text style={styles.paperLabel}>{label}</Text>
-      <Text style={[styles.paperValue, mono && styles.tabular]}>{value}</Text>
+      <Text style={[styles.paperValue, mono && styles.tabular, code && styles.monoCode]}>{value}</Text>
     </View>
   );
 }
@@ -1698,6 +1766,7 @@ const styles = StyleSheet.create({
     paddingLeft: 14,
     paddingRight: 8,
     borderRadius: radius.pill,
+    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
@@ -1805,4 +1874,5 @@ const styles = StyleSheet.create({
   paperTotalVal: { color: colors.ink, fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
   paperFooter: { color: "#334155", fontSize: 12, textAlign: "center", lineHeight: 18 },
   paperBrandFoot: { color: "#64748B", fontSize: 11, textAlign: "center" },
+  monoCode: { fontFamily: fonts.mono, fontWeight: "500" },
 });

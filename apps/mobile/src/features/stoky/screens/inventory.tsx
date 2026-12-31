@@ -90,7 +90,7 @@ import { errorMessage } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
-import { radius, shadows, space } from "@/theme/tokens";
+import { fonts, radius, shadows, space } from "@/theme/tokens";
 
 function cleanDigits(value: string) {
   return value.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
@@ -123,27 +123,55 @@ const route = (name: string, extra?: Record<string, string>) => ({
   params: { screen: name, ...extra },
 });
 
-function categoryVisual(category: string) {
+function categoryVisual(category: string, isDark: boolean) {
   const lower = category.toLowerCase();
   if (lower.includes("lcd") || lower.includes("layar")) {
-    return { icon: Smartphone, bg: "#E7F4F5", fg: "#0E3A3B" };
+    return {
+      icon: Smartphone,
+      bg: isDark ? "rgba(52,211,153,0.12)" : "#E7F4F5",
+      fg: isDark ? "#34D399" : "#0E3A3B",
+    };
   }
   if (lower.includes("fleksibel") || lower.includes("flex")) {
-    return { icon: Cable, bg: "#FDF2E5", fg: "#C7751F" };
+    return {
+      icon: Cable,
+      bg: isDark ? "rgba(236,160,75,0.14)" : "#FDF2E5",
+      fg: isDark ? "#ECA04B" : "#C7751F",
+    };
   }
   if (lower.includes("baterai") || lower.includes("battery")) {
-    return { icon: BatteryCharging, bg: "#ECFDF3", fg: "#15803D" };
+    return {
+      icon: BatteryCharging,
+      bg: isDark ? "rgba(74,222,128,0.12)" : "#ECFDF3",
+      fg: isDark ? "#4ADE80" : "#15803D",
+    };
   }
   if (lower.includes("ic") || lower.includes("chip")) {
-    return { icon: Cpu, bg: "#EEF2FF", fg: "#3730A3" };
+    return {
+      icon: Cpu,
+      bg: isDark ? "rgba(129,140,248,0.14)" : "#EEF2FF",
+      fg: isDark ? "#A5B4FC" : "#3730A3",
+    };
   }
   if (lower.includes("cas") || lower.includes("konektor") || lower.includes("port")) {
-    return { icon: Plug, bg: "#FEF3C7", fg: "#B45309" };
+    return {
+      icon: Plug,
+      bg: isDark ? "rgba(251,191,36,0.14)" : "#FEF3C7",
+      fg: isDark ? "#FBBF24" : "#B45309",
+    };
   }
   if (lower.includes("casing") || lower.includes("anti gores") || lower.includes("temper")) {
-    return { icon: Shield, bg: "#F1F5F9", fg: "#334155" };
+    return {
+      icon: Shield,
+      bg: isDark ? "rgba(148,163,184,0.14)" : "#F1F5F9",
+      fg: isDark ? "#CBD5E1" : "#334155",
+    };
   }
-  return { icon: Package, bg: "#EEF2F0", fg: "#0E3A3B" };
+  return {
+    icon: Package,
+    bg: isDark ? "rgba(52,211,153,0.12)" : "#EEF2F0",
+    fg: isDark ? "#5EEAD4" : "#0E3A3B",
+  };
 }
 
 export function DashboardScreen() {
@@ -318,10 +346,10 @@ export function DashboardScreen() {
           style={[
             styles.searchPill,
             {
-              backgroundColor: palette.surface,
+              backgroundColor: palette.elevated,
               borderColor: highContrast ? palette.borderStrong : palette.border,
             },
-            !highContrast && shadows.soft,
+            !highContrast && !palette.isDark && shadows.soft,
           ]}
         >
           <Search size={18} color={palette.caption} strokeWidth={2} />
@@ -358,7 +386,7 @@ export function DashboardScreen() {
             style={[
               styles.suggestionsCard,
               { backgroundColor: palette.surface, borderColor: palette.borderStrong },
-              !highContrast && shadows.card,
+              !highContrast && !palette.isDark && shadows.card,
             ]}
           >
             {searchHits.map((hit, idx) => (
@@ -390,7 +418,7 @@ export function DashboardScreen() {
         ) : null}
       </View>
 
-      <View style={[styles.periodTrack, { backgroundColor: "#E8EBE8" }]}>
+      <View style={[styles.periodTrack, { backgroundColor: palette.segmentTrack }]}>
         {(
           [
             ["today", "Hari Ini"],
@@ -410,13 +438,17 @@ export function DashboardScreen() {
               }}
               style={[
                 styles.periodSeg,
-                active && { backgroundColor: palette.primary },
+                active && { backgroundColor: palette.periodActiveBg },
               ]}
             >
               <Text
                 style={[
                   styles.periodSegText,
-                  { color: active ? "#FFFFFF" : palette.textSecondary, fontWeight: active ? "700" : "600" },
+                  {
+                    color: active ? palette.periodActiveText : palette.textSecondary,
+                    fontFamily: active ? fonts.bold : fonts.semibold,
+                    fontWeight: active ? "700" : "600",
+                  },
                 ]}
               >
                 {label}
@@ -448,7 +480,7 @@ export function DashboardScreen() {
                   </View>
                 ) : null}
               </View>
-              <Text style={styles.heroAmount}>{formatRupiah(heroSales)}</Text>
+              <Text style={[styles.heroAmount, { color: palette.darkText }]}>{formatRupiah(heroSales)}</Text>
               <Text style={[styles.heroSub, { color: palette.darkCaption }]}>
                 Laba {formatRupiah(heroProfit)} · {heroTransactions} trx
               </Text>
@@ -466,11 +498,9 @@ export function DashboardScreen() {
           {hasPeriodSales ? (
             <AnimatedReveal delay={70} distance={10}>
               <Card>
-                <View style={styles.cardHeadBetween}>
-                  <Text style={[styles.cardHeading, { color: palette.text }]}>Daily Pulse</Text>
-                  <Text style={[styles.cardMeta, { color: palette.caption }]}>Ringkasan sepekan</Text>
-                </View>
                 <DailyPulseChart
+                  title="Daily Pulse"
+                  subtitle="7 hari terakhir"
                   data={lastSeven}
                   selectedIndex={activeDayIndex}
                   onSelectIndex={setSelectedDayIndex}
@@ -525,7 +555,7 @@ export function DashboardScreen() {
                         {transactionHeadline(item)}
                       </Text>
                       <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
-                        {item.invoice_no} · {formatTimeOnly(item.created_at)}
+                        <Text style={styles.monoCode}>{item.invoice_no}</Text> · {formatTimeOnly(item.created_at)}
                       </Text>
                     </View>
                     <View style={styles.txRight}>
@@ -605,7 +635,7 @@ export function DashboardScreen() {
                         {part.name}
                       </Text>
                       <Text style={[styles.rowSub, { color: palette.caption }]}>
-                        {part.sku} · Sisa {part.stockQty} unit
+                        <Text style={styles.monoCode}>{part.sku}</Text> · Sisa {part.stockQty} unit
                       </Text>
                     </View>
                     <Chip
@@ -751,7 +781,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
       : part.stockStatus === "menipis"
         ? palette.warning
         : palette.success;
-  const metaText = [part.sku, part.phoneBrands ? part.phoneBrands.replaceAll(" / ", ", ") : ""].filter(Boolean).join(" · ");
+  const brandsMeta = part.phoneBrands ? part.phoneBrands.replaceAll(" / ", ", ") : "";
 
   return (
     <View
@@ -769,7 +799,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
               onSwipeClose();
               onEdit();
             }}
-            style={[styles.swipeEditTile, { backgroundColor: "#E8ECEA" }]}
+            style={[styles.swipeEditTile, { backgroundColor: palette.raised }]}
           >
             <Pencil size={17} color={palette.text} strokeWidth={2} />
             <Text style={[styles.swipeEditLabel, { color: palette.text }]}>Edit</Text>
@@ -781,7 +811,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
               onSwipeClose();
               onDelete();
             }}
-            style={[styles.swipeDeleteTile, { backgroundColor: palette.danger }]}
+            style={[styles.swipeDeleteTile, { backgroundColor: palette.dangerSolid }]}
           >
             <Trash2 size={17} color="#FFFFFF" strokeWidth={2} />
             <Text style={styles.swipeDeleteLabel}>Hapus</Text>
@@ -823,7 +853,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
                 },
               ]}
             >
-              {selected ? <Check size={14} color="#FFFFFF" strokeWidth={2.8} /> : null}
+              {selected ? <Check size={14} color={palette.onPrimary} strokeWidth={2.8} /> : null}
             </View>
           ) : null}
 
@@ -832,7 +862,8 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
               {part.name}
             </Text>
             <Text style={[styles.partRowMeta, { color: palette.textSecondary }]} numberOfLines={1}>
-              {metaText}
+              <Text style={styles.monoCode}>{part.sku}</Text>
+              {brandsMeta ? ` · ${brandsMeta}` : ""}
             </Text>
             <View style={styles.partRowFoot}>
               <View style={styles.partRowBadges}>
@@ -1148,10 +1179,10 @@ export function SparepartsScreen({
             style={[
               styles.searchPill,
               {
-                backgroundColor: palette.surface,
+                backgroundColor: palette.elevated,
                 borderColor: highContrast ? palette.borderStrong : palette.border,
               },
-              !highContrast && shadows.soft,
+              !highContrast && !palette.isDark && shadows.soft,
             ]}
           >
             <Search size={18} color={palette.caption} strokeWidth={2} />
@@ -1277,7 +1308,7 @@ export function SparepartsScreen({
                 const visibleLimit = folderLimits[name] ?? FOLDER_PAGE_SIZE;
                 const visibleItems = isOpen ? items.slice(0, visibleLimit) : [];
                 const remaining = items.length - visibleItems.length;
-                const visual = categoryVisual(name);
+                const visual = categoryVisual(name, palette.isDark);
                 const CatIcon = visual.icon;
 
                 let statusSummaryLabel = "Aman";
@@ -1302,7 +1333,7 @@ export function SparepartsScreen({
                         backgroundColor: palette.surface,
                         borderColor: highContrast ? palette.borderStrong : palette.border,
                       },
-                      !highContrast && shadows.card,
+                      !highContrast && !palette.isDark && shadows.card,
                     ]}
                   >
                     <TouchableOpacity
@@ -1886,13 +1917,13 @@ export function StockMoveScreen({ direction, initialPartId }: { direction: "in" 
         <Card>
           <SectionTitle title={incoming ? "Pilih barang masuk" : "Pilih barang keluar"} />
 
-          <View style={[styles.selectedPartBox, { backgroundColor: palette.tealSoft, borderColor: `${palette.primary}33` }]}>
+          <View style={[styles.selectedPartBox, { backgroundColor: palette.tealSoft, borderColor: palette.borderStrong }]}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={[styles.rowTitle, { color: palette.primary }]} numberOfLines={2}>
+              <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={2}>
                 {selected.name}
               </Text>
               <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
-                {selected.sku} · Stok {selected.stockQty} unit · Modal {formatRupiah(selected.costPrice)}
+                <Text style={styles.monoCode}>{selected.sku}</Text> · Stok {selected.stockQty} unit · Modal {formatRupiah(selected.costPrice)}
               </Text>
             </View>
           </View>
@@ -2137,7 +2168,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
           <Card>
             <Text style={[styles.modelTitle, { color: palette.text }]}>{part.name}</Text>
             <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
-              {part.sku} · {part.category}
+              <Text style={styles.monoCode}>{part.sku}</Text> · {part.category}
               {part.partBrand ? ` · ${part.partBrand}` : ""}
               {part.shelfLocation ? ` · Rak ${part.shelfLocation}` : ""}
             </Text>
@@ -2308,7 +2339,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                             {model.brand} {model.model_name}
                           </Text>
                           <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
-                            {model.model_codes || "Tanpa kode"}
+                            {model.model_codes ? <Text style={styles.monoCode}>{model.model_codes}</Text> : "Tanpa kode"}
                           </Text>
                         </View>
                         {checked ? <Check size={16} color={palette.primary} /> : null}
@@ -2636,11 +2667,11 @@ export function CompatibilityExtractScreen() {
                     },
                   ]}
                 >
-                  {checked ? <Check size={14} color="#FFFFFF" strokeWidth={2.8} /> : null}
+                  {checked ? <Check size={14} color={palette.onPrimary} strokeWidth={2.8} /> : null}
                 </View>
                 <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
                   <Text style={[styles.rowTitle, { color: palette.text }]}>{entry.name}</Text>
-                  <Text style={[styles.rowSub, { color: palette.caption }]}>{entry.sku}</Text>
+                  <Text style={[styles.rowSub, styles.monoCode, { color: palette.caption }]}>{entry.sku}</Text>
                   <View style={styles.wrapRow}>
                     {newModels.map((model) => (
                       <Chip key={model.modelId} label={`${model.brand} ${model.modelName}`} tone="warning" small />
@@ -2672,10 +2703,11 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
   dashBrandGreeting: {
-    fontSize: 19,
+    fontSize: 20,
+    fontFamily: fonts.bold,
     fontWeight: "700",
-    letterSpacing: -0.3,
-    lineHeight: 23,
+    letterSpacing: -0.4,
+    lineHeight: 24,
   },
   bellBtn: {
     width: 44,
@@ -2775,6 +2807,7 @@ const styles = StyleSheet.create({
   heroAmount: {
     color: "#FFFFFF",
     fontSize: 30,
+    fontFamily: fonts.bold,
     fontWeight: "700",
     letterSpacing: -0.6,
     fontVariant: ["tabular-nums"],
@@ -3182,5 +3215,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
+  },
+  monoCode: {
+    fontFamily: fonts.mono,
+    fontWeight: "500",
   },
 });

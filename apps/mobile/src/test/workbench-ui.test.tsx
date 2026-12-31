@@ -28,14 +28,24 @@ describe("Modern Precision Workbench widgets", () => {
     expect(screen.getByText("Sparepart 42%")).toBeTruthy();
   });
 
-  it("updates selected day pill when tapping DailyPulseChart bars", async () => {
+  it("updates selected day pill and inline header when tapping DailyPulseChart bars", async () => {
     const onSelect = jest.fn();
     const series = [
       { day: "2026-12-28", total: 100000, count: 1 },
       { day: "2026-12-29", total: 258000, count: 3 },
       { day: "2026-12-30", total: 0, count: 0 },
     ];
-    await render(<DailyPulseChart data={series} selectedIndex={1} onSelectIndex={onSelect} />);
+    await render(
+      <DailyPulseChart
+        title="Daily Pulse"
+        subtitle="7 hari terakhir"
+        data={series}
+        selectedIndex={1}
+        onSelectIndex={onSelect}
+      />,
+    );
+    expect(screen.getByText("Daily Pulse")).toBeTruthy();
+    expect(screen.getByText("7 hari terakhir")).toBeTruthy();
     expect(screen.getByText("Sel · Rp 258.000")).toBeTruthy();
     await fireEvent.press(screen.getByText("Sen"));
     expect(onSelect).toHaveBeenCalledWith(0);

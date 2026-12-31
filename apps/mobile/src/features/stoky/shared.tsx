@@ -6,7 +6,7 @@ import { formatRupiah, statusLabel, type PhoneModelListItem, type SparepartDto }
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { resolveMediaUrl } from "@/lib/api/client";
 import { useKeyboardScroll, type TextInputRef, type ViewRef } from "@/lib/keyboard-scroll";
-import { radius, shadows, space } from "@/theme/tokens";
+import { fonts, radius, shadows, space } from "@/theme/tokens";
 
 export function Dropdown({
   label,
@@ -45,8 +45,8 @@ export function Dropdown({
           styles.dropdownTrigger,
           compact && styles.dropdownCompact,
           {
-            borderColor: active ? `${palette.primary}44` : palette.borderStrong,
-            backgroundColor: active ? palette.tealSoft : palette.surface,
+            borderColor: active ? (palette.isDark ? "rgba(52,211,153,0.38)" : `${palette.primary}44`) : palette.borderStrong,
+            backgroundColor: active ? palette.tealSoft : palette.elevated,
           },
         ]}
       >
@@ -54,16 +54,24 @@ export function Dropdown({
           style={[
             styles.dropdownValue,
             compact && styles.dropdownValueCompact,
-            { color: active ? palette.primary : value ? palette.text : palette.placeholder },
+            {
+              color: active
+                ? palette.isDark
+                  ? palette.mint
+                  : palette.primary
+                : value
+                  ? palette.text
+                  : palette.placeholder,
+            },
           ]}
           numberOfLines={1}
         >
           {value || placeholder}
         </Text>
         {open ? (
-          <ChevronUp size={16} color={active ? palette.primary : palette.textSecondary} />
+          <ChevronUp size={16} color={active ? (palette.isDark ? palette.mint : palette.primary) : palette.textSecondary} />
         ) : (
-          <ChevronDown size={16} color={active ? palette.primary : palette.textSecondary} />
+          <ChevronDown size={16} color={active ? (palette.isDark ? palette.mint : palette.primary) : palette.textSecondary} />
         )}
       </Pressable>
 
@@ -301,7 +309,7 @@ function EntryModalBody({
       style={[
         styles.modalCard,
         { backgroundColor: palette.surface, borderColor: palette.borderStrong },
-        !highContrast && shadows.card,
+        !highContrast && !palette.isDark && shadows.card,
       ]}
     >
       <Text style={[styles.modalTitle, { color: palette.text }]}>{title}</Text>
@@ -319,7 +327,7 @@ function EntryModalBody({
         onSubmitEditing={onSubmit}
         style={[
           styles.modalInput,
-          { color: palette.text, backgroundColor: palette.surface, borderColor: palette.borderStrong },
+          { color: palette.text, backgroundColor: palette.elevated, borderColor: palette.borderStrong },
         ]}
       />
       <View style={styles.modalActions}>
@@ -419,11 +427,11 @@ export function QuantityControl({
           styles.quantityButton,
           {
             borderColor: value > 0 ? palette.primary : palette.borderStrong,
-            backgroundColor: value > 0 ? palette.primary : palette.surface,
+            backgroundColor: value > 0 ? palette.primary : palette.elevated,
           },
         ]}
       >
-        <Plus size={15} color={value > 0 ? "#FFFFFF" : palette.textSecondary} strokeWidth={2.3} />
+        <Plus size={15} color={value > 0 ? palette.onPrimary : palette.textSecondary} strokeWidth={2.3} />
       </Pressable>
     </View>
   );
@@ -489,7 +497,7 @@ const styles = StyleSheet.create({
   partHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   partCopy: { flex: 1, minWidth: 0, gap: 3 },
   partName: { fontSize: 14, lineHeight: 19, fontWeight: "700" },
-  sku: { fontSize: 12, fontVariant: ["tabular-nums"] },
+  sku: { fontSize: 12, fontFamily: fonts.mono, fontVariant: ["tabular-nums"] },
   chipRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   stockPill: {
     minHeight: 28,

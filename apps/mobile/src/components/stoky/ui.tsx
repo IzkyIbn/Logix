@@ -28,7 +28,7 @@ import {
 } from "@/lib/keyboard-scroll";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
 import { formatDigitsWithDots } from "@/features/logix/types";
-import { colors, radius, shadows, space, type } from "@/theme/tokens";
+import { colors, fonts, radius, shadows, space, type } from "@/theme/tokens";
 
 export { formatDigitsWithDots };
 
@@ -46,9 +46,9 @@ export function Card({
   const palette = useThemeColors();
   const { highContrast } = useAccessibility();
   const isHero = tone === "dark" || tone === "teal";
-  const bg = isHero ? palette.primary : palette.surface;
+  const bg = isHero ? palette.heroBg : palette.surface;
   const border = isHero
-    ? palette.primary
+    ? palette.heroBorder
     : highContrast
       ? palette.borderStrong
       : palette.border;
@@ -57,7 +57,7 @@ export function Card({
       style={[
         styles.card,
         { backgroundColor: bg, borderColor: border },
-        !flat && !highContrast && !isHero && shadows.card,
+        !flat && !highContrast && !palette.isDark && !isHero && shadows.card,
         style,
       ]}
     >
@@ -81,7 +81,7 @@ export function SectionTitle({
 }) {
   const palette = useThemeColors();
   const titleColor = tone === "dark" ? palette.darkText : palette.text;
-  const actionColor = tone === "dark" ? palette.darkCaption : palette.caption;
+  const actionColor = tone === "dark" ? palette.darkCaption : palette.isDark ? palette.copper : palette.caption;
   return (
     <View style={styles.sectionHead}>
       <View style={styles.sectionTitleGroup}>
@@ -148,18 +148,22 @@ export function Button({
   const palette = useThemeColors();
   const isDisabled = disabled || loading;
   const fg =
-    variant === "primary" || variant === "dark" || variant === "dangerSolid"
-      ? "#FFFFFF"
-      : variant === "danger"
-        ? palette.danger
-        : variant === "secondary"
-          ? palette.primary
-          : palette.textSecondary;
+    variant === "primary" || variant === "dark"
+      ? palette.onPrimary
+      : variant === "dangerSolid"
+        ? "#FFFFFF"
+        : variant === "danger"
+          ? palette.danger
+          : variant === "secondary"
+            ? palette.isDark
+              ? palette.mint
+              : palette.primary
+            : palette.textSecondary;
   const bg =
     variant === "primary" || variant === "dark"
       ? palette.primary
       : variant === "dangerSolid"
-        ? palette.danger
+        ? palette.dangerSolid
         : variant === "secondary"
           ? palette.tealSoft
           : variant === "danger"
@@ -169,9 +173,11 @@ export function Button({
     variant === "primary" || variant === "dark"
       ? palette.primary
       : variant === "dangerSolid"
-        ? palette.danger
+        ? palette.dangerSolid
         : variant === "secondary"
-          ? `${palette.primary}22`
+          ? palette.isDark
+            ? "rgba(52,211,153,0.28)"
+            : `${palette.primary}22`
           : variant === "danger"
             ? `${palette.danger}33`
             : palette.border;
@@ -221,7 +227,7 @@ export function Chip({
 }) {
   const palette = useThemeColors();
   const fg = selected
-    ? "#FFFFFF"
+    ? palette.chipSelectedText
     : tone === "warning"
       ? palette.warning
       : tone === "success"
@@ -229,10 +235,12 @@ export function Chip({
         : tone === "danger"
           ? palette.danger
           : tone === "purple"
-            ? palette.primary
+            ? palette.isDark
+              ? palette.mint
+              : palette.primary
             : palette.textSecondary;
   const bg = selected
-    ? palette.primary
+    ? palette.chipSelectedBg
     : tone === "warning"
       ? palette.warningSoft
       : tone === "success"
@@ -243,7 +251,7 @@ export function Chip({
             ? palette.tealSoft
             : palette.raised;
   const border = selected
-    ? palette.primary
+    ? palette.chipSelectedBg
     : tone === "warning"
       ? `${palette.warning}2A`
       : tone === "success"
@@ -251,7 +259,7 @@ export function Chip({
         : tone === "danger"
           ? `${palette.danger}2A`
           : tone === "purple"
-            ? `${palette.primary}2A`
+            ? `${palette.teal}3A`
             : palette.border;
 
   const chipStyle = [
@@ -261,7 +269,7 @@ export function Chip({
   ];
   const content = (
     <View style={styles.chipInner}>
-      {dotColor ? <View style={[styles.chipDot, { backgroundColor: selected ? "#FFFFFF" : dotColor }]} /> : null}
+      {dotColor ? <View style={[styles.chipDot, { backgroundColor: selected ? palette.chipSelectedText : dotColor }]} /> : null}
       <Text style={[styles.chipText, { color: fg }, small && styles.chipSmallText]}>{label}</Text>
     </View>
   );
@@ -319,7 +327,7 @@ export function Field({
         <View
           style={[
             styles.passwordRow,
-            { backgroundColor: palette.surface, borderColor },
+            { backgroundColor: palette.elevated, borderColor },
           ]}
         >
           <TextInput
@@ -385,7 +393,7 @@ export function Field({
           }}
           style={[
             styles.input,
-            { color: palette.text, backgroundColor: palette.surface, borderColor },
+            { color: palette.text, backgroundColor: palette.elevated, borderColor },
             multiline && styles.inputMulti,
           ]}
           {...inputProps}
@@ -434,7 +442,7 @@ export function StatCard({
           styles.card,
           styles.statCard,
           { backgroundColor: palette.surface, borderColor: highContrast ? palette.borderStrong : palette.border },
-          !highContrast && shadows.soft,
+          !highContrast && !palette.isDark && shadows.soft,
         ]}
       >
         {inner}
@@ -490,12 +498,31 @@ export function Callout({
   );
 }
 
-export function KeyValue({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+export function KeyValue({
+  label,
+  value,
+  mono = false,
+  code = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  code?: boolean;
+}) {
   const palette = useThemeColors();
   return (
     <View style={styles.keyValue}>
       <Text style={[styles.keyLabel, { color: palette.textSecondary }]}>{label}</Text>
-      <Text style={[styles.keyValueText, { color: palette.text }, mono && styles.tabular]}>{value}</Text>
+      <Text
+        style={[
+          styles.keyValueText,
+          { color: palette.text },
+          mono && styles.tabular,
+          code && styles.codeText,
+        ]}
+      >
+        {value}
+      </Text>
     </View>
   );
 }
@@ -564,7 +591,7 @@ export function SmallTextInput({
       }}
       style={[
         styles.smallInput,
-        { borderColor: palette.borderStrong, color: palette.text, backgroundColor: palette.surface },
+        { borderColor: palette.borderStrong, color: palette.text, backgroundColor: palette.elevated },
         style,
       ]}
       {...props}
@@ -773,6 +800,7 @@ const styles = StyleSheet.create({
   keyLabel: { fontSize: 13, flexShrink: 1 },
   keyValueText: { fontSize: 13, fontWeight: "700", textAlign: "right", flexShrink: 1 },
   tabular: { fontVariant: ["tabular-nums"] },
+  codeText: { fontFamily: fonts.mono, fontVariant: ["tabular-nums"] },
   smallInput: {
     minHeight: 44,
     borderWidth: 1,

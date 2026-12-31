@@ -30,12 +30,12 @@ function devApiPort() {
 export default (): ExpoConfig => ({
   name: starter.name,
   slug: starter.id,
-  version: "1.1.1",
+  version: "1.2.0",
   platforms: ["ios", "android"],
   scheme: starter.scheme,
   orientation: "portrait",
   icon: "./assets/images/icon.png",
-  userInterfaceStyle: "light",
+  userInterfaceStyle: "automatic",
   ios: {
     bundleIdentifier: appId,
   },

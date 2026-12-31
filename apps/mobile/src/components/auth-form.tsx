@@ -152,7 +152,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
               </View>
 
               <Card style={styles.card}>
-                <View style={[styles.modeSwitch, { backgroundColor: palette.raised }]}>
+                <View style={[styles.modeSwitch, { backgroundColor: palette.segmentTrack }]}>
                   <TouchableOpacity
                     activeOpacity={0.85}
                     accessibilityRole="tab"
@@ -169,7 +169,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                     <Text
                       style={[
                         styles.modeTabText,
-                        { color: !isSignUp ? "#FFFFFF" : palette.textSecondary },
+                        { color: !isSignUp ? palette.onPrimary : palette.textSecondary },
                       ]}
                     >
                       Masuk
@@ -192,7 +192,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                     <Text
                       style={[
                         styles.modeTabText,
-                        { color: isSignUp ? "#FFFFFF" : palette.textSecondary },
+                        { color: isSignUp ? palette.onPrimary : palette.textSecondary },
                       ]}
                     >
                       Daftar Baru
@@ -332,13 +332,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   ]}
                 >
                   {pending ? (
-                    <ActivityIndicator color="#FFFFFF" />
+                    <ActivityIndicator color={palette.onPrimary} />
                   ) : (
                     <>
-                      <Text style={styles.submitText}>
+                      <Text style={[styles.submitText, { color: palette.onPrimary }]}>
                         {isSignUp ? "Buat akun baru" : "Masuk ke toko"}
                       </Text>
-                      <ChevronRight size={18} color="#FFFFFF" strokeWidth={2.2} />
+                      <ChevronRight size={18} color={palette.onPrimary} strokeWidth={2.2} />
                     </>
                   )}
                 </TouchableOpacity>
