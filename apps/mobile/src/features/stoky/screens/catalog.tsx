@@ -20,7 +20,7 @@ import { useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
 import type { TextInputRef } from "@/lib/keyboard-scroll";
-import { radius, space } from "@/theme/tokens";
+import { fonts, radius, space } from "@/theme/tokens";
 
 const route = (screen: string, extra?: Record<string, string>) => ({
   pathname: "/[screen]" as const,
@@ -237,11 +237,11 @@ export function ServicesScreen() {
 }
 
 const styles = StyleSheet.create({
-  sub: { fontSize: 12, lineHeight: 17 },
+  sub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
   deleteBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
-  modalTitle: { fontSize: 18, fontWeight: "700" },
+  modalTitle: { fontFamily: fonts.bold, fontSize: 18, fontWeight: "700" },
   serviceRow: {
     minHeight: 62,
     paddingVertical: 10,
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  serviceName: { fontSize: 14, fontWeight: "700" },
-  servicePrice: { fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  serviceName: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700" },
+  servicePrice: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] },
   rowBtns: { flexDirection: "row", alignItems: "center", gap: 4 },
 });

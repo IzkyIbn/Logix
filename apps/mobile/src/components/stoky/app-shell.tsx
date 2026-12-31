@@ -409,7 +409,17 @@ function NavTabButton({
       style={styles.tab}
     >
       <Icon size={21} color={color} strokeWidth={active ? 2.4 : 1.8} />
-      <Text style={[styles.tabText, { color, fontWeight: active ? "700" : "500" }]}>{label}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        style={[
+          styles.tabText,
+          { color, fontFamily: active ? fonts.bold : fonts.medium, fontWeight: active ? "700" : "500" },
+        ]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -461,6 +471,7 @@ const styles = StyleSheet.create({
   subTitle: {
     flex: 1,
     minWidth: 0,
+    fontFamily: fonts.bold,
     fontSize: 20,
     fontWeight: "700",
     letterSpacing: -0.3,
@@ -490,6 +501,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   offlineBannerText: {
+    fontFamily: fonts.bold,
     fontSize: 12,
     fontWeight: "700",
     flex: 1,
@@ -541,12 +553,15 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     height: 58,
+    paddingHorizontal: 2,
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
   },
   tabText: {
     fontSize: 11,
+    includeFontPadding: false,
+    textAlign: "center",
   },
   fabSpacer: {
     width: 68,

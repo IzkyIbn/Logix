@@ -193,7 +193,7 @@ export function Button({
         styles.button,
         compact && styles.buttonCompact,
         pill && styles.buttonPill,
-        fullWidth && styles.buttonFullWidth,
+        fullWidth ? styles.buttonFullWidth : styles.buttonNoShrink,
         { backgroundColor: bg, borderColor: border },
         isDisabled && styles.disabled,
       ]}
@@ -203,7 +203,10 @@ export function Button({
       ) : Icon ? (
         <Icon size={compact ? 15 : 17} color={fg} strokeWidth={2.2} />
       ) : null}
-      <Text style={[styles.buttonText, compact && styles.buttonTextCompact, { color: fg }]} numberOfLines={1}>
+      <Text
+        style={[styles.buttonText, compact && styles.buttonTextCompact, { color: fg }]}
+        numberOfLines={1}
+      >
         {label}
       </Text>
     </TouchableOpacity>
@@ -270,7 +273,9 @@ export function Chip({
   const content = (
     <View style={styles.chipInner}>
       {dotColor ? <View style={[styles.chipDot, { backgroundColor: selected ? palette.chipSelectedText : dotColor }]} /> : null}
-      <Text style={[styles.chipText, { color: fg }, small && styles.chipSmallText]}>{label}</Text>
+      <Text style={[styles.chipText, { color: fg }, small && styles.chipSmallText]} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   );
   return onPress ? (
@@ -685,6 +690,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   sectionLabel: {
+    fontFamily: fonts.bold,
     fontSize: 15,
     fontWeight: "700",
     letterSpacing: -0.1,
@@ -699,8 +705,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   countBadgeText: {
+    fontFamily: fonts.bold,
     fontSize: 11,
     fontWeight: "700",
+    includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
   linkHit: {
@@ -709,10 +717,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   linkText: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
     fontWeight: "600",
   },
   body: {
+    fontFamily: fonts.regular,
     fontSize: type.body,
     lineHeight: 20,
   },
@@ -726,6 +736,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: space[2],
   },
+  buttonNoShrink: {
+    flexShrink: 0,
+  },
   buttonCompact: {
     minHeight: 42,
     paddingHorizontal: 14,
@@ -737,8 +750,8 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   disabled: { opacity: 0.45 },
-  buttonText: { fontSize: 14, fontWeight: "700" },
-  buttonTextCompact: { fontSize: 13, fontWeight: "700" },
+  buttonText: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700", includeFontPadding: false },
+  buttonTextCompact: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", includeFontPadding: false },
   chip: {
     minHeight: 36,
     paddingHorizontal: 12,
@@ -746,18 +759,32 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     alignSelf: "flex-start",
+    flexShrink: 0,
     justifyContent: "center",
   },
   chipSmall: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 4 },
-  chipInner: { flexDirection: "row", alignItems: "center", gap: 6 },
-  chipDot: { width: 7, height: 7, borderRadius: 4 },
-  chipText: { fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  chipSmallText: { fontSize: 11, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  chipInner: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
+  chipDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
+  chipText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    fontWeight: "600",
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
+  chipSmallText: {
+    fontFamily: fonts.semibold,
+    fontSize: 11,
+    fontWeight: "600",
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
   fieldWrap: { gap: 6, flex: 1, minWidth: 0 },
   fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 },
-  fieldLabel: { fontSize: 13, fontWeight: "600", flexShrink: 1 },
-  fieldHint: { fontSize: 12, flexShrink: 0 },
+  fieldLabel: { fontFamily: fonts.semibold, fontSize: 13, fontWeight: "600", flexShrink: 1 },
+  fieldHint: { fontFamily: fonts.regular, fontSize: 12, flexShrink: 0 },
   input: {
+    fontFamily: fonts.regular,
     minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 11,
@@ -775,6 +802,7 @@ const styles = StyleSheet.create({
     paddingRight: 4,
   },
   passwordInput: {
+    fontFamily: fonts.regular,
     flex: 1,
     minWidth: 0,
     minHeight: 46,
@@ -789,19 +817,20 @@ const styles = StyleSheet.create({
   },
   inputMulti: { minHeight: 92, paddingTop: 12 },
   statCard: { flex: 1, minWidth: 140, padding: 14, gap: 6, borderRadius: radius.row },
-  statLabel: { fontSize: 12, fontWeight: "600" },
-  statValue: { fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  statNote: { fontSize: 12, lineHeight: 16 },
+  statLabel: { fontFamily: fonts.semibold, fontSize: 12, fontWeight: "600" },
+  statValue: { fontFamily: fonts.bold, fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  statNote: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16 },
   divider: { height: 1, width: "100%" },
   callout: { borderWidth: 1, borderRadius: radius.field, padding: 12, gap: 4 },
-  calloutTitle: { fontSize: 13, fontWeight: "700" },
-  calloutBody: { fontSize: 12, lineHeight: 18 },
+  calloutTitle: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700" },
+  calloutBody: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 18 },
   keyValue: { minHeight: 36, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  keyLabel: { fontSize: 13, flexShrink: 1 },
-  keyValueText: { fontSize: 13, fontWeight: "700", textAlign: "right", flexShrink: 1 },
+  keyLabel: { fontFamily: fonts.regular, fontSize: 13, flexShrink: 1 },
+  keyValueText: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", textAlign: "right", flexShrink: 1 },
   tabular: { fontVariant: ["tabular-nums"] },
   codeText: { fontFamily: fonts.mono, fontVariant: ["tabular-nums"] },
   smallInput: {
+    fontFamily: fonts.regular,
     minHeight: 44,
     borderWidth: 1,
     borderRadius: radius.field,
@@ -814,14 +843,18 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   stateTitle: {
+    fontFamily: fonts.bold,
     fontSize: 15,
     fontWeight: "700",
     textAlign: "center",
+    alignSelf: "stretch",
   },
   stateMessage: {
+    fontFamily: fonts.regular,
     fontSize: 13,
     lineHeight: 19,
     textAlign: "center",
+    alignSelf: "stretch",
   },
 });
 

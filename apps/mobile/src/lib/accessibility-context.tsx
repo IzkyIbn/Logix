@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Dimensions, useColorScheme } from "react-native";
+import { AccessibilityInfo, Appearance, AppState, Dimensions } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as SystemUI from "expo-system-ui";
 import {
@@ -52,11 +52,29 @@ const AccessibilityContext = createContext<AccessibilityContextValue>({
 });
 
 export function AccessibilityProvider({ children }: { children: ReactNode }) {
-  const systemScheme = useColorScheme();
+  const [systemScheme, setSystemScheme] = useState<string | null | undefined>(() =>
+    Appearance.getColorScheme(),
+  );
   const [highContrast, setHighContrastState] = useState(false);
   const [themeMode, setThemeModeState] = useState<ThemeMode>("system");
   const [reducedMotion, setReducedMotion] = useState(false);
   const [reveal, setReveal] = useState<ThemeRevealRequest | null>(null);
+
+  useEffect(() => {
+    const syncSystemScheme = () => {
+      setSystemScheme(Appearance.getColorScheme());
+    };
+    const appearanceSub = Appearance.addChangeListener(({ colorScheme }) => {
+      setSystemScheme(colorScheme);
+    });
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") syncSystemScheme();
+    });
+    return () => {
+      appearanceSub.remove();
+      appStateSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     void Promise.all([
@@ -101,7 +119,9 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
 
   const setThemeMode = useCallback(
     (nextMode: ThemeMode, origin?: RevealOrigin) => {
-      const nextScheme = resolveColorScheme(nextMode, systemScheme);
+      const latestSystem = nextMode === "system" ? Appearance.getColorScheme() ?? systemScheme : systemScheme;
+      if (nextMode === "system") setSystemScheme(latestSystem);
+      const nextScheme = resolveColorScheme(nextMode, latestSystem);
       if (nextScheme !== resolvedScheme && !reducedMotion) {
         const { width, height } = Dimensions.get("window");
         setReveal({

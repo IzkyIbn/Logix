@@ -1,10 +1,10 @@
 import { Platform } from "react-native";
 
 export const fonts = {
-  regular: Platform.select({ android: "AlbertSans-Regular", ios: "Albert Sans", default: "Albert Sans" }),
-  medium: Platform.select({ android: "AlbertSans-Medium", ios: "Albert Sans", default: "Albert Sans" }),
-  semibold: Platform.select({ android: "AlbertSans-SemiBold", ios: "Albert Sans", default: "Albert Sans" }),
-  bold: Platform.select({ android: "AlbertSans-Bold", ios: "Albert Sans", default: "Albert Sans" }),
+  regular: Platform.select({ android: "AlbertSans", ios: "Albert Sans", default: "Albert Sans" }),
+  medium: Platform.select({ android: "AlbertSans", ios: "Albert Sans", default: "Albert Sans" }),
+  semibold: Platform.select({ android: "AlbertSans", ios: "Albert Sans", default: "Albert Sans" }),
+  bold: Platform.select({ android: "AlbertSans", ios: "Albert Sans", default: "Albert Sans" }),
   // Reserved exclusively for technical codes (SKU, Invoice, model codes, IMEI).
   mono: Platform.select({ android: "JetBrainsMono", ios: "JetBrains Mono", default: "JetBrains Mono" }),
 } as const;

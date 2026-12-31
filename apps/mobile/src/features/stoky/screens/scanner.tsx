@@ -1596,9 +1596,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   retakeText: {
+    fontFamily: fonts.semibold,
     color: "#FFFFFF",
     fontSize: 13,
     fontWeight: "600",
+    includeFontPadding: false,
   },
   vfTopRow: {
     flexDirection: "row",
@@ -1617,6 +1619,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(20,24,31,0.62)",
   },
   vfPromptText: {
+    fontFamily: fonts.semibold,
     color: "#FFFFFF",
     fontSize: 13,
     fontWeight: "600",
@@ -1706,9 +1709,11 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   galleryPillText: {
+    fontFamily: fonts.semibold,
     color: "#FFFFFF",
     fontSize: 13,
     fontWeight: "600",
+    includeFontPadding: false,
   },
   shutterOuter: {
     width: 64,
@@ -1738,6 +1743,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   permTitle: {
+    fontFamily: fonts.bold,
     color: "#FFFFFF",
     fontSize: 15,
     fontWeight: "700",
@@ -1751,6 +1757,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   manualHeading: {
+    fontFamily: fonts.bold,
     fontSize: 15,
     fontWeight: "700",
   },
@@ -1793,6 +1800,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   quickPillText: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
     fontWeight: "600",
   },
@@ -1809,7 +1817,7 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   extraThumb: { width: 28, height: 28, borderRadius: 6 },
-  extraSlotLabel: { flex: 1, fontSize: 12, fontWeight: "600" },
+  extraSlotLabel: { fontFamily: fonts.semibold, flex: 1, fontSize: 12, fontWeight: "600" },
   extraClear: { width: 26, height: 26, alignItems: "center", justifyContent: "center" },
   resultPhoto: { width: "100%", height: 180, borderRadius: radius.field, borderWidth: 1 },
   candThumb: { width: 42, height: 42, borderRadius: 10, borderWidth: 1, marginRight: 10 },
@@ -1822,8 +1830,8 @@ const styles = StyleSheet.create({
     gap: 9,
     borderBottomWidth: 1,
   },
-  manualName: { fontSize: 14, fontWeight: "700" },
-  sub: { fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
+  manualName: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700" },
+  sub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
   resultHead: { flexDirection: "row", alignItems: "center", gap: 10 },
   resultGlyph: {
     width: 46,
@@ -1835,9 +1843,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   historyThumb: { width: 46, height: 46 },
-  resultTitle: { fontSize: 18, fontWeight: "700" },
+  resultTitle: { fontFamily: fonts.bold, fontSize: 18, fontWeight: "700" },
   sectionHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  questionTitle: { fontSize: 14, fontWeight: "700", lineHeight: 20 },
+  questionTitle: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700", lineHeight: 20 },
   answer: {
     minHeight: 48,
     paddingHorizontal: 14,
@@ -1848,7 +1856,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  answerText: { fontSize: 14, fontWeight: "600", flex: 1 },
+  answerText: { fontFamily: fonts.semibold, fontSize: 14, fontWeight: "600", flex: 1 },
   correctBox: { padding: 12, gap: 10, borderWidth: 1, borderRadius: radius.field },
   historyRow: {
     minHeight: 68,
@@ -1859,7 +1867,7 @@ const styles = StyleSheet.create({
   },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  rowTitle: { fontSize: 14, fontWeight: "700" },
+  rowTitle: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700" },
   addModalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: 20, gap: 12 },
   monoCode: { fontFamily: fonts.mono, fontWeight: "500" },
 });

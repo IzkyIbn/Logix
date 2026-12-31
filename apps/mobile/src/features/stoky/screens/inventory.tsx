@@ -2262,7 +2262,7 @@ export function StockCardScreen({ partId, sku }: { partId?: string; sku?: string
                     ]}
                   >
                     <View style={[styles.movementIcon, { backgroundColor: `${tone}18` }]}>
-                      <Text style={{ color: tone, fontWeight: "700" }}>
+                      <Text style={{ fontFamily: fonts.bold, color: tone, fontWeight: "700" }}>
                         {movement.movement_type === "out" ? "-" : movement.movement_type === "adjust" ? "~" : "+"}
                       </Text>
                     </View>
@@ -2698,6 +2698,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   dashBrandSub: {
+    fontFamily: fonts.medium,
     fontSize: 12,
     fontWeight: "500",
     lineHeight: 15,
@@ -2738,6 +2739,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   searchInput: {
+    fontFamily: fonts.regular,
     flex: 1,
     minWidth: 0,
     fontSize: 16,
@@ -2777,7 +2779,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   periodSegText: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
+    includeFontPadding: false,
   },
   heroCard: {
     padding: space[5],
@@ -2790,6 +2794,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   heroLabel: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
     fontWeight: "600",
   },
@@ -2798,10 +2803,13 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
     backgroundColor: "rgba(224,137,43,0.2)",
+    flexShrink: 0,
   },
   trendPillText: {
+    fontFamily: fonts.bold,
     fontSize: 12,
     fontWeight: "700",
+    includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
   heroAmount: {
@@ -2813,6 +2821,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   heroSub: {
+    fontFamily: fonts.medium,
     fontSize: 13,
     fontWeight: "500",
     fontVariant: ["tabular-nums"],
@@ -2827,10 +2836,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cardHeading: {
+    fontFamily: fonts.bold,
     fontSize: 15,
     fontWeight: "700",
   },
   cardMeta: {
+    fontFamily: fonts.medium,
     fontSize: 12,
     fontWeight: "500",
   },
@@ -2851,8 +2862,10 @@ const styles = StyleSheet.create({
   txRight: {
     alignItems: "flex-end",
     gap: 4,
+    flexShrink: 0,
   },
   txAmount: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
@@ -2869,6 +2882,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bulkHeadTitle: {
+    fontFamily: fonts.bold,
     fontSize: 19,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
@@ -2879,6 +2893,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   selectAllText: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
   },
@@ -2888,6 +2903,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   bulkCancelText: {
+    fontFamily: fonts.semibold,
     fontSize: 15,
     fontWeight: "600",
   },
@@ -2900,6 +2916,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingVertical: 2,
+    paddingRight: 4,
   },
   sortMetaRow: {
     flexDirection: "row",
@@ -2908,6 +2925,7 @@ const styles = StyleSheet.create({
     marginTop: -6,
   },
   resetLink: {
+    fontFamily: fonts.bold,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -2925,7 +2943,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
   },
   catTile: {
     width: 42,
@@ -2933,12 +2951,15 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   folderName: {
+    fontFamily: fonts.bold,
     fontSize: 15,
     fontWeight: "700",
   },
   folderMeta: {
+    fontFamily: fonts.regular,
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
@@ -2964,6 +2985,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   swipeEditLabel: {
+    fontFamily: fonts.semibold,
     fontSize: 12,
     fontWeight: "600",
   },
@@ -2974,6 +2996,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   swipeDeleteLabel: {
+    fontFamily: fonts.bold,
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "700",
@@ -3003,11 +3026,13 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   partRowTitle: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
     lineHeight: 19,
   },
   partRowMeta: {
+    fontFamily: fonts.regular,
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
@@ -3029,14 +3054,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radius.pill,
+    flexShrink: 0,
     justifyContent: "center",
   },
   stockTagText: {
+    fontFamily: fonts.semibold,
     fontSize: 11,
     fontWeight: "600",
+    includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
   partRowPrice: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
@@ -3046,6 +3075,7 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   emptyFolderText: {
+    fontFamily: fonts.regular,
     padding: 16,
     fontSize: 13,
     lineHeight: 19,
@@ -3072,6 +3102,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   sheetTitle: {
+    fontFamily: fonts.bold,
     fontSize: 17,
     fontWeight: "700",
   },
@@ -3102,6 +3133,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   menuRowText: {
+    fontFamily: fonts.semibold,
     flex: 1,
     fontSize: 15,
     fontWeight: "600",
@@ -3124,6 +3156,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   deleteTextLabel: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
   },
@@ -3151,6 +3184,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   modelTitle: {
+    fontFamily: fonts.bold,
     fontSize: 16,
     fontWeight: "700",
     lineHeight: 22,
@@ -3170,16 +3204,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   rowTitle: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
     lineHeight: 19,
   },
   rowSub: {
+    fontFamily: fonts.regular,
     fontSize: 12,
     lineHeight: 17,
     fontVariant: ["tabular-nums"],
   },
   rowValue: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
@@ -3191,6 +3228,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   compatModalTitle: {
+    fontFamily: fonts.bold,
     fontSize: 18,
     fontWeight: "700",
   },

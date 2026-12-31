@@ -10,7 +10,6 @@
     "types": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply logix --local",
     "db:migrate:remote": "wrangler d1 migrations apply logix --remote",
-    "seed:generate": "tsx scripts/generate-seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/**/*.test.ts"
   },

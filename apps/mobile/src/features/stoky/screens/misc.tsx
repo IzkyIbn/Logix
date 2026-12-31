@@ -692,6 +692,7 @@ export function ShopSettingsScreen() {
                 ]}
               >
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.themeSegText,
                     {
@@ -1091,7 +1092,7 @@ export function TechniciansScreen() {
 const styles = StyleSheet.create({
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  sub: { fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
+  sub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
   keyRow: {
     minHeight: 50,
     paddingVertical: 8,
@@ -1100,7 +1101,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  rowTitle: { fontSize: 14, fontWeight: "700" },
+  rowTitle: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700" },
   profileCenter: {
     alignItems: "center",
     gap: 4,
@@ -1119,7 +1120,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   profileAvatarImage: { width: 84, height: 84 },
-  profileAvatarInitial: { color: "#FFFFFF", fontSize: 32, fontWeight: "600" },
+  profileAvatarInitial: { fontFamily: fonts.semibold, color: "#FFFFFF", fontSize: 32, fontWeight: "600" },
   cameraBadge: {
     position: "absolute",
     right: -2,
@@ -1131,8 +1132,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  profileDisplayName: { fontSize: 20, fontWeight: "700" },
-  profileHandle: { fontSize: 13, fontWeight: "500" },
+  profileDisplayName: { fontFamily: fonts.bold, fontSize: 20, fontWeight: "700" },
+  profileHandle: { fontFamily: fonts.medium, fontSize: 13, fontWeight: "500" },
   groupedFieldsCard: {
     paddingVertical: 6,
     gap: 0,
@@ -1146,8 +1147,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 2,
   },
-  inlineLabel: { fontSize: 12, fontWeight: "500" },
+  inlineLabel: { fontFamily: fonts.medium, fontSize: 12, fontWeight: "500" },
   inlineValueInput: {
+    fontFamily: fonts.semibold,
     fontSize: 16,
     fontWeight: "600",
     paddingVertical: 4,
@@ -1157,6 +1159,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   groupCaption: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
     fontWeight: "600",
     marginBottom: 4,
@@ -1168,7 +1171,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     borderBottomWidth: 1,
   },
-  secRowText: { fontSize: 15, fontWeight: "600" },
+  secRowText: { fontFamily: fonts.semibold, fontSize: 15, fontWeight: "600" },
   hubProfileCard: {
     paddingVertical: 12,
   },
@@ -1186,8 +1189,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   hubAvatarImg: { width: 46, height: 46 },
-  hubAvatarInitial: { color: "#FFFFFF", fontSize: 18, fontWeight: "600" },
-  hubName: { fontSize: 16, fontWeight: "700" },
+  hubAvatarInitial: { fontFamily: fonts.semibold, color: "#FFFFFF", fontSize: 18, fontWeight: "600" },
+  hubName: { fontFamily: fonts.bold, fontSize: 16, fontWeight: "700" },
   menuGroupCard: {
     paddingVertical: 6,
     gap: 0,
@@ -1205,7 +1208,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  hubMenuText: { flex: 1, fontSize: 15, fontWeight: "600" },
+  hubMenuText: { fontFamily: fonts.semibold, flex: 1, fontSize: 15, fontWeight: "600" },
   syncCard: {
     paddingVertical: 14,
     gap: 8,
@@ -1225,7 +1228,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   themeSegText: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
+    includeFontPadding: false,
   },
   monoCode: {
     fontFamily: fonts.mono,
@@ -1248,8 +1253,8 @@ const styles = StyleSheet.create({
   },
   syncLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
   syncDot: { width: 8, height: 8, borderRadius: 4 },
-  syncText: { fontSize: 15, fontWeight: "600" },
-  toggleTitle: { fontSize: 14, fontWeight: "600" },
+  syncText: { fontFamily: fonts.semibold, fontSize: 15, fontWeight: "600" },
+  toggleTitle: { fontFamily: fonts.semibold, fontSize: 14, fontWeight: "600" },
   toggle: { width: 44, height: 26, borderRadius: 13, padding: 3, justifyContent: "center" },
   toggleKnob: { width: 20, height: 20, borderRadius: 10 },
   technician: {
@@ -1261,5 +1266,5 @@ const styles = StyleSheet.create({
   },
   profileActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
   modalCard: { padding: space[5], gap: space[3], borderRadius: radius.sheet, borderWidth: 1 },
-  modalTitle: { fontSize: 18, fontWeight: "700" },
+  modalTitle: { fontFamily: fonts.bold, fontSize: 18, fontWeight: "700" },
 });

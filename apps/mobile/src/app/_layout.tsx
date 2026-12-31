@@ -1,5 +1,3 @@
-import "@/global.css";
-
 import { useEffect, useRef, useState } from "react";
 import { PortalHost } from "@rn-primitives/portal";
 import { QueryClientProvider } from "@tanstack/react-query";

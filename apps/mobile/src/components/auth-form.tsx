@@ -21,7 +21,7 @@ import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient, getBootstrapStatus } from "@/lib/auth-client";
 import { KeyboardAwareScrollView, type TextInputRef } from "@/lib/keyboard-scroll";
 import { useKeyboardInset } from "@/lib/use-keyboard-inset";
-import { radius, space } from "@/theme/tokens";
+import { fonts, radius, space } from "@/theme/tokens";
 
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
@@ -371,12 +371,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   brandName: {
+    fontFamily: fonts.bold,
     fontSize: 26,
     fontWeight: "700",
     letterSpacing: -0.5,
     marginTop: 4,
   },
   brandSub: {
+    fontFamily: fonts.medium,
     fontSize: 14,
     fontWeight: "500",
   },
@@ -398,10 +400,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   modeTabText: {
+    fontFamily: fonts.bold,
     fontSize: 14,
     fontWeight: "700",
+    includeFontPadding: false,
   },
   title: {
+    fontFamily: fonts.bold,
     fontSize: 20,
     fontWeight: "700",
     letterSpacing: -0.3,
@@ -410,6 +415,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   hint: {
+    fontFamily: fonts.regular,
     fontSize: 12,
     lineHeight: 17,
     marginTop: -6,
@@ -420,6 +426,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   errorText: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
     fontWeight: "600",
     lineHeight: 18,
@@ -435,9 +442,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   submitText: {
+    fontFamily: fonts.bold,
     color: "#FFFFFF",
     fontSize: 15,
     fontWeight: "700",
+    includeFontPadding: false,
   },
   disabled: {
     opacity: 0.45,

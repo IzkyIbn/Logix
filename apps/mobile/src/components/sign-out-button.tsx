@@ -7,7 +7,7 @@ import { useThemeColors } from "@/lib/accessibility-context";
 import { authClient } from "@/lib/auth-client";
 import { consumeCashierPrefill, setLastScanResult } from "@/features/logix/cashier-draft";
 import { clearOfflineStoreForSignOut, useOfflineStatus } from "@/lib/offline-store";
-import { radius, space } from "@/theme/tokens";
+import { fonts, radius, space } from "@/theme/tokens";
 
 export function SignOutButton({ row = false }: { row?: boolean }) {
   const palette = useThemeColors();
@@ -209,6 +209,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   listRowText: {
+    fontFamily: fonts.semibold,
     fontSize: 15,
     fontWeight: "600",
   },
@@ -219,10 +220,12 @@ const styles = StyleSheet.create({
     gap: space[3],
   },
   title: {
+    fontFamily: fonts.bold,
     fontSize: 18,
     fontWeight: "700",
   },
   body: {
+    fontFamily: fonts.regular,
     fontSize: 13,
     lineHeight: 19,
   },
@@ -232,6 +235,7 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   errorText: {
+    fontFamily: fonts.semibold,
     fontSize: 12,
     fontWeight: "600",
     lineHeight: 17,

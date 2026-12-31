@@ -1,11 +1,31 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Appearance, Text } from "react-native";
+
+jest.mock("lucide-react-native", () => {
+  const Icon = () => null;
+  return {
+    AlertCircle: Icon,
+    Eye: Icon,
+    EyeOff: Icon,
+    Inbox: Icon,
+    RefreshCw: Icon,
+  };
+});
+
 import {
   DailyPulseChart,
   ProportionalSplitBar,
   StockHealthBar,
 } from "@/components/logix/design-widgets";
+import { Chip } from "@/components/stoky/ui";
 import { formatDigitsWithDots } from "@/features/logix/types";
+import { AccessibilityProvider, useAccessibility } from "@/lib/accessibility-context";
+
+function ThemeProbe() {
+  const { themeMode, resolvedScheme, isDark } = useAccessibility();
+  return <Text testID="theme-state">{`${themeMode}:${resolvedScheme}:${isDark}`}</Text>;
+}
 
 describe("Modern Precision Workbench widgets", () => {
   it("formats currency inputs with Indonesian thousand separators", () => {
@@ -60,5 +80,42 @@ describe("Modern Precision Workbench widgets", () => {
     expect(onSelectStatus).toHaveBeenNthCalledWith(1, "Aman");
     expect(onSelectStatus).toHaveBeenNthCalledWith(2, "Menipis");
     expect(onSelectStatus).toHaveBeenNthCalledWith(3, "Habis");
+  });
+
+  it("keeps Chip labels single-line with explicit AlbertSans typography", async () => {
+    await render(<Chip label="5 habis · 28 menipis" tone="danger" small />);
+    const labelNode = screen.getByText("5 habis · 28 menipis");
+    expect(labelNode.props.numberOfLines).toBe(1);
+  });
+
+  it("tracks live Appearance changes when Otomatis (system) mode is active", async () => {
+    let listener: Parameters<typeof Appearance.addChangeListener>[0] | null = null;
+    const getSpy = jest.spyOn(Appearance, "getColorScheme").mockReturnValue("light");
+    const addSpy = jest.spyOn(Appearance, "addChangeListener").mockImplementation((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+
+    await render(
+      <AccessibilityProvider>
+        <ThemeProbe />
+      </AccessibilityProvider>,
+    );
+    expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
+
+    getSpy.mockReturnValue("dark");
+    await act(async () => {
+      listener?.({ colorScheme: "dark" });
+    });
+    expect(screen.getByTestId("theme-state").props.children).toBe("system:dark:true");
+
+    getSpy.mockReturnValue("light");
+    await act(async () => {
+      listener?.({ colorScheme: "light" });
+    });
+    expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
+
+    getSpy.mockRestore();
+    addSpy.mockRestore();
   });
 });

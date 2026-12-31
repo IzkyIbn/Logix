@@ -748,6 +748,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           ]}
         >
           <Text
+            numberOfLines={1}
             style={[
               styles.statusPillText,
               { color: statusFilter === "paid" ? palette.periodActiveText : palette.textSecondary },
@@ -792,6 +793,7 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           ]}
         >
           <Text
+            numberOfLines={1}
             style={[
               styles.statusPillText,
               { color: statusFilter === "unpaid" ? palette.periodActiveText : palette.textSecondary },
@@ -1687,10 +1689,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    flexShrink: 0,
   },
-  softPillText: { fontSize: 13, fontWeight: "700" },
+  softPillText: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", includeFontPadding: false },
   searchFieldBlock: { gap: 6 },
-  inlineFieldLabel: { fontSize: 13, fontWeight: "600" },
+  inlineFieldLabel: { fontFamily: fonts.semibold, fontSize: 13, fontWeight: "600" },
   inlineSearchField: {
     minHeight: 48,
     borderRadius: radius.field,
@@ -1700,7 +1703,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  inlineSearchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 8 },
+  inlineSearchInput: { fontFamily: fonts.regular, flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 8 },
   inlineClearHit: { width: 34, height: 34, alignItems: "center", justifyContent: "center" },
   choiceBox: { borderWidth: 1, borderRadius: radius.field, overflow: "hidden" },
   choiceRow: {
@@ -1710,8 +1713,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  sub: { fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
-  rowTitle: { fontSize: 14, fontWeight: "700", lineHeight: 19 },
+  sub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] },
+  rowTitle: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700", lineHeight: 19 },
   tabular: { fontVariant: ["tabular-nums"] },
   cartRow: {
     minHeight: 56,
@@ -1735,7 +1738,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  qtyValue: { width: 20, textAlign: "center", fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  qtyValue: {
+    width: 20,
+    textAlign: "center",
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   cashierFooter: {
     flexDirection: "row",
@@ -1748,8 +1758,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: 1,
   },
-  cashierFooterLabel: { fontSize: 12, fontWeight: "500" },
-  cashierFooterAmount: { fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  cashierFooterLabel: { fontFamily: fonts.medium, fontSize: 12, fontWeight: "500" },
+  cashierFooterAmount: { fontFamily: fonts.bold, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   headerIconBtn: {
     width: 42,
     height: 42,
@@ -1763,15 +1773,16 @@ const styles = StyleSheet.create({
   },
   statusPill: {
     minHeight: 38,
-    paddingLeft: 14,
-    paddingRight: 8,
+    paddingLeft: 13,
+    paddingRight: 7,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
+    flexShrink: 0,
   },
-  statusPillText: { fontSize: 13, fontWeight: "700" },
+  statusPillText: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", includeFontPadding: false },
   statusPillBadge: {
     minWidth: 22,
     height: 22,
@@ -1779,8 +1790,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
-  statusPillBadgeText: { fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  statusPillBadgeText: {
+    fontFamily: fonts.bold,
+    fontSize: 11,
+    fontWeight: "700",
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
   searchToggleBtn: {
     marginLeft: "auto",
     width: 40,
@@ -1789,15 +1807,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
-  monthCardTitle: { fontSize: 15, fontWeight: "700" },
+  monthCardTitle: { fontFamily: fonts.bold, fontSize: 15, fontWeight: "700" },
   monthMetricsRow: {
     flexDirection: "row",
     gap: 10,
   },
   monthCol: { flex: 1, minWidth: 0, gap: 4 },
-  monthColLabel: { fontSize: 12, fontWeight: "500" },
-  monthColVal: { fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  monthColLabel: { fontFamily: fonts.medium, fontSize: 12, fontWeight: "500" },
+  monthColVal: { fontFamily: fonts.bold, fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
   labaHead: { flexDirection: "row", alignItems: "center", gap: 5 },
   labaIconBadge: {
     width: 18,
@@ -1820,11 +1839,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  txListRight: { alignItems: "flex-end", gap: 4 },
-  amount: { fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  txListRight: { alignItems: "flex-end", gap: 4, flexShrink: 0 },
+  amount: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
   totalRow: { minHeight: 42, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  totalLabel: { fontSize: 14, fontWeight: "700" },
-  totalValue: { fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  totalLabel: { fontFamily: fonts.bold, fontSize: 14, fontWeight: "700" },
+  totalValue: { fontFamily: fonts.bold, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   transactionRow: {
     minHeight: 72,
     paddingVertical: 10,
@@ -1832,7 +1851,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  amountWrap: { alignItems: "flex-end", gap: 4 },
+  amountWrap: { alignItems: "flex-end", gap: 4, flexShrink: 0 },
   keyRow: {
     minHeight: 50,
     paddingVertical: 8,
@@ -1850,10 +1869,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   customerAvatar: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
-  customerInitial: { fontWeight: "700", fontSize: 13 },
+  customerInitial: { fontFamily: fonts.bold, fontWeight: "700", fontSize: 13 },
   trashHit: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   modalCard: { borderWidth: 1, borderRadius: radius.sheet, padding: space[5], gap: space[3] },
-  modalTitle: { fontSize: 18, fontWeight: "700" },
+  modalTitle: { fontFamily: fonts.bold, fontSize: 18, fontWeight: "700" },
   paperCard: {
     backgroundColor: colors.paper,
     borderRadius: radius.card,
@@ -1863,16 +1882,16 @@ const styles = StyleSheet.create({
     borderColor: "#D8E0EC",
   },
   paperHead: { alignItems: "center", gap: 4, paddingVertical: 4 },
-  paperShop: { color: colors.ink, fontSize: 19, fontWeight: "700", textAlign: "center" },
-  paperSub: { color: "#475569", fontSize: 12, textAlign: "center" },
+  paperShop: { fontFamily: fonts.bold, color: colors.ink, fontSize: 19, fontWeight: "700", textAlign: "center" },
+  paperSub: { fontFamily: fonts.regular, color: "#475569", fontSize: 12, textAlign: "center" },
   paperRule: { height: 1, backgroundColor: "#CBD5E1", marginVertical: 4 },
   paperRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 },
-  paperLabel: { color: "#334155", fontSize: 13, flex: 1 },
-  paperValue: { color: colors.ink, fontSize: 13, fontWeight: "700", textAlign: "right" },
+  paperLabel: { fontFamily: fonts.regular, color: "#334155", fontSize: 13, flex: 1 },
+  paperValue: { fontFamily: fonts.bold, color: colors.ink, fontSize: 13, fontWeight: "700", textAlign: "right" },
   paperTotalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 4 },
-  paperTotalLabel: { color: colors.ink, fontSize: 14, fontWeight: "700" },
-  paperTotalVal: { color: colors.ink, fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  paperFooter: { color: "#334155", fontSize: 12, textAlign: "center", lineHeight: 18 },
-  paperBrandFoot: { color: "#64748B", fontSize: 11, textAlign: "center" },
+  paperTotalLabel: { fontFamily: fonts.bold, color: colors.ink, fontSize: 14, fontWeight: "700" },
+  paperTotalVal: { fontFamily: fonts.bold, color: colors.ink, fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  paperFooter: { fontFamily: fonts.regular, color: "#334155", fontSize: 12, textAlign: "center", lineHeight: 18 },
+  paperBrandFoot: { fontFamily: fonts.regular, color: "#64748B", fontSize: 11, textAlign: "center" },
   monoCode: { fontFamily: fonts.mono, fontWeight: "500" },
 });

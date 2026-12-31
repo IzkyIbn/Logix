@@ -1,6 +1,6 @@
 {
   "name": "logix",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.34.6",
@@ -15,9 +15,9 @@
     "test:worker": "pnpm --filter @logix/worker test",
     "test:mobile": "pnpm --filter @starter/mobile test",
     "test": "pnpm run test:mobile && pnpm run test:worker",
-    "build": "turbo run build",
+    "build": "pnpm -r --if-present run build",
     "lint": "eslint .",
-    "typecheck": "turbo run typecheck",
+    "typecheck": "pnpm -r --if-present run typecheck",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
