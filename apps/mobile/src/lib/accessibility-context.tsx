@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Appearance, AppState, Dimensions } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as SystemUI from "expo-system-ui";
@@ -52,38 +52,98 @@ const AccessibilityContext = createContext<AccessibilityContextValue>({
 });
 
 export function AccessibilityProvider({ children }: { children: ReactNode }) {
-  const [systemScheme, setSystemScheme] = useState<string | null | undefined>(() =>
-    Appearance.getColorScheme(),
-  );
+  const initialSystem = Appearance.getColorScheme();
   const [highContrast, setHighContrastState] = useState(false);
   const [themeMode, setThemeModeState] = useState<ThemeMode>("system");
+  const [committedScheme, setCommittedScheme] = useState<ResolvedScheme>(() =>
+    resolveColorScheme("system", initialSystem),
+  );
   const [reducedMotion, setReducedMotion] = useState(false);
   const [reveal, setReveal] = useState<ThemeRevealRequest | null>(null);
 
+  const themeModeRef = useRef<ThemeMode>(themeMode);
+  const committedSchemeRef = useRef<ResolvedScheme>(committedScheme);
+  const highContrastRef = useRef<boolean>(highContrast);
+  const reducedMotionRef = useRef<boolean>(reducedMotion);
+  const pendingRef = useRef<{ id: number; scheme: ResolvedScheme } | null>(null);
+
   useEffect(() => {
-    const syncSystemScheme = () => {
-      setSystemScheme(Appearance.getColorScheme());
+    themeModeRef.current = themeMode;
+  }, [themeMode]);
+
+  useEffect(() => {
+    committedSchemeRef.current = committedScheme;
+  }, [committedScheme]);
+
+  useEffect(() => {
+    highContrastRef.current = highContrast;
+  }, [highContrast]);
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+
+  const transitionToScheme = useCallback((nextScheme: ResolvedScheme, origin?: RevealOrigin) => {
+    if (nextScheme === committedSchemeRef.current) {
+      pendingRef.current = null;
+      setReveal(null);
+      return;
+    }
+    if (reducedMotionRef.current) {
+      pendingRef.current = null;
+      setReveal(null);
+      committedSchemeRef.current = nextScheme;
+      setCommittedScheme(nextScheme);
+      return;
+    }
+    const { width, height } = Dimensions.get("window");
+    const id = Date.now() + Math.random();
+    const nextPalette = selectThemePalette(nextScheme, highContrastRef.current);
+    pendingRef.current = { id, scheme: nextScheme };
+    setReveal({
+      id,
+      x: origin?.x ?? width / 2,
+      y: origin?.y ?? height * 0.72,
+      toBg: nextPalette.bg,
+      edgeColor: nextScheme === "dark" ? darkColors.copper : colors.copper,
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleSystemScheme = (nextSystem: string | null | undefined) => {
+      if (themeModeRef.current !== "system") return;
+      const nextScheme = resolveColorScheme("system", nextSystem);
+      if (nextScheme === committedSchemeRef.current) return;
+      const { width } = Dimensions.get("window");
+      transitionToScheme(nextScheme, { x: width / 2, y: 0 });
     };
     const appearanceSub = Appearance.addChangeListener(({ colorScheme }) => {
-      setSystemScheme(colorScheme);
+      handleSystemScheme(colorScheme);
     });
     const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") syncSystemScheme();
+      if (nextState === "active") handleSystemScheme(Appearance.getColorScheme());
     });
     return () => {
       appearanceSub.remove();
       appStateSub.remove();
     };
-  }, []);
+  }, [transitionToScheme]);
 
   useEffect(() => {
     void Promise.all([
       SecureStore.getItemAsync(HIGH_CONTRAST_KEY).catch(() => null),
       SecureStore.getItemAsync(THEME_MODE_KEY).catch(() => null),
     ]).then(([hc, storedTheme]) => {
-      if (hc === "1") setHighContrastState(true);
+      if (hc === "1") {
+        highContrastRef.current = true;
+        setHighContrastState(true);
+      }
       if (storedTheme === "system" || storedTheme === "light" || storedTheme === "dark") {
+        themeModeRef.current = storedTheme;
         setThemeModeState(storedTheme);
+        const restoredScheme = resolveColorScheme(storedTheme, Appearance.getColorScheme());
+        committedSchemeRef.current = restoredScheme;
+        setCommittedScheme(restoredScheme);
       }
     });
   }, []);
@@ -92,11 +152,17 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     void AccessibilityInfo.isReduceMotionEnabled()
       .then((value) => {
-        if (mounted) setReducedMotion(Boolean(value));
+        if (mounted) {
+          const enabled = Boolean(value);
+          reducedMotionRef.current = enabled;
+          setReducedMotion(enabled);
+        }
       })
       .catch(() => undefined);
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
-      setReducedMotion(Boolean(value));
+      const enabled = Boolean(value);
+      reducedMotionRef.current = enabled;
+      setReducedMotion(enabled);
     });
     return () => {
       mounted = false;
@@ -104,7 +170,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const resolvedScheme = resolveColorScheme(themeMode, systemScheme);
+  const resolvedScheme = committedScheme;
   const isDark = resolvedScheme === "dark";
   const palette = selectThemePalette(resolvedScheme, highContrast);
 
@@ -113,30 +179,29 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
   }, [palette.bg]);
 
   const setHighContrast = useCallback((enabled: boolean) => {
+    highContrastRef.current = enabled;
     setHighContrastState(enabled);
     void SecureStore.setItemAsync(HIGH_CONTRAST_KEY, enabled ? "1" : "0").catch(() => undefined);
   }, []);
 
   const setThemeMode = useCallback(
     (nextMode: ThemeMode, origin?: RevealOrigin) => {
-      const latestSystem = nextMode === "system" ? Appearance.getColorScheme() ?? systemScheme : systemScheme;
-      if (nextMode === "system") setSystemScheme(latestSystem);
-      const nextScheme = resolveColorScheme(nextMode, latestSystem);
-      if (nextScheme !== resolvedScheme && !reducedMotion) {
-        const { width, height } = Dimensions.get("window");
-        setReveal({
-          id: Date.now() + Math.random(),
-          x: origin?.x ?? width / 2,
-          y: origin?.y ?? height * 0.72,
-          fromBg: palette.bg,
-          edgeColor: nextScheme === "dark" ? darkColors.copper : colors.copper,
-        });
-      }
+      themeModeRef.current = nextMode;
       setThemeModeState(nextMode);
       void SecureStore.setItemAsync(THEME_MODE_KEY, nextMode).catch(() => undefined);
+      const nextScheme = resolveColorScheme(nextMode, Appearance.getColorScheme());
+      transitionToScheme(nextScheme, origin);
     },
-    [palette.bg, reducedMotion, resolvedScheme, systemScheme],
+    [transitionToScheme],
   );
+
+  const handleRevealCovered = useCallback((coveredId: number) => {
+    const pending = pendingRef.current;
+    if (!pending || pending.id !== coveredId) return;
+    pendingRef.current = null;
+    committedSchemeRef.current = pending.scheme;
+    setCommittedScheme(pending.scheme);
+  }, []);
 
   const handleRevealComplete = useCallback((finishedId: number) => {
     setReveal((current) => (current?.id === finishedId ? null : current));
@@ -155,7 +220,11 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-      <ThemeRevealOverlay reveal={reveal} onComplete={handleRevealComplete} />
+      <ThemeRevealOverlay
+        reveal={reveal}
+        onCovered={handleRevealCovered}
+        onComplete={handleRevealComplete}
+      />
     </AccessibilityContext.Provider>
   );
 }

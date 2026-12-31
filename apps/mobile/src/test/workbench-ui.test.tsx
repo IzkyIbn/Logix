@@ -88,7 +88,8 @@ describe("Modern Precision Workbench widgets", () => {
     expect(labelNode.props.numberOfLines).toBe(1);
   });
 
-  it("tracks live Appearance changes when Otomatis (system) mode is active", async () => {
+  it("tracks live Appearance changes with staged smooth transition when Otomatis is active", async () => {
+    jest.useFakeTimers();
     let listener: Parameters<typeof Appearance.addChangeListener>[0] | null = null;
     const getSpy = jest.spyOn(Appearance, "getColorScheme").mockReturnValue("light");
     const addSpy = jest.spyOn(Appearance, "addChangeListener").mockImplementation((cb) => {
@@ -96,26 +97,35 @@ describe("Modern Precision Workbench widgets", () => {
       return { remove: jest.fn() };
     });
 
-    await render(
-      <AccessibilityProvider>
-        <ThemeProbe />
-      </AccessibilityProvider>,
-    );
-    expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
+    try {
+      await render(
+        <AccessibilityProvider>
+          <ThemeProbe />
+        </AccessibilityProvider>,
+      );
+      expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
 
-    getSpy.mockReturnValue("dark");
-    await act(async () => {
-      listener?.({ colorScheme: "dark" });
-    });
-    expect(screen.getByTestId("theme-state").props.children).toBe("system:dark:true");
+      getSpy.mockReturnValue("dark");
+      await act(async () => {
+        listener?.({ colorScheme: "dark" });
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(screen.getByTestId("theme-state").props.children).toBe("system:dark:true");
 
-    getSpy.mockReturnValue("light");
-    await act(async () => {
-      listener?.({ colorScheme: "light" });
-    });
-    expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
-
-    getSpy.mockRestore();
-    addSpy.mockRestore();
+      getSpy.mockReturnValue("light");
+      await act(async () => {
+        listener?.({ colorScheme: "light" });
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(screen.getByTestId("theme-state").props.children).toBe("system:light:false");
+    } finally {
+      getSpy.mockRestore();
+      addSpy.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });

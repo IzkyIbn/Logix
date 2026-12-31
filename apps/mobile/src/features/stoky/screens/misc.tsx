@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, Keyboard, Modal, Pressable, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Animated, Image, Keyboard, Modal, Pressable, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -15,7 +15,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react-native";
-import { DailyPulseChart } from "@/components/logix/design-widgets";
+import { DailyPulseChart, useReducedMotion } from "@/components/logix/design-widgets";
 import { DeleteAccountButton, SignOutButton } from "@/components/sign-out-button";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
@@ -612,6 +612,57 @@ export function ShopSettingsScreen() {
     { key: "light", label: "Terang" },
     { key: "dark", label: "Gelap" },
   ];
+  const reducedMotion = useReducedMotion();
+  const [themeTrackWidth, setThemeTrackWidth] = useState(0);
+  const activeThemeIndex = Math.max(
+    0,
+    themeChoices.findIndex((choice) => choice.key === themeMode),
+  );
+  const themeThumbWidth = themeTrackWidth > 8 ? (themeTrackWidth - 8) / themeChoices.length : 0;
+  const [thumbX] = useState(() => new Animated.Value(0));
+  const thumbInitializedRef = useRef(false);
+  const [contrastAnim] = useState(() => new Animated.Value(highContrast ? 1 : 0));
+
+  useEffect(() => {
+    if (themeThumbWidth <= 0) return;
+    const targetX = activeThemeIndex * themeThumbWidth;
+    if (!thumbInitializedRef.current || reducedMotion) {
+      thumbInitializedRef.current = true;
+      thumbX.setValue(targetX);
+      return;
+    }
+    const anim = Animated.spring(thumbX, {
+      toValue: targetX,
+      damping: 22,
+      stiffness: 260,
+      mass: 0.85,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [activeThemeIndex, reducedMotion, themeThumbWidth, thumbX]);
+
+  useEffect(() => {
+    const target = highContrast ? 1 : 0;
+    if (reducedMotion) {
+      contrastAnim.setValue(target);
+      return;
+    }
+    const anim = Animated.spring(contrastAnim, {
+      toValue: target,
+      damping: 20,
+      stiffness: 280,
+      mass: 0.8,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [contrastAnim, highContrast, reducedMotion]);
+
+  const contrastKnobX = contrastAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 18],
+  });
 
   return (
     <AppShell screen="shop-settings" title="Toko">
@@ -670,8 +721,25 @@ export function ShopSettingsScreen() {
 
         <View
           accessibilityRole="tablist"
+          onLayout={(event) => {
+            const nextW = Math.round(event.nativeEvent.layout.width);
+            if (nextW > 0 && nextW !== themeTrackWidth) setThemeTrackWidth(nextW);
+          }}
           style={[styles.themeTrack, { backgroundColor: palette.segmentTrack }]}
         >
+          {themeThumbWidth > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.themeThumb,
+                {
+                  width: themeThumbWidth,
+                  backgroundColor: palette.primary,
+                  transform: [{ translateX: thumbX }],
+                },
+              ]}
+            />
+          ) : null}
           {themeChoices.map((choice) => {
             const active = themeMode === choice.key;
             return (
@@ -688,7 +756,7 @@ export function ShopSettingsScreen() {
                 }}
                 style={[
                   styles.themeSeg,
-                  active && { backgroundColor: palette.primary },
+                  active && themeThumbWidth === 0 && { backgroundColor: palette.primary },
                 ]}
               >
                 <Text
@@ -717,12 +785,12 @@ export function ShopSettingsScreen() {
         >
           <Text style={[styles.syncText, { color: palette.text }]}>Mode kontras tinggi</Text>
           <View style={[styles.toggle, { backgroundColor: highContrast ? palette.primary : palette.borderStrong }]}>
-            <View
+            <Animated.View
               style={[
                 styles.toggleKnob,
                 {
                   backgroundColor: "#FFFFFF",
-                  alignSelf: highContrast ? "flex-end" : "flex-start",
+                  transform: [{ translateX: contrastKnobX }],
                 },
               ]}
             />
@@ -1214,10 +1282,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   themeTrack: {
+    position: "relative",
     flexDirection: "row",
     padding: 4,
     borderRadius: radius.pill,
-    gap: 4,
+  },
+  themeThumb: {
+    position: "absolute",
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: radius.pill,
   },
   themeSeg: {
     flex: 1,
