@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getBrandFieldGuide } from "../src/lib/ai-skills/brand-field-guide";
-import { extractCameraTextClues, extractCodesFromText } from "../src/lib/ai-skills/ocr-camera-text-skill";
+import {
+  extractCameraTextClues,
+  extractCodesFromText,
+  findFuzzyCatalogCodeMatches,
+  normalizeOcrCodeVariants,
+} from "../src/lib/ai-skills/ocr-camera-text-skill";
+import {
+  MODEL_MICRO_PROFILES,
+  getModelMicroProfile,
+  scoreMicroDetailTieBreaker,
+} from "../src/lib/ai-skills/micro-details-guide";
 import { buildShopMemoryBriefing } from "../src/lib/ai-skills/shop-memory-skill";
 import {
   FALLBACK_VISION_MODELS,
@@ -244,4 +254,69 @@ test("Quota error detector, non-deprecated fallback list, and adaptive dual-brai
     /4006/,
   );
   assert.equal(quotaCalls.length, 1);
+});
+
+test("OCR code normalization fixes letter-for-digit slips and fuzzy matcher recovers 1-char OCR errors safely", () => {
+  assert.ok(normalizeOcrCodeVariants("CPH22O9").includes("CPH2209"));
+  assert.ok(normalizeOcrCodeVariants("X6B50").includes("X6850"));
+  assert.ok(normalizeOcrCodeVariants("SM-A1S5F").includes("SM-A155F"));
+  assert.ok(normalizeOcrCodeVariants("RMX3B30").includes("RMX3830"));
+
+  const catalog = [
+    { phone_model_id: "m-oppo-a16", code: "CPH2269" },
+    { phone_model_id: "m-oppo-a16k", code: "CPH2349" },
+    { phone_model_id: "m-realme-c21", code: "RMX2269" },
+    { phone_model_id: "m-infinix-note40", code: "X6853" },
+    { phone_model_id: "m-tecno-short", code: "KJ5" },
+  ];
+
+  // Visually confusable 1-char slip: 8 <-> 6
+  const fuzzyCph = findFuzzyCatalogCodeMatches("CPH2289", catalog);
+  assert.equal(fuzzyCph.length, 1);
+  assert.equal(fuzzyCph[0].phone_model_id, "m-oppo-a16");
+  assert.equal(fuzzyCph[0].distance, 1);
+  assert.equal(fuzzyCph[0].visuallyConfusable, true);
+
+  // Prefix mismatch must never match (RMX2269 vs CPH2269)
+  const crossPrefix = findFuzzyCatalogCodeMatches("RMX2289", catalog);
+  assert.equal(crossPrefix.length, 1);
+  assert.equal(crossPrefix[0].phone_model_id, "m-realme-c21");
+
+  // Two-character difference must be rejected
+  assert.equal(findFuzzyCatalogCodeMatches("CPH2989", catalog).length, 0);
+
+  // Codes shorter than 5 chars must not fuzzy-match
+  assert.equal(findFuzzyCatalogCodeMatches("KJ6", catalog).length, 0);
+});
+
+test("Expanded micro-details catalog covers 100+ Indonesian phone models and breaks twin ties cleanly", () => {
+  const totalProfiles = Object.keys(MODEL_MICRO_PROFILES).length;
+  assert.ok(totalProfiles >= 100, `Expected >= 100 micro-detail profiles, got ${totalProfiles}`);
+
+  // Key Indonesian models across major brands exist
+  assert.ok(getModelMicroProfile("Infinix", "Note 40 Pro"));
+  assert.ok(getModelMicroProfile("Samsung", "Galaxy A55 5G"));
+  assert.ok(getModelMicroProfile("POCO", "X6 Pro 5G"));
+  assert.ok(getModelMicroProfile("Vivo", "V40"));
+  assert.ok(getModelMicroProfile("Tecno", "Camon 30"));
+  assert.ok(getModelMicroProfile("itel", "S24"));
+  assert.ok(getModelMicroProfile("iPhone", "16"));
+
+  // Key Island + colorway separates Galaxy A55 from A54
+  const a55Hit = scoreMicroDetailTieBreaker(
+    { backColor: "Awesome Lilac", microDetails: "bingkai aluminium datar dengan tonjolan Key Island" },
+    "Samsung",
+    "Galaxy A55 5G",
+  );
+  const a54Hit = scoreMicroDetailTieBreaker(
+    { backColor: "Awesome Lilac", microDetails: "bingkai aluminium datar dengan tonjolan Key Island" },
+    "Samsung",
+    "Galaxy A54 5G",
+  );
+  assert.ok(a55Hit.delta > a54Hit.delta, `Expected A55 (${a55Hit.delta}) > A54 (${a54Hit.delta})`);
+
+  // 108MP vs 50MP stamp cleanly separates Infinix Hot 40 Pro vs Hot 40i
+  const hot40ProHit = scoreMicroDetailTieBreaker({ cameraText: "108MP AI CAMERA" }, "Infinix", "Hot 40 Pro");
+  const hot40iHit = scoreMicroDetailTieBreaker({ cameraText: "108MP AI CAMERA" }, "Infinix", "Hot 40i");
+  assert.ok(hot40ProHit.delta > 0 && hot40iHit.delta < 0);
 });

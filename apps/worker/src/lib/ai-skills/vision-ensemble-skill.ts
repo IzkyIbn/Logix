@@ -815,20 +815,28 @@ export async function runStage2Verifier(
   geminiKeys: string[] = [],
   geminiFetch?: GeminiFetchFn,
   gatewayConfig?: AiGatewayPoolConfig | AiGatewayGeminiConfig | null,
+  options?: {
+    excludeTags?: Set<string>;
+    thinkingLevel?: "minimal" | "low" | "medium" | "high";
+    maxTargets?: number;
+  },
 ): Promise<{ text: string; modelTag: string }> {
   const gatewayPool = toAiGatewayPool(gatewayConfig);
   const gatewayId = gatewayPool?.gatewayId;
+  const thinkingLevelOverride = options?.thinkingLevel ?? "medium";
 
   if (gatewayPool && typeof ai?.gateway === "function") {
     try {
       const res = await runAiGatewayVisionWithFallback({
         ai,
-        config: gatewayPool,
+        config: options?.excludeTags?.size ? { ...gatewayPool, routeModel: undefined } : gatewayPool,
         images,
         systemPrompt,
         userPrompt,
         timeoutMs,
-        thinkingLevelOverride: "low",
+        thinkingLevelOverride,
+        excludeTags: options?.excludeTags,
+        maxTargets: options?.maxTargets,
       });
       return { text: res.text, modelTag: res.modelTag };
     } catch (err) {
@@ -836,12 +844,19 @@ export async function runStage2Verifier(
         "[Logix AIGW Verifier] pool failed, falling back to Workers AI:",
         err instanceof Error ? err.message : String(err),
       );
+      if (options?.excludeTags?.size) {
+        throw err;
+      }
     }
   } else if (geminiKeys.length > 0) {
     try {
+      const models = options?.excludeTags?.size
+        ? GEMINI_VISION_MODELS.filter((m) => !options.excludeTags!.has(m.tag))
+        : GEMINI_VISION_MODELS;
+      if (models.length === 0) throw new Error("NO_SECONDARY_GEMINI_VERIFIER");
       const res = await runGeminiVisionWithFallback({
         keys: geminiKeys,
-        models: GEMINI_VISION_MODELS,
+        models,
         images,
         systemPrompt,
         userPrompt,
@@ -854,6 +869,9 @@ export async function runStage2Verifier(
         "[Logix Gemini Verifier] pool failed, falling back to Workers AI:",
         err instanceof Error ? err.message : String(err),
       );
+      if (options?.excludeTags?.size) {
+        throw err;
+      }
     }
   }
 
