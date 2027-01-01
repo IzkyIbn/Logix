@@ -155,7 +155,7 @@ export function AppShell({
     }).start();
   }
 
-  const dockBottomPad = Math.max(insets.bottom, 12);
+  const dockBottomPad = 20 + Math.max(insets.bottom, 6);
   const dockHeight = 76 + dockBottomPad;
   const dockSlotHeight = keyboard.navCollapse.interpolate({
     inputRange: [0, 1],
@@ -223,7 +223,7 @@ export function AppShell({
                   : stickyFooter
                     ? 24
                     : hostedRootTab
-                      ? 124 + insets.bottom
+                      ? 136 + insets.bottom
                       : showBottomDock || bottomBarOverride
                         ? 28
                         : Math.max(24, insets.bottom + 16),
@@ -306,9 +306,10 @@ export function AppShell({
                 styles.overridePill,
                 {
                   backgroundColor: palette.dockBg,
-                  borderColor: highContrast ? palette.borderStrong : palette.border,
+                  borderColor: highContrast ? palette.borderStrong : palette.dockBorder,
+                  borderWidth: highContrast ? 1.5 : 1,
                 },
-                !highContrast && !palette.isDark && shadows.dock,
+                !highContrast && shadows.dock,
               ]}
             >
               {bottomBarOverride}
@@ -338,9 +339,10 @@ export function AppShell({
                   styles.dockPill,
                   {
                     backgroundColor: palette.dockBg,
-                    borderColor: highContrast ? palette.borderStrong : palette.border,
+                    borderColor: highContrast ? palette.borderStrong : palette.dockBorder,
+                    borderWidth: highContrast ? 1.5 : 1,
                   },
-                  !highContrast && !palette.isDark && shadows.dock,
+                  !highContrast && shadows.dock,
                 ]}
               >
                 <NavTabButton
@@ -381,8 +383,9 @@ export function AppShell({
                         styles.fabCircle,
                         {
                           backgroundColor: palette.copper,
-                          borderColor: palette.bg,
+                          borderColor: palette.dockBg,
                         },
+                        !highContrast && styles.fabElevation,
                       ]}
                     >
                       <ScanLine
@@ -556,15 +559,15 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   overrideWrap: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 22,
     paddingTop: 8,
   },
   overridePill: {
     width: "100%",
-    maxWidth: 720,
+    maxWidth: 376,
     alignSelf: "center",
     minHeight: 62,
-    borderRadius: radius.dock,
+    borderRadius: 31,
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -574,16 +577,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   dockOuter: {
-    paddingHorizontal: 14,
-    paddingTop: 12,
+    paddingHorizontal: 22,
+    paddingTop: 14,
     justifyContent: "flex-end",
   },
   dockPill: {
     width: "100%",
-    maxWidth: 720,
+    maxWidth: 376,
     alignSelf: "center",
-    height: 64,
-    borderRadius: radius.dock,
+    height: 62,
+    borderRadius: 31,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -598,7 +601,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
+    gap: 2,
   },
   tabText: {
     fontSize: 11,
@@ -606,27 +609,27 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   fabSpacer: {
-    width: 68,
-    height: 64,
+    width: 64,
+    height: 62,
     alignItems: "center",
     justifyContent: "center",
   },
   fabLift: {
-    marginTop: -22,
+    marginTop: -24,
   },
   fabCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     borderWidth: 3,
     alignItems: "center",
     justifyContent: "center",
   },
   fabElevation: {
     shadowColor: "#0E3A3B",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 10,
   },
 });

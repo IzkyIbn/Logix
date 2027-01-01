@@ -21,7 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "expo-router";
 import { ArrowLeftRight, House, Package, ScanLine, Store } from "lucide-react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { ScalePressable } from "@/components/logix/design-widgets";
 import {
   ROOT_TAB_ORDER,
@@ -527,10 +527,10 @@ export function RootTabsHost({
     }).start();
   }
 
-  const dockBottom = 14 + insets.bottom;
+  const dockBottom = 20 + Math.max(insets.bottom, 6);
   const dockTranslateY = dockHiddenAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 112 + insets.bottom],
+    outputRange: [0, 124 + insets.bottom],
   });
   const dockOpacity = dockHiddenAnim.interpolate({
     inputRange: [0, 1],
@@ -538,7 +538,7 @@ export function RootTabsHost({
   });
   const overrideTranslateY = overrideAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [100 + insets.bottom, 0],
+    outputRange: [112 + insets.bottom, 0],
   });
 
   const sparepartsParams = tabParams.spareparts;
@@ -606,18 +606,18 @@ export function RootTabsHost({
         )}
         {renderLayer("shop-settings", <ShopSettingsScreen />)}
 
-        {/* Soft bottom fade shield so scrolling content never flashes in the gap beneath the floating dock */}
+        {/* Minimal bottom edge feather only along the gesture bar so content visibly slides beneath the floating pill */}
         {!hideMainDock || Boolean(activeDockOverride && !activeKeyboardVisible) ? (
           <View
             pointerEvents="none"
-            style={[styles.dockBottomShield, { height: 96 + insets.bottom }]}
+            style={[styles.dockBottomShield, { height: 42 + insets.bottom }]}
           >
             <Svg width="100%" height="100%" preserveAspectRatio="none">
               <Defs>
                 <LinearGradient id="logixDockFade" x1="0" y1="0" x2="0" y2="1">
                   <Stop offset="0%" stopColor={palette.bg} stopOpacity="0" />
-                  <Stop offset="52%" stopColor={palette.bg} stopOpacity="0.88" />
-                  <Stop offset="100%" stopColor={palette.bg} stopOpacity="1" />
+                  <Stop offset="62%" stopColor={palette.bg} stopOpacity="0.62" />
+                  <Stop offset="100%" stopColor={palette.bg} stopOpacity="0.94" />
                 </LinearGradient>
               </Defs>
               <Rect x="0" y="0" width="100%" height="100%" fill="url(#logixDockFade)" />
@@ -638,22 +638,47 @@ export function RootTabsHost({
               },
             ]}
           >
-            <View
-              style={[
-                styles.overridePill,
-                {
-                  backgroundColor: palette.dockBg,
-                  borderColor: highContrast ? palette.borderStrong : palette.dockBorder,
-                },
-                !highContrast && (palette.isDark ? styles.dockShadowDark : styles.dockShadowLight),
-              ]}
-            >
-              {activeDockOverride}
+            <View style={styles.dockShellBox}>
+              {!highContrast ? (
+                <View pointerEvents="none" style={styles.dockFloatShadowWrap}>
+                  <Svg width="100%" height="100%" viewBox="0 0 360 56" preserveAspectRatio="none">
+                    <Defs>
+                      <RadialGradient id="logixOverrideFloatShadow" cx="50%" cy="46%" rx="48%" ry="46%">
+                        <Stop
+                          offset="0%"
+                          stopColor={palette.isDark ? "#000000" : "#0E3A3B"}
+                          stopOpacity={palette.isDark ? "0.66" : "0.24"}
+                        />
+                        <Stop
+                          offset="58%"
+                          stopColor={palette.isDark ? "#000000" : "#0E3A3B"}
+                          stopOpacity={palette.isDark ? "0.28" : "0.09"}
+                        />
+                        <Stop offset="100%" stopColor={palette.isDark ? "#000000" : "#0E3A3B"} stopOpacity="0" />
+                      </RadialGradient>
+                    </Defs>
+                    <Ellipse cx="180" cy="28" rx="172" ry="24" fill="url(#logixOverrideFloatShadow)" />
+                  </Svg>
+                </View>
+              ) : null}
+              <View
+                style={[
+                  styles.overridePill,
+                  {
+                    backgroundColor: palette.dockBg,
+                    borderColor: highContrast ? palette.borderStrong : palette.dockBorder,
+                    borderWidth: highContrast ? 1.5 : 1,
+                  },
+                  !highContrast && (palette.isDark ? styles.dockShadowDark : styles.dockShadowLight),
+                ]}
+              >
+                {activeDockOverride}
+              </View>
             </View>
           </Animated.View>
         ) : null}
 
-        {/* Floating Pill Bottom Dock (64px height, 32px radius, Copper cutout scan button + sliding active pill + 2px Copper signal pulse) */}
+        {/* Floating Capsule Bottom Dock (elevated solid pill + diffused floor shadow + raised Copper scan crown) */}
         <Animated.View
           pointerEvents={hideMainDock ? "none" : "box-none"}
           style={[
@@ -665,105 +690,136 @@ export function RootTabsHost({
             },
           ]}
         >
-          <View
-            onLayout={(e) => {
-              const w = Math.round(e.nativeEvent.layout.width);
-              if (w > 0 && w !== dockInnerWidth) setDockInnerWidth(w);
-            }}
-            style={[
-              styles.dockPill,
-              {
-                backgroundColor: palette.dockBg,
-                borderColor: highContrast ? palette.borderStrong : palette.dockBorder,
-              },
-              !highContrast && (palette.isDark ? styles.dockShadowDark : styles.dockShadowLight),
-            ]}
-          >
-            {activePillWidth > 0 ? (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.dockActivePill,
-                  {
-                    width: activePillWidth,
-                    backgroundColor: palette.dockActiveBg,
-                    opacity: sliderOpacity,
-                    transform: [{ translateX: sliderX }],
-                  },
-                ]}
-              />
+          <View style={styles.dockShellBox}>
+            {!highContrast ? (
+              <View pointerEvents="none" style={styles.dockFloatShadowWrap}>
+                <Svg width="100%" height="100%" viewBox="0 0 360 56" preserveAspectRatio="none">
+                  <Defs>
+                    <RadialGradient id="logixDockFloatShadow" cx="50%" cy="46%" rx="48%" ry="46%">
+                      <Stop
+                        offset="0%"
+                        stopColor={palette.isDark ? "#000000" : "#0E3A3B"}
+                        stopOpacity={palette.isDark ? "0.72" : "0.25"}
+                      />
+                      <Stop
+                        offset="58%"
+                        stopColor={palette.isDark ? "#000000" : "#0E3A3B"}
+                        stopOpacity={palette.isDark ? "0.3" : "0.1"}
+                      />
+                      <Stop offset="100%" stopColor={palette.isDark ? "#000000" : "#0E3A3B"} stopOpacity="0" />
+                    </RadialGradient>
+                  </Defs>
+                  <Ellipse cx="180" cy="28" rx="172" ry="24" fill="url(#logixDockFloatShadow)" />
+                </Svg>
+              </View>
             ) : null}
 
-            <View pointerEvents="none" style={styles.copperTraceTrack}>
-              <Animated.View
-                style={[
-                  styles.copperPulse,
-                  {
-                    backgroundColor: palette.copper,
-                    opacity: pulseOpacity,
-                    transform: [{ translateX: pulseX }],
-                  },
-                ]}
-              />
-            </View>
+            <View
+              onLayout={(e) => {
+                const w = Math.round(e.nativeEvent.layout.width);
+                if (w > 0 && w !== dockInnerWidth) setDockInnerWidth(w);
+              }}
+              style={[
+                styles.dockPill,
+                {
+                  backgroundColor: palette.dockBg,
+                  borderColor: highContrast ? palette.borderStrong : palette.dockBorder,
+                  borderWidth: highContrast ? 1.5 : 1,
+                },
+                !highContrast && (palette.isDark ? styles.dockShadowDark : styles.dockShadowLight),
+              ]}
+            >
+              {palette.isDark && !highContrast ? (
+                <View pointerEvents="none" style={styles.dockTopHighlight} />
+              ) : null}
 
-            <DockTabItem
-              label="Beranda"
-              active={activeTab === "dashboard"}
-              icon={House}
-              onLayout={recordSlotLayout("dashboard")}
-              onPress={() => switchTab("dashboard")}
-            />
-            <DockTabItem
-              label="Stok"
-              active={activeTab === "spareparts"}
-              icon={Package}
-              onLayout={recordSlotLayout("spareparts")}
-              onPress={() => switchTab("spareparts")}
-            />
-
-            <View style={styles.fabSlot} onLayout={recordSlotLayout("scan-camera")} pointerEvents="box-none">
-              <Animated.View style={[styles.fabAnchor, { transform: [{ scale: fabScale }] }]}>
-                <TouchableOpacity
-                  activeOpacity={0.86}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: activeTab === "scan-camera" }}
-                  accessibilityLabel="Pindai tipe HP dengan kamera"
-                  onPressIn={pressFabIn}
-                  onPressOut={pressFabOut}
-                  onPress={() => switchTab("scan-camera")}
+              {activePillWidth > 0 ? (
+                <Animated.View
+                  pointerEvents="none"
                   style={[
-                    styles.fabCircle,
+                    styles.dockActivePill,
                     {
-                      backgroundColor: palette.copper,
-                      borderColor: palette.bg,
+                      width: activePillWidth,
+                      backgroundColor: palette.dockActiveBg,
+                      opacity: sliderOpacity,
+                      transform: [{ translateX: sliderX }],
                     },
                   ]}
-                >
-                  <ScanLine
-                    size={22}
-                    color={palette.onCopper}
-                    strokeWidth={2.4}
-                  />
-                </TouchableOpacity>
-              </Animated.View>
-            </View>
+                />
+              ) : null}
 
-            <DockTabItem
-              label="Transaksi"
-              active={activeTab === "transactions"}
-              icon={ArrowLeftRight}
-              onLayout={recordSlotLayout("transactions")}
-              onPress={() => switchTab("transactions")}
-            />
-            <DockTabItem
-              label="Toko"
-              active={activeTab === "shop-settings"}
-              icon={Store}
-              badge={updateAvailable}
-              onLayout={recordSlotLayout("shop-settings")}
-              onPress={() => switchTab("shop-settings")}
-            />
+              <View pointerEvents="none" style={styles.copperTraceTrack}>
+                <Animated.View
+                  style={[
+                    styles.copperPulse,
+                    {
+                      backgroundColor: palette.copper,
+                      opacity: pulseOpacity,
+                      transform: [{ translateX: pulseX }],
+                    },
+                  ]}
+                />
+              </View>
+
+              <DockTabItem
+                label="Beranda"
+                active={activeTab === "dashboard"}
+                icon={House}
+                onLayout={recordSlotLayout("dashboard")}
+                onPress={() => switchTab("dashboard")}
+              />
+              <DockTabItem
+                label="Stok"
+                active={activeTab === "spareparts"}
+                icon={Package}
+                onLayout={recordSlotLayout("spareparts")}
+                onPress={() => switchTab("spareparts")}
+              />
+
+              <View style={styles.fabSlot} onLayout={recordSlotLayout("scan-camera")} pointerEvents="box-none">
+                <Animated.View style={[styles.fabAnchor, { transform: [{ scale: fabScale }] }]}>
+                  <TouchableOpacity
+                    activeOpacity={0.86}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: activeTab === "scan-camera" }}
+                    accessibilityLabel="Pindai tipe HP dengan kamera"
+                    onPressIn={pressFabIn}
+                    onPressOut={pressFabOut}
+                    onPress={() => switchTab("scan-camera")}
+                    style={[
+                      styles.fabCircle,
+                      {
+                        backgroundColor: palette.copper,
+                        borderColor: palette.dockBg,
+                      },
+                      !highContrast && (palette.isDark ? styles.fabShadowDark : styles.fabShadowLight),
+                    ]}
+                  >
+                    <ScanLine
+                      size={22}
+                      color={palette.onCopper}
+                      strokeWidth={2.4}
+                    />
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
+
+              <DockTabItem
+                label="Transaksi"
+                active={activeTab === "transactions"}
+                icon={ArrowLeftRight}
+                onLayout={recordSlotLayout("transactions")}
+                onPress={() => switchTab("transactions")}
+              />
+              <DockTabItem
+                label="Toko"
+                active={activeTab === "shop-settings"}
+                icon={Store}
+                badge={updateAvailable}
+                onLayout={recordSlotLayout("shop-settings")}
+                onPress={() => switchTab("shop-settings")}
+              />
+            </View>
           </View>
         </Animated.View>
       </View>
@@ -874,28 +930,51 @@ const styles = StyleSheet.create({
   },
   dockFloatingWrap: {
     position: "absolute",
-    left: 16,
-    right: 16,
+    left: 22,
+    right: 22,
     alignItems: "center",
     zIndex: 40,
   },
+  dockShellBox: {
+    width: "100%",
+    maxWidth: 376,
+    position: "relative",
+    overflow: "visible",
+  },
+  dockFloatShadowWrap: {
+    position: "absolute",
+    left: -10,
+    right: -10,
+    bottom: -19,
+    height: 44,
+    zIndex: 0,
+  },
   dockPill: {
     width: "100%",
-    maxWidth: 420,
-    height: 64,
-    borderRadius: 32,
+    height: 62,
+    borderRadius: 31,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 6,
     position: "relative",
     overflow: "visible",
+    zIndex: 1,
+  },
+  dockTopHighlight: {
+    position: "absolute",
+    top: 0.5,
+    left: 28,
+    right: 28,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    zIndex: 2,
   },
   overridePill: {
     width: "100%",
-    maxWidth: 420,
     minHeight: 62,
-    borderRadius: 32,
+    borderRadius: 31,
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -903,33 +982,34 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+    zIndex: 1,
   },
   dockShadowLight: {
     shadowColor: "#0E3A3B",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
-    shadowRadius: 28,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    elevation: 14,
   },
   dockShadowDark: {
     shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.42,
-    shadowRadius: 28,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.52,
+    shadowRadius: 26,
+    elevation: 16,
   },
   dockActivePill: {
     position: "absolute",
-    top: 7,
+    top: 6,
     left: 0,
-    height: 50,
-    borderRadius: 25,
+    height: 48,
+    borderRadius: 24,
     zIndex: 0,
   },
   copperTraceTrack: {
     position: "absolute",
-    left: 22,
-    right: 22,
+    left: 24,
+    right: 24,
     bottom: 4,
     height: 2,
     borderRadius: 99,
@@ -946,7 +1026,7 @@ const styles = StyleSheet.create({
   },
   tabSlot: {
     flex: 1,
-    height: 64,
+    height: 62,
     zIndex: 1,
   },
   tabFlex: {
@@ -956,7 +1036,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
+    gap: 2,
     paddingHorizontal: 2,
   },
   tabLabel: {
@@ -979,22 +1059,36 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   fabSlot: {
-    width: 66,
-    height: 64,
+    width: 64,
+    height: 62,
     alignItems: "center",
     zIndex: 3,
     overflow: "visible",
   },
   fabAnchor: {
     position: "absolute",
-    top: -8,
+    top: -13,
   },
   fabCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     borderWidth: 3,
     alignItems: "center",
     justifyContent: "center",
+  },
+  fabShadowLight: {
+    shadowColor: "#0E3A3B",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  fabShadowDark: {
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    elevation: 12,
   },
 });

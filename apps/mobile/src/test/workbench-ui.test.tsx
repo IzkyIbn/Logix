@@ -219,7 +219,7 @@ describe("Modern Precision Workbench widgets", () => {
     expect(labelNode.props.numberOfLines).toBe(1);
   });
 
-  it("defines 5 ordered root tabs with Floating Dock and translucent surface tokens", () => {
+  it("defines 5 ordered root tabs with elevated Floating Dock surface tokens", () => {
     expect(ROOT_TAB_ORDER).toEqual(["dashboard", "spareparts", "scan-camera", "transactions", "shop-settings"]);
     expect(isRootTabKey("scan-camera")).toBe(true);
     expect(isRootTabKey("cashier")).toBe(false);
@@ -229,10 +229,10 @@ describe("Modern Precision Workbench widgets", () => {
       params: { tab: "spareparts", status: "Habis" },
     });
     expect(buildAppRoute("cashier")).toEqual({ pathname: "/[screen]", params: { screen: "cashier" } });
-    expect(colors.dockBg).toBe("rgba(255, 255, 255, 0.92)");
-    expect(darkColors.dockBg).toBe("rgba(24, 36, 39, 0.92)");
-    expect(colors.dockBorder).toBe("#E5E9E7");
-    expect(darkColors.dockBorder).toBe("#26383C");
+    expect(colors.dockBg).toBe("#FFFFFF");
+    expect(darkColors.dockBg).toBe("#1B2B2F");
+    expect(colors.dockBorder).toBe("rgba(14, 58, 59, 0.09)");
+    expect(darkColors.dockBorder).toBe("rgba(220, 236, 238, 0.14)");
   });
 
   it("tracks live Appearance changes and behind-UI wave lifecycle smoothly", async () => {

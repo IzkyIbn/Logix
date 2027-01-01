@@ -50,7 +50,7 @@ export default (): ExpoConfig => {
   return {
     name: "Logix",
     slug: "logix",
-    version: "1.2.10",
+    version: "1.2.11",
   platforms: ["ios", "android"],
   scheme: "logix",
   orientation: "portrait",

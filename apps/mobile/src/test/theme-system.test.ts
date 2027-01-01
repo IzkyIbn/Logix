@@ -74,6 +74,8 @@ describe("Dual-theme system and WCAG AA contrast", () => {
       expect(contrastRatio(palette.textSecondary, palette.surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.caption, palette.surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.caption, palette.elevated)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.caption, palette.dockBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.navActive, palette.dockBg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.onPrimary, palette.primary)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.onCopper, palette.copper)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.chipSelectedText, palette.chipSelectedBg)).toBeGreaterThanOrEqual(4.5);
