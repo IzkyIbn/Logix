@@ -886,3 +886,131 @@ test("Audited multi-brand catalog specs (Tecno, itel, POCO, Redmi, Realme, Vivo,
   assert.equal(evalNote14Pro.hardContradictions, 0);
   assert.ok(evalNote14Pro.score >= 0.80, `Expected Redmi Note 14 Pro 5G >= 0.80 with squircle kotak, got ${evalNote14Pro.score}`);
 });
+
+test("Micro-details (MP text, Key Island, texture, exclusive colorway) break twin ties without overriding geometry", () => {
+  const toRow = (seedKey: string): ModelRow => {
+    const m = POPULAR_PHONE_MODELS.find((item) => item.seedKey === seedKey)!;
+    assert.ok(m, `Missing seedKey ${seedKey}`);
+    return {
+      id: `model-${m.seedKey}`,
+      brand: m.brand,
+      model_name: m.modelName,
+      release_year: m.releaseYear,
+      camera_count: m.cameraCount,
+      camera_layout: m.cameraLayout,
+      camera_shape: m.cameraShape,
+      camera_position: m.cameraPosition,
+      camera_module_width_ratio: m.cameraModuleWidthRatio,
+      flash_position: m.flashPosition,
+      has_back_fingerprint_sensor: m.hasBackFingerprintSensor ? 1 : 0,
+      fingerprint_position: m.fingerprintPosition,
+      correction_count: 0,
+    };
+  };
+
+  // 1) OPPO A38 (Glowing Gold + 50MP) separates from twin OPPO A18 (Glowing Blue, 8MP)
+  const a18 = toRow("oppo-a18");
+  const a38 = toRow("oppo-a38");
+  const goldA38Features: Features = {
+    cameraVisible: true,
+    cameraCount: 2,
+    cameraLayout: "2-vertikal",
+    cameraShape: "pil",
+    cameraStyle: "two_big_rings",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.22,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "flat",
+    backFinish: "matte",
+    backColor: "Glowing Gold emas berkilau",
+    cameraText: "50MP",
+    microDetails: "warna emas berkilau, teks 50MP",
+    detectedBrand: "OPPO",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: null,
+    visualReasoning: null,
+    rankedCandidates: [],
+  };
+  const a38Score = evaluateModelPhysics(goldA38Features, a38, [], []).score;
+  const a18Score = evaluateModelPhysics(goldA38Features, a18, [], []).score;
+  assert.ok(a38Score > a18Score + 0.08, `Expected OPPO A38 (${a38Score}) to clearly beat twin A18 (${a18Score})`);
+
+  // 2) Samsung Galaxy A15 (Yellow + Key Island) beats A14 (ribbed, no Key Island)
+  const a14 = toRow("samsung-galaxy-a14");
+  const a15 = toRow("samsung-galaxy-a15");
+  const a15Features: Features = {
+    cameraVisible: true,
+    cameraCount: 3,
+    cameraLayout: "3-vertikal",
+    cameraShape: "pil",
+    cameraStyle: "frameless_rings",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.16,
+    flashPosition: "samping_kanan",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "flat",
+    backFinish: "glossy",
+    backColor: "kuning cerah Yellow",
+    microDetails: "ada tonjolan Key Island pada tombol volume dan power kanan",
+    detectedBrand: "Samsung",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: "SAMSUNG",
+    visualReasoning: null,
+    rankedCandidates: [],
+  };
+  const a15Eval = evaluateModelPhysics(a15Features, a15, [], []);
+  const a14Eval = evaluateModelPhysics(a15Features, a14, [], []);
+  assert.ok(a15Eval.score > a14Eval.score + 0.08, `Expected A15 (${a15Eval.score}) to clearly beat A14 (${a14Eval.score})`);
+
+  // 3) Infinix Hot 40 Pro (108MP) separates from Hot 40i (50MP) and Smart 8 (13MP)
+  const hot40Pro = toRow("infinix-hot-40-pro");
+  const hot40i = toRow("infinix-hot-40i");
+  const smart8 = toRow("infinix-smart-8");
+  const hot40ProFeatures: Features = {
+    cameraVisible: true,
+    cameraCount: 3,
+    cameraLayout: "3-segitiga",
+    cameraShape: "kotak",
+    cameraStyle: "square_island",
+    lensSizePattern: "3_ring_besar_segitiga",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.4,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "flat",
+    cameraText: "108MP AI-CAM",
+    microDetails: "teks kamera 108MP + titik sensor kecil di atas ring flash",
+    detectedBrand: "Infinix",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: "Infinix",
+    visualReasoning: null,
+    rankedCandidates: [],
+  };
+  const p40 = evaluateModelPhysics(hot40ProFeatures, hot40Pro, [], []).score;
+  const p40i = evaluateModelPhysics(hot40ProFeatures, hot40i, [], []).score;
+  const ps8 = evaluateModelPhysics(hot40ProFeatures, smart8, [], []).score;
+  assert.ok(p40 > p40i + 0.05 && p40 > ps8 + 0.05, `Expected Hot 40 Pro (${p40}) > Hot 40i (${p40i}) & Smart 8 (${ps8})`);
+
+  // 4) Safety: exclusive color must NEVER override hard geometry/fingerprint contradictions
+  const note40Pro = toRow("infinix-note-40-pro");
+  const wrongGeometryWithGreenLeather = evaluateModelPhysics(
+    {
+      ...goldA38Features,
+      cameraCount: 2,
+      cameraLayout: "2-horizontal",
+      cameraStyle: "slim_pill_horizontal",
+      fingerprintPosition: "tengah_atas",
+      backColor: "Vintage Green kulit vegan hijau tua",
+      microDetails: "kulit vegan hijau tua Active Halo",
+    },
+    note40Pro,
+    [],
+    [],
+  );
+  assert.ok(wrongGeometryWithGreenLeather.hardContradictions >= 2);
+  assert.ok(wrongGeometryWithGreenLeather.score <= 0.34);
+});

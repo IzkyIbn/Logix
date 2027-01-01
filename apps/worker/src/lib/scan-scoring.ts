@@ -1,3 +1,5 @@
+import { getModelMicroCue, scoreMicroDetailTieBreaker } from "./ai-skills/micro-details-guide";
+
 export type FrameEdge = "flat" | "curved";
 
 export type PortType = "usb_c" | "micro_usb" | "lightning";
@@ -82,7 +84,9 @@ export type Features = {
   audioJack?: AudioJackPosition | null;
   frameEdge?: FrameEdge | null;
   backFinish?: BackFinish | null;
+  backColor?: string | null;
   backDesign?: string | null;
+  microDetails?: string | null;
   modifications?: ModificationSignals | null;
   detectedBrand: string | null;
   detectedCode: string | null;
@@ -131,6 +135,7 @@ export type PhysicsEvaluation = {
   hardContradictions: number;
   contradictions: string[];
   matchedCues: string[];
+  microDetailDelta: number;
 };
 
 export type RankedCandidate = {
@@ -654,7 +659,8 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     specialCue = " · kaca belakang MATTE/buram + 2 lensa diagonal (bedakan dari iPhone 13/14 yang kaca mengilap)";
   }
 
-  const distinguisher = `${model.camera_count} lensa (${model.camera_layout ?? "-"}, ${styleLabel(cameraStyle)}, ${lensPatternLabel(lensSizePattern)}) · ${portLabel(portType)} · ${audioJackLabel(audioJack)} · ${fpText} · tepi ${frameEdge === "flat" ? "datar" : "melengkung"} (${finishText})${specialCue}`;
+  const microCue = getModelMicroCue(model.brand, model.model_name);
+  const distinguisher = `${model.camera_count} lensa (${model.camera_layout ?? "-"}, ${styleLabel(cameraStyle)}, ${lensPatternLabel(lensSizePattern)}) · ${portLabel(portType)} · ${audioJackLabel(audioJack)} · ${fpText} · tepi ${frameEdge === "flat" ? "datar" : "melengkung"} (${finishText})${specialCue}${microCue}`;
 
   const twinTag = twinGroup ? ` | KEMBAR:${twinGroup}` : "";
   const summaryId = `${model.id} | ${model.brand} ${model.model_name}${year ? ` (${year})` : ""} | ${distinguisher}${twinTag}`;
@@ -1325,8 +1331,22 @@ export function evaluateModelPhysics(
     maxAllowedScore = Math.min(maxAllowedScore, 0.56);
   }
 
-  let base = totalWeight > 0 ? earned / totalWeight : 0.32;
+  let base = totalWeight > 0 ? Math.min(0.84, earned / totalWeight) : 0.32;
   base -= penalty;
+
+  let microDetailDelta = 0;
+  if (hardContradictions === 0) {
+    const micro = scoreMicroDetailTieBreaker(features, model.brand, model.model_name);
+    microDetailDelta = micro.delta;
+    if (micro.delta !== 0) {
+      base += micro.delta;
+      for (const cue of micro.matchedCues) matchedCues.push(cue);
+      if (micro.mismatchNote) {
+        contradictions.push(micro.mismatchNote);
+        maxAllowedScore = Math.min(maxAllowedScore, 0.76);
+      }
+    }
+  }
 
   for (const pair of confusions) {
     const similar = !pair.last_camera_features || featuresSimilar(features, pair.last_camera_features);
@@ -1352,6 +1372,7 @@ export function evaluateModelPhysics(
     hardContradictions,
     contradictions,
     matchedCues,
+    microDetailDelta,
   };
 }
 
@@ -1555,6 +1576,7 @@ export function rankVisualCandidates(
       },
       aiConfidence: aiGuess?.confidence ?? 0,
       freeTieBoost,
+      microDetailDelta: physics.microDetailDelta,
       physicsScore: physics.score,
     };
   });
@@ -1564,6 +1586,7 @@ export function rankVisualCandidates(
       return a.item.hardContradictions - b.item.hardContradictions;
     }
     if (b.item.score !== a.item.score) return b.item.score - a.item.score;
+    if (b.microDetailDelta !== a.microDetailDelta) return b.microDetailDelta - a.microDetailDelta;
     if (b.aiConfidence !== a.aiConfidence) return b.aiConfidence - a.aiConfidence;
     if (b.freeTieBoost !== a.freeTieBoost) return b.freeTieBoost - a.freeTieBoost;
     if (b.physicsScore !== a.physicsScore) return b.physicsScore - a.physicsScore;

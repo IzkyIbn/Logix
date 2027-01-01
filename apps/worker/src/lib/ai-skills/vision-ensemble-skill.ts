@@ -205,7 +205,9 @@ export function parseStage1Output(value: unknown): Features {
   const ocrTextRaw = String(parsed.ocrText ?? parsed.ocr_text ?? parsed.stickerText ?? "").trim();
   const cameraTextRaw = String(parsed.cameraText ?? parsed.camera_text ?? "").trim();
   const reasoningRaw = String(parsed.visualReasoning ?? parsed.visual_reasoning ?? parsed.reasoning ?? "").trim();
+  const backColorRaw = String(parsed.backColor ?? parsed.back_color ?? parsed.bodyColor ?? "").trim();
   const backDesignRaw = String(parsed.backDesign ?? parsed.back_design ?? "").trim();
+  const microDetailsRaw = String(parsed.microDetails ?? parsed.micro_details ?? parsed.smallDetails ?? "").trim();
 
   const rawFree = Array.isArray(parsed.freeModelGuesses ?? parsed.free_model_guesses ?? parsed.likelyModels)
     ? ((parsed.freeModelGuesses ?? parsed.free_model_guesses ?? parsed.likelyModels) as unknown[])
@@ -276,7 +278,9 @@ export function parseStage1Output(value: unknown): Features {
     audioJack: normalizeAudioJack(parsed.audioJack ?? parsed.audio_jack),
     frameEdge: normalizeFrameEdge(parsed.frameEdge ?? parsed.frame_edge),
     backFinish: normalizeBackFinish(parsed.backFinish ?? parsed.back_finish),
+    backColor: backColorRaw ? backColorRaw.slice(0, 80) : null,
     backDesign: backDesignRaw ? backDesignRaw.slice(0, 140) : null,
+    microDetails: microDetailsRaw ? microDetailsRaw.slice(0, 220) : null,
     modifications: parseModifications(parsed),
     detectedBrand: detectedBrandRaw,
     detectedCode: directCode ?? textClues.codes[0] ?? null,
@@ -411,6 +415,12 @@ export function mergeEnsembleObservations(
       reason: votes >= 2 ? `Sepakat 2 AI: ${reason ?? name}` : reason,
     }));
 
+  const combinedMicroDetails = [primary.microDetails, secondary.microDetails]
+    .filter((s): s is string => Boolean(s && s.trim()))
+    .filter((s, idx, arr) => arr.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === idx)
+    .join("; ")
+    .slice(0, 220) || null;
+
   const merged: Features = {
     cameraVisible: primary.cameraVisible ?? secondary.cameraVisible ?? null,
     cameraCount,
@@ -428,7 +438,9 @@ export function mergeEnsembleObservations(
     audioJack: primary.audioJack ?? secondary.audioJack ?? null,
     frameEdge,
     backFinish: primary.backFinish ?? secondary.backFinish ?? null,
+    backColor: primary.backColor ?? secondary.backColor ?? null,
     backDesign: primary.backDesign ?? secondary.backDesign ?? null,
+    microDetails: combinedMicroDetails,
     modifications: mergeModifications(primary.modifications, secondary.modifications),
     detectedBrand: primary.detectedBrand ?? secondary.detectedBrand,
     detectedCode: mergedDetectedCode,

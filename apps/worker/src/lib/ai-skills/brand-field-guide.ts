@@ -128,8 +128,11 @@ const BRAND_GUIDES: Record<string, string> = {
   ].join("\n"),
 };
 
-const COLOR_ROTATION_RULE =
-  "ATURAN ANTI-WARNA & ORIENTASI: Setiap tipe HP punya banyak varian warna (hitam, putih, biru, hijau, emas, ungu, pink) dan pencahayaan berbeda; ABAIKAN warna bodi sepenuhnya. Jika foto miring 90/180 derajat, baca arah lensa dan posisi kamera relatif terhadap posisi tegak HP itu sendiri.";
+const COLOR_ROTATION_RULE = [
+  "ATURAN BUKTI, ORIENTASI & DETAIL MIKRO:",
+  "1) Geometri kamera, kode model, sidik jari, dan port SELALU lebih kuat dari warna bodi (jangan pernah menyingkirkan model yang kameranya cocok hanya karena warna/pencahayaan berbeda). Jika foto miring 90/180 derajat, baca arah lensa relatif terhadap posisi tegak HP.",
+  "2) Namun untuk MEMBEDAKAN TIPE KEMBAR/MIRIP yang bentuk kameranya nyaris sama, WAJIB periksa detail mikro berikut: tulisan angka MP/teks dekat kamera (13MP/32MP/48MP/50MP/64MP/108MP/200MP/OIS/ZEISS/LEICA/ULTRA PREMIUM), tekstur & pola punggung (kulit vegan, garis vertikal halus, garis horizontal, pola potongan berlian/poligon, dua tekstur atas-kilap bawah-matte, kaca matte buram vs kaca mengilap), aksen fisik kecil (tonjolan tombol Key Island di bingkai kanan Samsung A06/A15/A16/A25/A35/A55, bingkai emas kamera OPPO A7/F9, ring perak lensa atas Redmi Note 10/11 & OPPO A55, strip flash perak bawah Vivo Y21/Y21s/Y33s, titik sensor LiDAR iPhone 12-16 Pro vs 11 Pro, titik merah rangefinder Tecno Camon 30, titik sensor kecil di atas ring flash Hot 40/Spark 10 Pro, cincin Active Halo/Aura Light/Dynamic Light, posisi & arah logo merek), serta warna resmi khas pabrik (mis. Vintage Green kulit vegan -> Infinix Note 40 Pro, Glowing Gold -> OPPO A38 bukan A18, Sunset Orange kulit -> OPPO A77s, Yellow + Key Island -> Galaxy A15/A25, Leather Blue kulit -> Realme C63, Deep Purple -> iPhone 14 Pro, Desert Titanium -> iPhone 16 Pro).",
+].join("\n");
 
 export function getBrandFieldGuide(brandHint: string | null): string {
   if (!brandHint) {
