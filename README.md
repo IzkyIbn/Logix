@@ -8,7 +8,7 @@
 Catat stok, kenali tipe HP pelanggan dari kamera, dan buat nota servis langsung dari HP Android.
 
 ![Platform](https://img.shields.io/badge/platform-Android-123A3A?logo=android&logoColor=white)
-![Versi](https://img.shields.io/badge/versi-1.2.9-E0892B)
+![Versi](https://img.shields.io/badge/versi-1.2.10-E0892B)
 
 </div>
 
@@ -32,5 +32,5 @@ Logix menggantikan catatan stok manual dan tebak-tebakan tipe HP di meja servis:
 ## Tautan
 
 - Rilis APK terbaru: [Releases](https://github.com/IzkyIbn/Logix/releases/latest)
-- Unduh langsung v1.2.9: [Logix-v1.2.9.apk](https://github.com/IzkyIbn/Logix/releases/download/v1.2.9/Logix-v1.2.9.apk)
+- Unduh langsung v1.2.10: [Logix-v1.2.10.apk](https://github.com/IzkyIbn/Logix/releases/download/v1.2.10/Logix-v1.2.10.apk)
 - Lisensi: [MIT](LICENSE)
