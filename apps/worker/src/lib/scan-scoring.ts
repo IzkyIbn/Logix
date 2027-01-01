@@ -24,6 +24,7 @@ export type CameraStyle =
   | "octagonal_island"
   | "rectangular_island"
   | "center_circle"
+  | "corner_circle"
   | "wide_visor";
 
 export type VerifierVerdict = "strong_match" | "possible" | "mismatch";
@@ -221,6 +222,8 @@ export function styleLabel(style: CameraStyle) {
       return "pulau modul persegi panjang";
     case "center_circle":
       return "modul lingkaran besar di tengah";
+    case "corner_circle":
+      return "modul lingkaran besar di kiri atas";
     case "wide_visor":
       return "panel kamera hitam lebar";
   }
@@ -395,11 +398,13 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
 
   if (brand.includes("poco") && widthRatio >= 0.7) {
     cameraStyle = "wide_visor";
-  } else if (shape === "bulat" && (model.camera_position === "tengah_atas" || widthRatio >= 0.34)) {
+  } else if (shape === "bulat" && model.camera_position === "tengah_atas") {
     cameraStyle = "center_circle";
+  } else if (shape === "bulat" && widthRatio >= 0.34) {
+    cameraStyle = "corner_circle";
   } else if (
     brand.includes("samsung") &&
-    /^(galaxy a26|galaxy a36|galaxy a56|galaxy s21 fe)/i.test(name)
+    /^(galaxy a26|galaxy a36|galaxy a56|galaxy s21 fe|galaxy s22$)/i.test(name)
   ) {
     cameraStyle = "slim_pill_vertical";
   } else if (
@@ -411,11 +416,11 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     cameraStyle = "frameless_rings";
   } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^(redmi 12$|redmi 13$|redmi note 13$|redmi note 13 pro 4g|redmi note 13 pro\+)/i.test(name)) {
     cameraStyle = "frameless_rings";
-  } else if (brand.includes("poco") && /^(m6|f5)$/i.test(name)) {
+  } else if (brand.includes("poco") && /^(m6|m6 pro|f5)$/i.test(name)) {
     cameraStyle = "frameless_rings";
   } else if (brand.includes("poco") && /^f6$/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("realme") && /^c33$/i.test(name)) {
+  } else if (brand.includes("realme") && /^(c33|c61|note 60|note 60x)$/i.test(name)) {
     cameraStyle = "frameless_rings";
   } else if (brand.includes("itel") && /^s25/i.test(name)) {
     cameraStyle = "frameless_rings";
@@ -427,9 +432,9 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     cameraStyle = "two_big_rings";
   } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a76|a77s|a78|a79|a96|a98|a3$|a3x|a3 pro|reno 7 z|reno 8 t)/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("realme") && /^(10|c55|c65|c67|c75|c75x)$/i.test(name)) {
+  } else if (brand.includes("realme") && /^(10|c55|c67)$/i.test(name)) {
     cameraStyle = "two_big_rings";
-  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y19s|y27|y28|y29|v29e)$/i.test(name)) {
+  } else if (brand.includes("vivo") && /^(y16|y17s|y18|y27|v29e)$/i.test(name)) {
     cameraStyle = "two_big_rings";
   } else if (shape === "kotak") {
     cameraStyle = "square_island";
@@ -438,7 +443,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
   } else if (shape === "pil") {
     cameraStyle = "slim_pill_vertical";
   } else if (shape === "bulat") {
-    cameraStyle = "center_circle";
+    cameraStyle = model.camera_position === "tengah_atas" ? "center_circle" : "corner_circle";
   } else {
     cameraStyle = "rectangular_island";
   }
@@ -511,7 +516,8 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(y30|y50)$/i.test(name)) twinGroup = "vivo-y30-y50";
     else if (/^(y01|y02|y02t)$/i.test(name)) twinGroup = "vivo-y01-y02";
     else if (/^(y03|y03t)$/i.test(name)) twinGroup = "vivo-y03-series";
-    else if (/^(y18|y19s|y17s|y28|y29)$/i.test(name)) twinGroup = "vivo-y17s-y18-y19s";
+    else if (/^(y17s|y18)$/i.test(name)) twinGroup = "vivo-y17s-y18";
+    else if (/^(y19s|y28|y29)$/i.test(name)) twinGroup = "vivo-y19s-y28-y29";
     else if (/^(v27|v29)$/i.test(name)) twinGroup = "vivo-v27-v29";
     else if (/^(v40|v50)$/i.test(name)) twinGroup = "vivo-v40-v50";
   } else if (brand.includes("iqoo")) {
@@ -551,7 +557,8 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(5|5i|5 pro)$/i.test(name)) twinGroup = "realme-5-series";
     else if (/^(c17|7i)$/i.test(name)) twinGroup = "realme-c17-7i";
     else if (/^(c21|c21y|c25|c25s|c25y)$/i.test(name)) twinGroup = "realme-c21-c25y";
-    else if (/^(c51|c53|c61|c63|note 50|note 60|note 60x)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
+    else if (/^(c51|c53|c63|note 50)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
+    else if (/^(c61|note 60|note 60x)$/i.test(name)) twinGroup = "realme-c61-note60";
     else if (/^(c75|c75x)$/i.test(name)) twinGroup = "realme-c75-series";
   } else if (brand.includes("infinix")) {
     if (/^(smart 8|hot 40|hot 40i|hot 40 pro)$/i.test(name)) twinGroup = "infinix-smart8-hot40-series";
@@ -562,7 +569,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(note 50|note 50 pro)$/i.test(name)) twinGroup = "infinix-note50-series";
   } else if (brand.includes("tecno")) {
     if (/^(spark 10|spark 10c|spark 10 pro|spark 20|spark 20c|spark 20 pro|spark go 2024)$/i.test(name)) twinGroup = "tecno-spark-boba";
-    else if (/^(spark 30|spark 30c|spark 30 pro)$/i.test(name)) twinGroup = "tecno-spark30-circle";
+    else if (/^(spark 30|spark 30c)$/i.test(name)) twinGroup = "tecno-spark30-circle";
     else if (/^(pova 5|pova 5 pro 5g)$/i.test(name)) twinGroup = "tecno-pova5-series";
     else if (/^(pova 6|pova 6 pro 5g)$/i.test(name)) twinGroup = "tecno-pova6-series";
     else if (/^(camon 20|camon 20 pro)$/i.test(name)) twinGroup = "tecno-camon20-series";
@@ -607,8 +614,22 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     specialCue = " · pulau kotak membulat berbingkai tipis dengan 3 ring bulat besar segitiga ala iPhone (2 lensa hitam besar vertikal di kiri + 1 ring flash bulat besar di kanan, plus titik sensor/LED kecil di atas ring flash pada seri Hot 40, BUKAN pulau segi delapan Note 50)";
   } else if (brand.includes("infinix") && /^smart 9$/i.test(name)) {
     specialCue = " · pulau kotak membulat berisi 2 lensa vertikal di kiri + flash kecil di kanan (BUKAN 3 ring boba segitiga)";
-  } else if (brand.includes("infinix") && /^note 40/i.test(name)) {
-    specialCue = " · 3 ring kamera bulat boba segitiga di pulau kotak + cincin Active Halo Light (BUKAN pulau segi delapan metalik Note 50)";
+  } else if (brand.includes("infinix") && /^note 40 pro$/i.test(name)) {
+    specialCue = " · pelat kamera PERSEGI PANJANG/KOTAK METALIK LEBAR (~72% lebar punggung atas) berisi grid 2x2: 2 lensa bulat besar vertikal di kiri + 1 lensa bulat kanan atas + CINCIN FLASH BULAT ACTIVE HALO (pola 4 LED bintang/cincin) di kanan bawah + strip teks vertikal di ujung kanan, TEPI MELENGKUNG (sering punggung kulit vegan hijau/emas), BUKAN 3 ring boba segitiga Hot 40i dan BUKAN flash kotak kecil tanpa cincin Active Halo milik Note 30";
+  } else if (brand.includes("infinix") && /^note 40$/i.test(name)) {
+    specialCue = " · pelat kamera PERSEGI PANJANG/KOTAK METALIK LEBAR (~72% lebar punggung atas) berisi grid 2x2: 2 lensa bulat besar vertikal di kiri + 1 lensa bulat kanan atas + CINCIN FLASH BULAT ACTIVE HALO (pola 4 LED bintang/cincin) di kanan bawah + strip teks vertikal di ujung kanan, TEPI DATAR, BUKAN 3 ring boba segitiga Hot 40i dan BUKAN flash kotak kecil tanpa cincin Active Halo milik Note 30";
+  } else if (brand.includes("infinix") && /^note 30/i.test(name)) {
+    specialCue = " · pelat kamera persegi panjang kilap lebar (~70% lebar atas) berisi 3 lensa grid 2x2 + lampu flash LED kotak kecil/quad di kanan bawah TANPA cincin bulat Active Halo (jika kanan bawah berbentuk CINCIN BULAT BESAR pola bintang Active Halo + pelat metalik perak/emas, pilih Note 40 / Note 40 Pro, BUKAN Note 30!)";
+  } else if (brand.includes("tecno") && /^camon 30/i.test(name)) {
+    specialCue = " · modul LINGKARAN besar bergaya rangefinder di KIRI ATAS (bukan tengah) dengan titik indikator lampu merah kecil di sampingnya";
+  } else if (brand.includes("tecno") && /^spark 30 pro$/i.test(name)) {
+    specialCue = " · modul LINGKARAN besar bergaya watch-dial di KIRI ATAS (off-center, bukan tengah atas seperti Spark 30/30C)";
+  } else if (brand.includes("realme") && /^(c61|note 60|note 60x)$/i.test(name)) {
+    specialCue = " · 2 ring kamera bulat vertikal terpisah langsung di punggung datar + flash di kanan (BUKAN 3 ring boba segitiga ala C51/C53/Note 50)";
+  } else if (brand.includes("vivo") && /^v30$/i.test(name)) {
+    specialCue = " · modul persegi panjang vertikal terbagi 2: lensa kamera di paruh atas + lampu kotak Aura Light besar di paruh bawah";
+  } else if (brand.includes("vivo") && /^(y19s|y28|y29)$/i.test(name)) {
+    specialCue = " · modul persegi panjang/kotak vertikal kiri atas dengan 2 lensa vertikal + cincin lampu notifikasi Dynamic Light";
   } else if (brand.includes("samsung") && /^galaxy a13$/i.test(name)) {
     specialCue = " · 4 lensa frameless pola L: lensa kecil ke-4 (HITAM GELAP) di kanan ATAS, LED flash (PUTIH TERANG) di BAWAH lensa ke-4";
   } else if (brand.includes("samsung") && /^galaxy a32$/i.test(name)) {
@@ -761,6 +782,7 @@ export function normalizeCameraStyle(value: unknown): CameraStyle | null {
     return "frameless_rings";
   }
   if (text.includes("visor") || text.includes("wide")) return "wide_visor";
+  if (text.includes("corner_circle") || text.includes("left_circle")) return "corner_circle";
   if (text.includes("center_circle") || text.includes("circular") || text.includes("lingkaran")) return "center_circle";
   if (text.includes("pill_horiz") || text.includes("horizontal_pill")) return "slim_pill_horizontal";
   if (text.includes("pill_vert") || text.includes("vertical_pill") || text.includes("slim_pill")) return "slim_pill_vertical";
@@ -895,11 +917,33 @@ function cameraStylesCompatible(actual: CameraStyle, expected: CameraStyle): "ex
     ["slim_pill_vertical", "rectangular_island"],
     ["slim_pill_vertical", "frameless_rings"],
     ["slim_pill_vertical", "center_circle"],
+    ["corner_circle", "center_circle"],
   ];
   if (closePairs.some(([a, b]) => (a === actual && b === expected) || (b === actual && a === expected))) {
     return "close";
   }
   return "conflict";
+}
+
+export function isWideHorizontalPlate(model: ModelRow, hw: HardwareProfile): boolean {
+  if (hw.cameraStyle === "wide_visor") return true;
+  if ((model.camera_module_width_ratio ?? 0) >= 0.60) return true;
+  if (model.fingerprint_position === "dalam_modul_kamera" && (model.camera_module_width_ratio ?? 0) >= 0.40) return true;
+  return false;
+}
+
+function isCenterSquircleIsland(model: ModelRow): boolean {
+  return model.camera_position === "tengah_atas" && model.camera_shape === "bulat" && model.camera_layout === "3-kotak";
+}
+
+function isCircularGridCutout(model: ModelRow, observedCount: number | null): boolean {
+  return (
+    model.camera_shape === "bulat" &&
+    (model.camera_layout === "4-kotak" || model.camera_layout === "3-kotak") &&
+    observedCount !== null &&
+    observedCount >= 2 &&
+    observedCount <= 4
+  );
 }
 
 function featuresSimilar(a: Features, bRaw: string | null) {
@@ -943,16 +987,32 @@ export function evaluateModelPhysics(
   const contradictions: string[] = [];
   const matchedCues: string[] = [];
 
+  const widePlate = isWideHorizontalPlate(model, hw);
+  const centerSquircle = isCenterSquircleIsland(model);
+
   if (features.cameraVisible !== false && features.cameraStyle) {
     totalWeight += 0.16;
-    const compat = cameraStylesCompatible(features.cameraStyle, hw.cameraStyle);
+    const widePlateStyleMatch =
+      widePlate &&
+      (features.cameraStyle === "wide_visor" ||
+        features.cameraStyle === "square_island" ||
+        features.cameraStyle === "rectangular_island");
+    const centerSquircleStyleMatch =
+      centerSquircle &&
+      (features.cameraStyle === "square_island" || features.cameraStyle === "center_circle");
+    const compat =
+      widePlateStyleMatch || centerSquircleStyleMatch
+        ? "exact"
+        : cameraStylesCompatible(features.cameraStyle, hw.cameraStyle);
     if (compat === "exact") {
       earned += 0.16;
       matchedCues.push(styleLabel(hw.cameraStyle));
     } else if (compat === "close") {
       const darkIslandPair =
         (features.cameraStyle === "square_island" && hw.cameraStyle === "rectangular_island") ||
-        (features.cameraStyle === "rectangular_island" && hw.cameraStyle === "square_island");
+        (features.cameraStyle === "rectangular_island" && hw.cameraStyle === "square_island") ||
+        (features.cameraStyle === "center_circle" && hw.cameraStyle === "corner_circle") ||
+        (features.cameraStyle === "corner_circle" && hw.cameraStyle === "center_circle");
       earned += darkIslandPair ? 0.11 : 0.09;
       penalty += darkIslandPair ? 0.03 : 0.05;
       maxAllowedScore = Math.min(maxAllowedScore, darkIslandPair ? 0.80 : 0.74);
@@ -966,17 +1026,13 @@ export function evaluateModelPhysics(
 
   if (features.cameraVisible !== false && features.cameraShape && model.camera_shape) {
     totalWeight += 0.11;
-    const framelessShapeMatch =
-      hw.cameraStyle === "frameless_rings" &&
-      (features.cameraShape === "bulat" ||
-        features.cameraShape === "pil" ||
-        features.cameraShape === "persegi_panjang") &&
-      (model.camera_shape === "bulat" || model.camera_shape === "pil");
+    const framelessShapeMatch = hw.cameraStyle === "frameless_rings";
     const centerPillHaloMatch =
       model.camera_position === "tengah_atas" &&
       ((model.camera_shape === "bulat" && (features.cameraShape === "pil" || features.cameraShape === "persegi_panjang")) ||
         (features.cameraShape === "bulat" && (model.camera_shape === "pil" || model.camera_shape === "persegi_panjang")));
-    if (features.cameraShape === model.camera_shape || framelessShapeMatch) {
+    const centerSquircleShapeMatch = centerSquircle && features.cameraShape === "kotak";
+    if (features.cameraShape === model.camera_shape || framelessShapeMatch || centerSquircleShapeMatch) {
       earned += 0.11;
       matchedCues.push(`modul ${shapeLabel(model.camera_shape)}`);
     } else if (centerPillHaloMatch) {
@@ -1003,7 +1059,8 @@ export function evaluateModelPhysics(
       hw.lensSizePattern === "3_ring_besar_segitiga" &&
       (features.cameraCount === 2 || features.cameraCount === 3) &&
       (model.camera_count === 2 || model.camera_count === 3);
-    const diff = isBobaThreeRing ? 0 : Math.abs(features.cameraCount - model.camera_count);
+    const circularGridOk = isCircularGridCutout(model, features.cameraCount);
+    const diff = isBobaThreeRing || circularGridOk ? 0 : Math.abs(features.cameraCount - model.camera_count);
     if (diff === 0) {
       earned += 0.12;
       matchedCues.push(`${model.camera_count} lensa`);
@@ -1089,8 +1146,13 @@ export function evaluateModelPhysics(
       matchedCues.push(`posisi ${shapeLabel(model.camera_position)}`);
     } else if (actualCenter && expectedCenter) {
       earned += 0.07;
+    } else if (widePlate && (actualCenter || actualCorner)) {
+      // Wide horizontal camera plates (Infinix Note 30/40, POCO visors, Tecno Pova 6) span across top-center
+      // so VLMs legitimately report either kiri_atas or tengah_atas.
+      earned += 0.07;
+      matchedCues.push("pelat kamera lebar bagian atas");
     } else if (actualCenter !== expectedCenter) {
-      // Center-mounted camera modules (Redmi 9, POCO X3, OPPO F11) never match top-left corner modules.
+      // Center-mounted camera modules (Redmi 9, POCO X3, OPPO F11) never match narrow top-left corner modules.
       hardContradictions += 1;
       penalty += 0.24;
       maxAllowedScore = Math.min(maxAllowedScore, 0.46);
@@ -1315,7 +1377,8 @@ export function isOcrCodePhysicallyCompatible(
       hw.lensSizePattern === "3_ring_besar_segitiga" &&
       (features.cameraCount === 2 || features.cameraCount === 3) &&
       (model.camera_count === 2 || model.camera_count === 3);
-    const diff = isBobaThreeRing ? 0 : Math.abs(features.cameraCount - model.camera_count);
+    const circularGridOk = isCircularGridCutout(model, features.cameraCount);
+    const diff = isBobaThreeRing || circularGridOk ? 0 : Math.abs(features.cameraCount - model.camera_count);
     if (diff >= 1) {
       return {
         compatible: false,
@@ -1324,7 +1387,7 @@ export function isOcrCodePhysicallyCompatible(
     }
   }
 
-  if (features.cameraVisible !== false && features.cameraPosition && model.camera_position) {
+  if (features.cameraVisible !== false && features.cameraPosition && model.camera_position && !isWideHorizontalPlate(model, hw)) {
     const actualCenter = features.cameraPosition === "tengah_atas" || features.cameraPosition === "tengah";
     const expectedCenter = model.camera_position === "tengah_atas" || model.camera_position === "tengah";
     if (actualCenter !== expectedCenter) {
@@ -1404,11 +1467,13 @@ export function rankVisualCandidates(
           features.cameraCount !== null &&
           model.camera_count > 0 &&
           !isBobaThreeRing &&
+          !isCircularGridCutout(model, features.cameraCount) &&
           Math.abs(features.cameraCount - model.camera_count) >= 2;
         const posHardConflict =
           features.cameraVisible !== false &&
           Boolean(features.cameraPosition) &&
           Boolean(model.camera_position) &&
+          !isWideHorizontalPlate(model, hw) &&
           actualCenter !== expectedCenter;
         const octagonalHardConflict =
           features.cameraVisible !== false &&

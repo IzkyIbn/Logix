@@ -623,6 +623,23 @@ export async function callAiGatewayVisionTarget(options: {
         continue;
       }
 
+      const isGeoBlocked =
+        status === 400 &&
+        (lowerBody.includes("user location is not supported") || lowerBody.includes("location is not supported"));
+      if (isGeoBlocked) {
+        targetCooldownUntil.set(`${entry.provider}::${model}`, Date.now() + TRANSIENT_SERVER_COOLDOWN_MS);
+        console.warn(`[Logix AIGW] ${tag} ${label} geo-blocked (400); switching target`);
+        break;
+      }
+
+      const isSafetyOutage =
+        status === 503 && lowerBody.includes("content safety screening");
+      if (isSafetyOutage) {
+        targetCooldownUntil.set(`${entry.provider}::${model}`, Date.now() + MODEL_OUTAGE_COOLDOWN_MS);
+        console.warn(`[Logix AIGW] ${tag} ${label} upstream unavailable (503); switching target`);
+        break;
+      }
+
       if (status === 404 || status === 410 || lowerBody.includes("model_not_found") || lowerBody.includes("does not exist")) {
         targetCooldownUntil.set(`${entry.provider}::${model}`, Date.now() + INVALID_CREDENTIAL_COOLDOWN_MS);
       } else if (status === 502 || status === 503 || status === 504) {

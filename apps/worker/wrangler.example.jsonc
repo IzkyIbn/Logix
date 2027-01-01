@@ -4,7 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-30",
   "compatibility_flags": ["nodejs_compat"],
-  "placement": { "mode": "smart" },
+  "placement": { "region": "gcp:asia-southeast1" },
   "d1_databases": [
     {
       "binding": "DB",

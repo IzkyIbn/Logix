@@ -711,11 +711,178 @@ test("Infinix Hot 40i 3-ring boba camera vetoes octagonal Note 50 / Note 50 Pro 
 
   const ranked = rankVisualCandidates(hot40iFeatures, infinixCatalog, infMap, infCodes, [], [], "Infinix");
   assert.ok(
-    ["model-infinix-hot-40i", "model-infinix-hot-40", "model-infinix-hot-40-pro", "model-infinix-smart-8", "model-infinix-note-40", "model-infinix-gt-20-pro"].includes(ranked[0].id),
+    ["model-infinix-hot-40i", "model-infinix-hot-40", "model-infinix-hot-40-pro", "model-infinix-smart-8", "model-infinix-gt-20-pro"].includes(ranked[0].id),
     `Expected 3-ring boba Infinix model at rank 1, got ${ranked[0].id} (${ranked[0].score})`,
   );
   assert.ok(
     !["model-infinix-note-50", "model-infinix-note-50-pro"].includes(ranked[0].id),
     `Octagonal Note 50 must NEVER beat 3-ring boba Hot 40i, got ${ranked[0].id}`,
   );
+});
+
+test("Infinix Note 40 Pro wide metallic 2x2 plate accepts tengah_atas and ranks Note 40 Pro first", () => {
+  const infinixCatalog: ModelRow[] = POPULAR_PHONE_MODELS.filter((m) => m.brand === "Infinix").map((m) => ({
+    id: `model-${m.seedKey}`,
+    brand: m.brand,
+    model_name: m.modelName,
+    release_year: m.releaseYear,
+    camera_count: m.cameraCount,
+    camera_layout: m.cameraLayout,
+    camera_shape: m.cameraShape,
+    camera_position: m.cameraPosition,
+    camera_module_width_ratio: m.cameraModuleWidthRatio,
+    flash_position: m.flashPosition,
+    has_back_fingerprint_sensor: m.hasBackFingerprintSensor ? 1 : 0,
+    fingerprint_position: m.fingerprintPosition,
+    correction_count: 0,
+  }));
+  const infMap = new Map(infinixCatalog.map((m) => [m.id, m]));
+  const infCodes = new Map(
+    POPULAR_PHONE_MODELS.filter((m) => m.brand === "Infinix").map((m) => [`model-${m.seedKey}`, m.codes[0]?.code ?? ""]),
+  );
+
+  const note40Pro = infMap.get("model-infinix-note-40-pro")!;
+  const note40 = infMap.get("model-infinix-note-40")!;
+  assert.equal(note40Pro.camera_layout, "3-kotak");
+  assert.ok((note40Pro.camera_module_width_ratio ?? 0) >= 0.70);
+  assert.equal(deriveHardwareProfile(note40Pro).frameEdge, "curved");
+  assert.equal(deriveHardwareProfile(note40).frameEdge, "flat");
+  assert.notEqual(deriveHardwareProfile(note40Pro).lensSizePattern, "3_ring_besar_segitiga");
+
+  const features: Features = {
+    cameraVisible: true,
+    cameraCount: 3,
+    cameraLayout: "3-kotak",
+    cameraShape: "persegi_panjang",
+    cameraStyle: "wide_visor",
+    lensSizePattern: "2_ring_besar",
+    cameraPosition: "tengah_atas",
+    cameraModuleWidthRatio: 0.72,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "curved",
+    backFinish: "textured",
+    detectedBrand: "Infinix",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: "Infinix",
+    visualReasoning: "Pelat metalik lebar dengan 3 lensa grid 2x2 dan cincin Active Halo di kanan bawah, tepi melengkung.",
+    verifierRan: true,
+    rankedCandidates: [
+      { id: "model-infinix-note-40-pro", confidence: 0.85, verdict: "strong_match", reason: "Pelat metalik lebar + Active Halo + tepi melengkung" },
+      { id: "model-infinix-note-40", confidence: 0.62, verdict: "possible", reason: "Modul sama tetapi tepi datar" },
+      { id: "model-infinix-note-30", confidence: 0.18, verdict: "mismatch", reason: "Tanpa cincin bulat Active Halo" },
+    ],
+  };
+
+  const phys = evaluateModelPhysics(features, note40Pro, [], []);
+  assert.equal(phys.hardContradictions, 0, `Expected 0 hard contradictions for wide-plate Note 40 Pro, got ${phys.contradictions.join(", ")}`);
+  assert.ok(phys.score >= 0.75, `Expected Note 40 Pro physics >= 0.75, got ${phys.score}`);
+
+  const ranked = rankVisualCandidates(features, infinixCatalog, infMap, infCodes, [], [], "Infinix");
+  assert.equal(ranked[0].id, "model-infinix-note-40-pro");
+  assert.ok(ranked[0].score >= 0.75, `Expected Note 40 Pro final score >= 0.75, got ${ranked[0].score}`);
+});
+
+test("Audited multi-brand catalog specs (Tecno, itel, POCO, Redmi, Realme, Vivo, Samsung) score cleanly", () => {
+  const bySeed = (seedKey: string): ModelRow => {
+    const m = POPULAR_PHONE_MODELS.find((item) => item.seedKey === seedKey);
+    assert.ok(m, `Missing seedKey ${seedKey}`);
+    return {
+      id: `model-${m.seedKey}`,
+      brand: m.brand,
+      model_name: m.modelName,
+      release_year: m.releaseYear,
+      camera_count: m.cameraCount,
+      camera_layout: m.cameraLayout,
+      camera_shape: m.cameraShape,
+      camera_position: m.cameraPosition,
+      camera_module_width_ratio: m.cameraModuleWidthRatio,
+      flash_position: m.flashPosition,
+      has_back_fingerprint_sensor: m.hasBackFingerprintSensor ? 1 : 0,
+      fingerprint_position: m.fingerprintPosition,
+      correction_count: 0,
+    };
+  };
+
+  // Off-center circular modules must use corner_circle, not center_circle
+  assert.equal(bySeed("tecno-camon-30").camera_position, "kiri_atas");
+  assert.equal(deriveHardwareProfile(bySeed("tecno-camon-30")).cameraStyle, "corner_circle");
+  assert.equal(bySeed("tecno-spark-30-pro").camera_position, "kiri_atas");
+  assert.equal(deriveHardwareProfile(bySeed("tecno-spark-30-pro")).cameraStyle, "corner_circle");
+  assert.equal(bySeed("itel-s23-plus").camera_shape, "bulat");
+  assert.equal(deriveHardwareProfile(bySeed("itel-s23-plus")).cameraStyle, "corner_circle");
+
+  // POCO M6 Pro is frameless/top-left, not a wide visor; POCO X6 / Redmi Note 14 use 3-kotak
+  assert.equal(deriveHardwareProfile(bySeed("poco-m6-pro")).cameraStyle, "frameless_rings");
+  assert.equal(bySeed("poco-x6-5g").camera_layout, "3-kotak");
+  assert.equal(bySeed("xiaomi-redmi-redmi-note-14").camera_layout, "3-kotak");
+
+  // Realme C61 / Note 60 are standalone dual vertical rings, not 3-ring boba; C65/C75 are rectangular islands
+  assert.equal(bySeed("realme-c61").camera_count, 2);
+  assert.equal(deriveHardwareProfile(bySeed("realme-c61")).cameraStyle, "frameless_rings");
+  assert.equal(deriveHardwareProfile(bySeed("realme-note-60")).twinGroup, "realme-c61-note60");
+  assert.equal(deriveHardwareProfile(bySeed("realme-c75")).cameraStyle, "rectangular_island");
+
+  // Vivo V30 rectangular Aura Light, Y100 3-vertikal, Samsung S22 contour-cut island
+  assert.equal(bySeed("vivo-v30").camera_shape, "persegi_panjang");
+  assert.equal(bySeed("vivo-y100").camera_count, 3);
+  assert.equal(deriveHardwareProfile(bySeed("vivo-y28")).cameraStyle, "rectangular_island");
+  assert.equal(deriveHardwareProfile(bySeed("samsung-galaxy-s22")).cameraStyle, "slim_pill_vertical");
+
+  // Circular 2x2 cutouts (Redmi 14C) must not hard-contradict when VLM counts 4 visual cutouts
+  const redmi14c = bySeed("xiaomi-redmi-redmi-14c");
+  const eval14c = evaluateModelPhysics(
+    {
+      cameraVisible: true,
+      cameraCount: 4,
+      cameraLayout: "4-kotak",
+      cameraShape: "bulat",
+      cameraStyle: "center_circle",
+      cameraPosition: "tengah_atas",
+      cameraModuleWidthRatio: 0.58,
+      flashPosition: "dalam_modul",
+      fingerprintPosition: "tidak_ada",
+      frameEdge: "flat",
+      detectedBrand: "Xiaomi / Redmi",
+      detectedCode: null,
+      detectedModelName: null,
+      ocrText: null,
+      visualReasoning: null,
+      rankedCandidates: [],
+    },
+    redmi14c,
+    [],
+    [],
+  );
+  assert.equal(eval14c.hardContradictions, 0);
+  assert.ok(eval14c.score >= 0.80, `Expected Redmi 14C >= 0.80 with 4 visual cutouts, got ${eval14c.score}`);
+
+  // Centered squircle (Redmi Note 14 Pro 5G) accepts VLM reporting kotak + square_island
+  const note14Pro = bySeed("xiaomi-redmi-redmi-note-14-pro-5g");
+  const evalNote14Pro = evaluateModelPhysics(
+    {
+      cameraVisible: true,
+      cameraCount: 3,
+      cameraLayout: "3-kotak",
+      cameraShape: "kotak",
+      cameraStyle: "square_island",
+      cameraPosition: "tengah_atas",
+      cameraModuleWidthRatio: 0.48,
+      flashPosition: "dalam_modul",
+      fingerprintPosition: "tidak_ada",
+      frameEdge: "curved",
+      detectedBrand: "Xiaomi / Redmi",
+      detectedCode: null,
+      detectedModelName: null,
+      ocrText: null,
+      visualReasoning: null,
+      rankedCandidates: [],
+    },
+    note14Pro,
+    [],
+    [],
+  );
+  assert.equal(evalNote14Pro.hardContradictions, 0);
+  assert.ok(evalNote14Pro.score >= 0.80, `Expected Redmi Note 14 Pro 5G >= 0.80 with squircle kotak, got ${evalNote14Pro.score}`);
 });
