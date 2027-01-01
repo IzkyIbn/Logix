@@ -23,7 +23,7 @@ export default defineConfig([
   },
   {
     // Expo, Metro, Babel, and Tailwind load these CommonJS files themselves.
-    files: ["apps/mobile/*.config.js"],
+    files: ["apps/mobile/*.config.js", "apps/mobile/plugins/*.js"],
     languageOptions: { sourceType: "commonjs" },
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },

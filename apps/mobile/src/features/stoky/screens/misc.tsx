@@ -8,8 +8,11 @@ import {
   Camera,
   ChevronRight,
   Download,
+  ExternalLink,
   FileBarChart2,
   Plus,
+  RefreshCw,
+  ShieldAlert,
   Store,
   UserCog,
   Users,
@@ -42,6 +45,8 @@ import {
 import { formatRupiah } from "@/features/logix/types";
 import { useAccessibility, useThemeColors, type ThemeMode } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
+import { formatDownloadBytes, formatFileSize } from "@/lib/app-update";
+import { useAppUpdate } from "@/lib/app-update-context";
 import { authClient, clearSession, displayUsername, updateSessionUser } from "@/lib/auth-client";
 import { useKeyboardScroll, type TextInputRef } from "@/lib/keyboard-scroll";
 import { useOfflineStatus } from "@/lib/offline-store";
@@ -549,6 +554,7 @@ export function ShopSettingsScreen() {
   const { data: session } = authClient.useSession();
   const isOwner = session?.user.role === "owner";
   const offline = useOfflineStatus();
+  const appUpdate = useAppUpdate();
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
 
   async function refreshCatalog() {
@@ -573,6 +579,12 @@ export function ShopSettingsScreen() {
   const initial = (user?.name ?? "K").trim().slice(0, 1).toUpperCase() || "K";
   const roleLabel = isOwner ? "Pemilik" : "Teknisi";
   const syncTime = formatTimeOnly(offline.lastSyncedAt);
+  const updatePct =
+    appUpdate.downloadProgress && appUpdate.downloadProgress.progress >= 0
+      ? Math.round(appUpdate.downloadProgress.progress * 100)
+      : null;
+  const updateTotalBytes = appUpdate.downloadProgress?.totalBytes || appUpdate.latest?.apkSizeBytes || 0;
+  const updateSizeLabel = formatFileSize(appUpdate.latest?.apkSizeBytes ?? 0);
 
   const menuItems = [
     {
@@ -700,6 +712,124 @@ export function ShopSettingsScreen() {
           <ChevronRight size={18} color={palette.caption} />
         </TouchableOpacity>
       </Card>
+
+      {appUpdate.updateAvailable && appUpdate.latest ? (
+        <Card
+          style={[
+            styles.updateCard,
+            {
+              borderColor: palette.isDark ? "rgba(236,160,75,0.42)" : "rgba(224,137,43,0.42)",
+            },
+          ]}
+        >
+          <View style={styles.updateHeader}>
+            <View style={[styles.hubIconTile, { backgroundColor: palette.copperSoft }]}>
+              <Download size={19} color={palette.copperText} strokeWidth={2.2} />
+            </View>
+            <View style={styles.updateMeta}>
+              <Text style={[styles.updateTitle, { color: palette.text }]}>
+                Pembaruan v{appUpdate.latest.version} tersedia
+              </Text>
+              <Text style={[styles.sub, styles.monoCode, { color: palette.textSecondary }]}>
+                Terpasang v{appUpdate.currentVersion}
+                {updateSizeLabel ? ` · ${updateSizeLabel}` : ""}
+              </Text>
+            </View>
+          </View>
+
+          {appUpdate.latest.highlights[0] ? (
+            <Text style={[styles.updateSummary, { color: palette.textSecondary }]} numberOfLines={2}>
+              {appUpdate.latest.highlights[0]}
+            </Text>
+          ) : null}
+
+          {appUpdate.downloadState === "downloading" ? (
+            <View style={styles.updateProgressWrap}>
+              <View style={styles.updateProgressHead}>
+                <Text style={[styles.updateProgressLabel, { color: palette.text }]}>
+                  {updatePct !== null ? `Mengunduh APK · ${updatePct}%` : "Mengunduh APK..."}
+                </Text>
+                {appUpdate.downloadProgress ? (
+                  <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>
+                    {formatDownloadBytes(appUpdate.downloadProgress.bytesWritten, updateTotalBytes)}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={[styles.updateProgressTrack, { backgroundColor: palette.segmentTrack }]}>
+                <View
+                  style={[
+                    styles.updateProgressFill,
+                    {
+                      width: `${updatePct !== null ? Math.max(4, Math.min(100, updatePct)) : 35}%`,
+                      backgroundColor: palette.copper,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {appUpdate.downloadState === "needs_permission" ? (
+            <Text style={[styles.updateHint, { color: palette.warning }]}>
+              Aktifkan izin pasang aplikasi untuk Logix di pengaturan Android agar pembaruan bisa dipasang.
+            </Text>
+          ) : null}
+
+          {appUpdate.downloadState === "ready" ? (
+            <Text style={[styles.updateHint, { color: palette.success }]}>
+              File APK sudah terunduh dan siap dipasang.
+            </Text>
+          ) : null}
+
+          {appUpdate.downloadState === "error" && appUpdate.downloadError ? (
+            <Text style={[styles.updateHint, { color: palette.danger }]}>{appUpdate.downloadError}</Text>
+          ) : null}
+
+          <View style={styles.updateActions}>
+            {appUpdate.downloadState === "downloading" ? (
+              <Button label="Batalkan unduhan" variant="ghost" compact onPress={appUpdate.cancelDownload} />
+            ) : appUpdate.downloadState === "needs_permission" ? (
+              <>
+                <Button label="Detail" variant="ghost" compact onPress={appUpdate.openModal} />
+                <Button
+                  label="Buka pengaturan izin"
+                  icon={ShieldAlert}
+                  compact
+                  pill
+                  onPress={() => void appUpdate.openPermissionSettings()}
+                />
+              </>
+            ) : (
+              <>
+                {appUpdate.downloadState === "error" ? (
+                  <Button
+                    label="Lewat browser"
+                    icon={ExternalLink}
+                    variant="ghost"
+                    compact
+                    onPress={() => void appUpdate.openInBrowser()}
+                  />
+                ) : (
+                  <Button label="Detail" variant="ghost" compact onPress={appUpdate.openModal} />
+                )}
+                <Button
+                  label={
+                    appUpdate.downloadState === "ready"
+                      ? "Pasang sekarang"
+                      : appUpdate.downloadState === "error"
+                        ? "Coba unduh lagi"
+                        : "Unduh & pasang"
+                  }
+                  icon={Download}
+                  compact
+                  pill
+                  onPress={() => void appUpdate.startDownloadAndInstall()}
+                />
+              </>
+            )}
+          </View>
+        </Card>
+      ) : null}
 
       <Card style={styles.menuGroupCard}>
         {menuItems.map((item, idx) => {
@@ -839,13 +969,56 @@ export function ShopSettingsScreen() {
           accessibilityRole="button"
           disabled={refreshingCatalog}
           onPress={() => void refreshCatalog()}
-          style={styles.syncSwitchRow}
+          style={[styles.syncRow, { borderBottomColor: palette.raised }]}
         >
           <Text style={[styles.syncText, { color: palette.text }]}>Perbarui katalog HP</Text>
           {refreshingCatalog ? (
             <ActivityIndicator size="small" color={palette.primary} />
           ) : (
             <ChevronRight size={18} color={palette.caption} />
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.78}
+          accessibilityRole="button"
+          disabled={appUpdate.checking}
+          onPress={() => {
+            if (appUpdate.updateAvailable && appUpdate.latest) {
+              appUpdate.openModal();
+              return;
+            }
+            void appUpdate.checkForUpdate({ silent: false });
+          }}
+          style={styles.syncSwitchRow}
+        >
+          <View style={styles.versionInfoCol}>
+            <Text style={[styles.syncText, { color: palette.text }]}>Pembaruan aplikasi</Text>
+            <Text
+              style={[
+                styles.sub,
+                {
+                  color: appUpdate.updateAvailable
+                    ? palette.copperText
+                    : appUpdate.checkError
+                      ? palette.danger
+                      : palette.caption,
+                },
+              ]}
+            >
+              {appUpdate.updateAvailable && appUpdate.latest
+                ? `Tersedia v${appUpdate.latest.version} (saat ini v${appUpdate.currentVersion})`
+                : appUpdate.checkError
+                  ? appUpdate.checkError
+                  : appUpdate.checkedAt
+                    ? `Versi v${appUpdate.currentVersion} · Sudah terbaru`
+                    : `Versi v${appUpdate.currentVersion} · Ketuk untuk cek`}
+            </Text>
+          </View>
+          {appUpdate.checking ? (
+            <ActivityIndicator size="small" color={palette.primary} />
+          ) : (
+            <RefreshCw size={17} color={appUpdate.updateAvailable ? palette.copperText : palette.caption} />
           )}
         </TouchableOpacity>
       </Card>
@@ -1362,6 +1535,19 @@ const styles = StyleSheet.create({
   syncLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
   syncDot: { width: 8, height: 8, borderRadius: 4 },
   syncText: { fontFamily: fonts.semibold, fontSize: 15, fontWeight: "600" },
+  versionInfoCol: { flex: 1, minWidth: 0, gap: 2, paddingVertical: 6 },
+  updateCard: { gap: space[3] },
+  updateHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  updateMeta: { flex: 1, minWidth: 0, gap: 2 },
+  updateTitle: { fontFamily: fonts.bold, fontSize: 15, fontWeight: "700" },
+  updateSummary: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 19 },
+  updateProgressWrap: { gap: 6 },
+  updateProgressHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  updateProgressLabel: { fontFamily: fonts.semibold, fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  updateProgressTrack: { height: 7, borderRadius: 99, overflow: "hidden" },
+  updateProgressFill: { height: "100%", borderRadius: 99 },
+  updateHint: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 18 },
+  updateActions: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8 },
   toggleTitle: { fontFamily: fonts.semibold, fontSize: 14, fontWeight: "600" },
   toggle: { width: 44, height: 26, borderRadius: 13, padding: 3, justifyContent: "center" },
   toggleKnob: { width: 20, height: 20, borderRadius: 10 },

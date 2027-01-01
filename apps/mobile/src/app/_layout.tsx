@@ -4,8 +4,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { siteConfig } from "@starter/shared/site";
+import { AppUpdateModal } from "@/components/logix/app-update-modal";
 import { consumeCashierPrefill, setLastScanResult } from "@/features/logix/cashier-draft";
 import { AccessibilityProvider, useAccessibility } from "@/lib/accessibility-context";
+import { AppUpdateProvider } from "@/lib/app-update-context";
 import { authClient } from "@/lib/auth-client";
 import { clearOfflineStoreForSignOut, useOfflineAutoSync } from "@/lib/offline-store";
 import { createQueryClient } from "@/lib/query-client";
@@ -95,6 +97,7 @@ function RootNavigator() {
             />
           </Stack.Protected>
         </Stack>
+        <AppUpdateModal />
         <PortalHost />
       </ThemeProvider>
     </QueryClientProvider>
@@ -104,7 +107,9 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <AccessibilityProvider>
-      <RootNavigator />
+      <AppUpdateProvider>
+        <RootNavigator />
+      </AppUpdateProvider>
     </AccessibilityProvider>
   );
 }

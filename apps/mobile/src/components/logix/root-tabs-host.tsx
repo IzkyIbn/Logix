@@ -33,6 +33,7 @@ import { TransactionsScreen } from "@/features/stoky/screens/cashier";
 import { ShopSettingsScreen } from "@/features/stoky/screens/misc";
 import { ScanCameraScreen } from "@/features/stoky/screens/scanner";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
+import { useAppUpdate } from "@/lib/app-update-context";
 import { fonts } from "@/theme/tokens";
 
 const RAIL_EASE = Easing.bezier(0.32, 0.72, 0, 1);
@@ -69,6 +70,7 @@ export function RootTabsHost({
   const navigation = useNavigation();
   const palette = useThemeColors();
   const { highContrast, backdropBg, reducedMotion } = useAccessibility();
+  const { updateAvailable } = useAppUpdate();
 
   const [activeTab, setActiveTab] = useState<RootTabKey>(initialTab);
   const [transitioningOut, setTransitioningOut] = useState<RootTabKey | null>(null);
@@ -738,6 +740,7 @@ export function RootTabsHost({
               label="Toko"
               active={activeTab === "shop-settings"}
               icon={Store}
+              badge={updateAvailable}
               onLayout={recordSlotLayout("shop-settings")}
               onPress={() => switchTab("shop-settings")}
             />
@@ -752,12 +755,14 @@ function DockTabItem({
   label,
   active,
   icon: Icon,
+  badge = false,
   onLayout,
   onPress,
 }: {
   label: string;
   active: boolean;
   icon: typeof House;
+  badge?: boolean;
   onLayout: (event: LayoutChangeEvent) => void;
   onPress: () => void;
 }) {
@@ -801,8 +806,16 @@ function DockTabItem({
         onPress={onPress}
         style={styles.tabHit}
       >
-        <Animated.View style={{ transform: [{ translateY: iconTranslateY }, { scale: iconScale }] }}>
+        <Animated.View style={[styles.tabIconWrap, { transform: [{ translateY: iconTranslateY }, { scale: iconScale }] }]}>
           <Icon size={20} color={color} strokeWidth={active ? 2.4 : 1.85} />
+          {badge ? (
+            <View
+              style={[
+                styles.tabBadgeDot,
+                { backgroundColor: palette.copper, borderColor: palette.dockBg },
+              ]}
+            />
+          ) : null}
         </Animated.View>
         <Text
           numberOfLines={1}
@@ -923,6 +936,20 @@ const styles = StyleSheet.create({
     fontSize: 11,
     includeFontPadding: false,
     textAlign: "center",
+  },
+  tabIconWrap: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabBadgeDot: {
+    position: "absolute",
+    top: -2,
+    right: -5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   fabSlot: {
     width: 66,

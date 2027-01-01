@@ -29,7 +29,7 @@ function devApiPort() {
 export default (): ExpoConfig => ({
   name: "Logix",
   slug: "logix",
-  version: "1.2.6",
+  version: "1.2.7",
   platforms: ["ios", "android"],
   scheme: "logix",
   orientation: "portrait",
@@ -40,6 +40,7 @@ export default (): ExpoConfig => ({
   },
   android: {
     package: appId,
+    permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"],
     softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
       backgroundColor: "#123A3A",
@@ -51,6 +52,7 @@ export default (): ExpoConfig => ({
   },
   plugins: [
     "expo-router",
+    "./plugins/with-apk-updater",
     ["expo-camera", { cameraPermission: "Logix menggunakan kamera untuk memindai bagian belakang HP dan mengambil foto referensi." }],
     ["expo-image-picker", { photosPermission: "Logix mengakses galeri untuk memilih foto referensi, pindai, dan foto profil." }],
     [
