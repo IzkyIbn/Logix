@@ -7,29 +7,50 @@ import type { ExpoConfig } from "expo/config";
 
 const appId = "com.logix.kyy";
 
-function devApiPort() {
+function readConfiguredApiUrl(): { raw?: string; httpsOrigin?: string } {
   let value = process.env.EXPO_PUBLIC_API_URL || process.env.WORKER_API_URL;
-  for (const name of [".env.local", ".env"]) {
+  const candidateFiles = [
+    resolve(__dirname, ".env.local"),
+    resolve(__dirname, ".env"),
+    resolve(__dirname, "../..", ".env.local"),
+    resolve(__dirname, "../..", ".env"),
+  ];
+  for (const filePath of candidateFiles) {
     if (value) break;
     try {
-      const parsed = parseEnv(readFileSync(resolve(__dirname, "../..", name), "utf8"));
+      const parsed = parseEnv(readFileSync(filePath, "utf8"));
       value = parsed.EXPO_PUBLIC_API_URL || parsed.WORKER_API_URL;
     } catch {
       // Optional local env file.
     }
   }
-  if (!value) return "8787";
+  if (!value) return {};
   try {
-    return new URL(value).port || "8787";
+    const parsed = new URL(value);
+    return {
+      raw: value,
+      httpsOrigin: parsed.protocol === "https:" ? parsed.origin : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function devApiPort(apiUrl: string | undefined) {
+  if (!apiUrl) return "8787";
+  try {
+    return new URL(apiUrl).port || "8787";
   } catch {
     return "8787";
   }
 }
 
-export default (): ExpoConfig => ({
-  name: "Logix",
-  slug: "logix",
-  version: "1.2.7",
+export default (): ExpoConfig => {
+  const configured = readConfiguredApiUrl();
+  return {
+    name: "Logix",
+    slug: "logix",
+    version: "1.2.8",
   platforms: ["ios", "android"],
   scheme: "logix",
   orientation: "portrait",
@@ -65,6 +86,10 @@ export default (): ExpoConfig => ({
       },
     ],
   ],
-  experiments: { reactCompiler: true },
-  extra: { devApiPort: devApiPort() },
-});
+    experiments: { reactCompiler: true },
+    extra: {
+      devApiPort: devApiPort(configured.raw),
+      ...(configured.httpsOrigin ? { apiUrl: configured.httpsOrigin } : {}),
+    },
+  };
+};

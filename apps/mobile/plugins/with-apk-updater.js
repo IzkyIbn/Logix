@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {
   withAndroidManifest,
+  withAppBuildGradle,
   withDangerousMod,
   withMainApplication,
 } = require("expo/config-plugins");
@@ -13,6 +14,46 @@ ${PROGUARD_MARKER}
 -keep class com.logix.kyy.ApkUpdaterModule { *; }
 -keep class com.logix.kyy.ApkUpdaterPackage { *; }
 -keep class com.logix.kyy.ApkUpdaterFileProvider { *; }
+`;
+const RELEASE_API_GUARD_MARKER = "resolveReleaseApiUrl";
+const RELEASE_API_GUARD_BLOCK = `
+afterEvaluate {
+    def resolveReleaseApiUrl = {
+        def fromEnv = System.getenv("EXPO_PUBLIC_API_URL")?.trim()
+        if (fromEnv) return fromEnv
+        def candidates = [
+            new File(projectRoot, ".env.local"),
+            new File(projectRoot, ".env"),
+            new File(projectRoot, "../../.env.local"),
+            new File(projectRoot, "../../.env")
+        ]
+        for (File f : candidates) {
+            if (f.exists() && f.isFile()) {
+                for (String line : f.readLines("UTF-8")) {
+                    def trimmed = line.trim()
+                    if (trimmed.startsWith("EXPO_PUBLIC_API_URL=")) {
+                        def val = trimmed.substring("EXPO_PUBLIC_API_URL=".length()).trim()
+                        val = val.replaceAll(/^['"]|['"]$/, "")
+                        if (val) return val
+                    }
+                }
+            }
+        }
+        return ""
+    }
+
+    tasks.matching { it.name == "createBundleReleaseJsAndAssets" }.configureEach { task ->
+        doFirst {
+            def apiUrl = resolveReleaseApiUrl()
+            if (!apiUrl || !apiUrl.startsWith("https://")) {
+                throw new GradleException("Release build requires an https:// EXPO_PUBLIC_API_URL in environment or .env.local.")
+            }
+            if (task.hasProperty("environment")) {
+                task.environment("EXPO_PUBLIC_API_URL", apiUrl)
+            }
+        }
+    }
+}
 `;
 
 function withApkUpdater(config) {
@@ -49,6 +90,13 @@ function withApkUpdater(config) {
         /(PackageList\(this\)\.packages\.apply\s*\{)/,
         "$1\n          add(ApkUpdaterPackage())",
       );
+    }
+    return cfg;
+  });
+
+  config = withAppBuildGradle(config, (cfg) => {
+    if (!cfg.modResults.contents.includes(RELEASE_API_GUARD_MARKER)) {
+      cfg.modResults.contents = `${cfg.modResults.contents.trimEnd()}\n${RELEASE_API_GUARD_BLOCK}`;
     }
     return cfg;
   });

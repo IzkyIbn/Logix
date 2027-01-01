@@ -1,9 +1,11 @@
 import Constants from "expo-constants";
 
 // Resolves the Logix Cloudflare Worker API origin.
-// Release builds supply EXPO_PUBLIC_API_URL; local dev derives the LAN host from Metro with Wrangler port 8787.
+// Release builds supply EXPO_PUBLIC_API_URL (or app.config.ts extra.apiUrl); local dev derives the LAN host from Metro.
 function resolveApiUrl() {
-  const configured = process.env.EXPO_PUBLIC_API_URL;
+  const extraApiUrl =
+    typeof Constants.expoConfig?.extra?.apiUrl === "string" ? Constants.expoConfig.extra.apiUrl.trim() : "";
+  const configured = process.env.EXPO_PUBLIC_API_URL?.trim() || extraApiUrl;
   if (configured) {
     const parsed = new URL(configured);
     if (!__DEV__ && parsed.protocol !== "https:") {

@@ -202,7 +202,7 @@ export async function getInstalledAppVersion(): Promise<string> {
       // Fall back to Expo config version when native lookup fails.
     }
   }
-  return normalizeVersion(Constants.expoConfig?.version) || "1.2.7";
+  return normalizeVersion(Constants.expoConfig?.version) || "1.2.8";
 }
 
 async function readUpdateCache(): Promise<CachedReleasePayload | null> {
