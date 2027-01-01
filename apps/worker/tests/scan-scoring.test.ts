@@ -646,3 +646,76 @@ test("physics scoring is rotation-invariant for corner cameras and color/finish-
   );
   assert.equal(sanitized3Lens.cameraLayout, null);
 });
+
+test("Infinix Hot 40i 3-ring boba camera vetoes octagonal Note 50 / Note 50 Pro even if Stage-2 guesses Note 50", () => {
+  const infinixCatalog: ModelRow[] = POPULAR_PHONE_MODELS.filter((m) => m.brand === "Infinix").map((m) => ({
+    id: `model-${m.seedKey}`,
+    brand: m.brand,
+    model_name: m.modelName,
+    release_year: m.releaseYear,
+    camera_count: m.cameraCount,
+    camera_layout: m.cameraLayout,
+    camera_shape: m.cameraShape,
+    camera_position: m.cameraPosition,
+    camera_module_width_ratio: m.cameraModuleWidthRatio,
+    flash_position: m.flashPosition,
+    has_back_fingerprint_sensor: m.hasBackFingerprintSensor ? 1 : 0,
+    fingerprint_position: m.fingerprintPosition,
+    correction_count: 0,
+  }));
+  const infMap = new Map(infinixCatalog.map((m) => [m.id, m]));
+  const infCodes = new Map(
+    POPULAR_PHONE_MODELS.filter((m) => m.brand === "Infinix").map((m) => [`model-${m.seedKey}`, m.codes[0]?.code ?? ""]),
+  );
+
+  // Audited hardware profile checks across Infinix and corrected models
+  const note50 = infMap.get("model-infinix-note-50")!;
+  const hot40i = infMap.get("model-infinix-hot-40i")!;
+  const smart9 = infMap.get("model-infinix-smart-9")!;
+  const note30 = infMap.get("model-infinix-note-30")!;
+  assert.equal(deriveHardwareProfile(note50).cameraStyle, "octagonal_island");
+  assert.equal(deriveHardwareProfile(hot40i).cameraStyle, "square_island");
+  assert.equal(deriveHardwareProfile(hot40i).lensSizePattern, "3_ring_besar_segitiga");
+  assert.equal(smart9.camera_count, 2);
+  assert.equal(smart9.camera_layout, "2-vertikal");
+  assert.equal(note30.camera_layout, "3-kotak");
+
+  const redmi13cSpec = POPULAR_PHONE_MODELS.find((m) => m.modelName === "Redmi 13C")!;
+  assert.equal(redmi13cSpec.cameraCount, 2);
+  assert.equal(redmi13cSpec.cameraLayout, "2-vertikal");
+
+  const hot40iFeatures: Features = {
+    cameraVisible: true,
+    cameraCount: 3,
+    cameraLayout: "3-segitiga",
+    cameraShape: "kotak",
+    cameraStyle: "square_island",
+    lensSizePattern: "3_ring_besar_segitiga",
+    cameraPosition: "kiri_atas",
+    cameraModuleWidthRatio: 0.38,
+    flashPosition: "dalam_modul",
+    fingerprintPosition: "tidak_ada",
+    frameEdge: "flat",
+    detectedBrand: "Infinix",
+    detectedCode: null,
+    detectedModelName: null,
+    ocrText: "Infinix",
+    visualReasoning: "3 ring bulat besar segitiga di pulau kotak membulat.",
+    verifierRan: true,
+    // Even if Stage-2 mistakenly marks Note 50 / Note 50 Pro as possible, octagonal conflict must block them.
+    rankedCandidates: [
+      { id: "model-infinix-note-50", confidence: 0.68, verdict: "possible" },
+      { id: "model-infinix-note-50-pro", confidence: 0.68, verdict: "possible" },
+    ],
+  };
+
+  const ranked = rankVisualCandidates(hot40iFeatures, infinixCatalog, infMap, infCodes, [], [], "Infinix");
+  assert.ok(
+    ["model-infinix-hot-40i", "model-infinix-hot-40", "model-infinix-hot-40-pro", "model-infinix-smart-8", "model-infinix-note-40", "model-infinix-gt-20-pro"].includes(ranked[0].id),
+    `Expected 3-ring boba Infinix model at rank 1, got ${ranked[0].id} (${ranked[0].score})`,
+  );
+  assert.ok(
+    !["model-infinix-note-50", "model-infinix-note-50-pro"].includes(ranked[0].id),
+    `Octagonal Note 50 must NEVER beat 3-ring boba Hot 40i, got ${ranked[0].id}`,
+  );
+});

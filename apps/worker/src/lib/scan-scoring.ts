@@ -21,6 +21,7 @@ export type CameraStyle =
   | "slim_pill_vertical"
   | "frameless_rings"
   | "square_island"
+  | "octagonal_island"
   | "rectangular_island"
   | "center_circle"
   | "wide_visor";
@@ -214,6 +215,8 @@ export function styleLabel(style: CameraStyle) {
       return "lensa terpisah tanpa pulau modul";
     case "square_island":
       return "pulau modul kotak";
+    case "octagonal_island":
+      return "pulau modul segi delapan metalik";
     case "rectangular_island":
       return "pulau modul persegi panjang";
     case "center_circle":
@@ -281,7 +284,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     const flatSamsung = /^(galaxy a05|galaxy a06|galaxy a14|galaxy a15|galaxy a16|galaxy a24|galaxy a25|galaxy a26|galaxy a34|galaxy a35|galaxy a36|galaxy a54|galaxy a55|galaxy a56|galaxy m14|galaxy m15|galaxy m34|galaxy m54|galaxy s22|galaxy s23|galaxy s24|galaxy s25)/i.test(name);
     frameEdge = flatSamsung ? "flat" : "curved";
   } else if (brand.includes("realme") || brand.includes("infinix") || brand.includes("tecno") || brand.includes("itel")) {
-    const curvedModern = /(hot 50 pro\+|zero 30|spark 20 pro\+|s23\+|s25 ultra)/i.test(name);
+    const curvedModern = /(hot 50 pro\+|note 40 pro|zero 30|spark 20 pro\+|s23\+|s25 ultra)/i.test(name);
     frameEdge = year >= 2022 && !hasRearFp && !curvedModern ? "flat" : "curved";
   } else if (brand.includes("xiaomi") || brand.includes("redmi") || brand.includes("poco")) {
     const curvedXiaomi = /(note 11$|note 11s|note 13 pro\+|note 14 pro|poco x7 5g)/i.test(name);
@@ -416,6 +419,12 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     cameraStyle = "frameless_rings";
   } else if (brand.includes("itel") && /^s25/i.test(name)) {
     cameraStyle = "frameless_rings";
+  } else if (brand.includes("infinix") && /^note 50/i.test(name)) {
+    cameraStyle = "octagonal_island";
+  } else if (brand.includes("infinix") && /^hot 30$/i.test(name)) {
+    cameraStyle = "two_big_rings";
+  } else if ((brand.includes("xiaomi") || brand.includes("redmi")) && /^redmi 13c$/i.test(name)) {
+    cameraStyle = "two_big_rings";
   } else if (brand.includes("oppo") && /^(a17|a18|a38|a57|a58|a60|a76|a77s|a78|a79|a96|a98|a3$|a3x|a3 pro|reno 7 z|reno 8 t)/i.test(name)) {
     cameraStyle = "two_big_rings";
   } else if (brand.includes("realme") && /^(10|c55|c65|c67|c75|c75x)$/i.test(name)) {
@@ -545,7 +554,7 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
     else if (/^(c51|c53|c61|c63|note 50|note 60|note 60x)$/i.test(name)) twinGroup = "realme-c51-c53-note50";
     else if (/^(c75|c75x)$/i.test(name)) twinGroup = "realme-c75-series";
   } else if (brand.includes("infinix")) {
-    if (/^(smart 8|smart 9|hot 40|hot 40i|hot 40 pro)$/i.test(name)) twinGroup = "infinix-smart8-9-hot40i";
+    if (/^(smart 8|hot 40|hot 40i|hot 40 pro)$/i.test(name)) twinGroup = "infinix-smart8-hot40-series";
     else if (/^(hot 10 play|hot 11 play)$/i.test(name)) twinGroup = "infinix-hot10-11-play";
     else if (/^(hot 50|hot 50 pro|hot 50 pro\+)$/i.test(name)) twinGroup = "infinix-hot50-series";
     else if (/^(note 30|note 30 pro)$/i.test(name)) twinGroup = "infinix-note30-series";
@@ -593,9 +602,13 @@ export function deriveHardwareProfile(model: ModelRow): HardwareProfile {
           : "punggung mengilap";
   let specialCue = "";
   if (brand.includes("infinix") && /^note 50/i.test(name)) {
-    specialCue = " · pulau kamera segi delapan metalik 2025 (2 lensa kotak-membulat kiri + sensor pil bawah + lensa kanan atas + flash horizontal, BUKAN 3 ring bulat boba)";
+    specialCue = " · pulau kamera SEGI DELAPAN (octagonal) metalik 2025 dengan sudut miring 8 sisi (2 lensa kotak-membulat kiri + sensor pil bawah + lensa kanan atas + flash horizontal, BUKAN kotak membulat 3 ring bulat boba seperti Hot 40i/Smart 8)";
+  } else if (brand.includes("infinix") && /^(hot 40i|hot 40|hot 40 pro|smart 8)$/i.test(name)) {
+    specialCue = " · pulau kotak membulat berbingkai tipis dengan 3 ring bulat besar segitiga ala iPhone (2 lensa hitam besar vertikal di kiri + 1 ring flash bulat besar di kanan, plus titik sensor/LED kecil di atas ring flash pada seri Hot 40, BUKAN pulau segi delapan Note 50)";
+  } else if (brand.includes("infinix") && /^smart 9$/i.test(name)) {
+    specialCue = " · pulau kotak membulat berisi 2 lensa vertikal di kiri + flash kecil di kanan (BUKAN 3 ring boba segitiga)";
   } else if (brand.includes("infinix") && /^note 40/i.test(name)) {
-    specialCue = " · 3 ring kamera bulat boba segitiga di pulau kotak (BUKAN pulau segi delapan metalik Note 50)";
+    specialCue = " · 3 ring kamera bulat boba segitiga di pulau kotak + cincin Active Halo Light (BUKAN pulau segi delapan metalik Note 50)";
   } else if (brand.includes("samsung") && /^galaxy a13$/i.test(name)) {
     specialCue = " · 4 lensa frameless pola L: lensa kecil ke-4 (HITAM GELAP) di kanan ATAS, LED flash (PUTIH TERANG) di BAWAH lensa ke-4";
   } else if (brand.includes("samsung") && /^galaxy a32$/i.test(name)) {
@@ -751,6 +764,9 @@ export function normalizeCameraStyle(value: unknown): CameraStyle | null {
   if (text.includes("center_circle") || text.includes("circular") || text.includes("lingkaran")) return "center_circle";
   if (text.includes("pill_horiz") || text.includes("horizontal_pill")) return "slim_pill_horizontal";
   if (text.includes("pill_vert") || text.includes("vertical_pill") || text.includes("slim_pill")) return "slim_pill_vertical";
+  if (text.includes("octag") || text.includes("segi_delapan") || text.includes("segi delapan") || text.includes("chamfer")) {
+    return "octagonal_island";
+  }
   if (text.includes("square")) return "square_island";
   if (text.includes("rect")) return "rectangular_island";
   return null;
@@ -1046,6 +1062,14 @@ export function evaluateModelPhysics(
       penalty += 0.10;
       maxAllowedScore = Math.min(maxAllowedScore, 0.62);
       contradictions.push(`ukuran lensa katalog ${lensPatternLabel(hw.lensSizePattern)}`);
+    } else if (
+      (features.lensSizePattern === "3_ring_besar_segitiga" && hw.cameraStyle === "octagonal_island") ||
+      (hw.lensSizePattern === "3_ring_besar_segitiga" && features.cameraStyle === "octagonal_island")
+    ) {
+      hardContradictions += 1;
+      penalty += 0.28;
+      maxAllowedScore = Math.min(maxAllowedScore, 0.40);
+      contradictions.push(`bentuk modul katalog ${styleLabel(hw.cameraStyle)} tidak cocok dengan 3 ring boba segitiga`);
     } else {
       // Soft nuance between uniform vs 1-large-plus-small; never hard-cap an otherwise verified model.
       earned += 0.01;
@@ -1386,13 +1410,21 @@ export function rankVisualCandidates(
           Boolean(features.cameraPosition) &&
           Boolean(model.camera_position) &&
           actualCenter !== expectedCenter;
+        const octagonalHardConflict =
+          features.cameraVisible !== false &&
+          ((hw.cameraStyle === "octagonal_island" &&
+            (features.cameraStyle === "square_island" ||
+              features.lensSizePattern === "3_ring_besar_segitiga" ||
+              layoutOrientation(features.cameraLayout) === "segitiga")) ||
+            (features.cameraStyle === "octagonal_island" && hw.cameraStyle !== "octagonal_island"));
         const hasIroncladConflict =
           (features.portType !== null && features.portType !== undefined && features.portType !== hw.portType) ||
           (hasBackFingerprint(features.fingerprintPosition) !== null &&
             hasBackFingerprint(features.fingerprintPosition) !==
               hasBackFingerprint(model.fingerprint_position ?? (model.has_back_fingerprint_sensor ? "tengah_atas" : "tidak_ada"))) ||
           posHardConflict ||
-          countHardConflict;
+          countHardConflict ||
+          octagonalHardConflict;
         if (!hasIroncladConflict && (aiGuess.verdict === "strong_match" || aiGuess.verdict === "possible")) {
           // Stage-2 visually verified this candidate (including physical twins marked 'possible');
           // soften noisy coarse camera tags so an unverified mismatch cannot rank above it.
