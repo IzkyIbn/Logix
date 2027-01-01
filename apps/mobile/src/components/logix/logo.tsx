@@ -40,6 +40,6 @@ export function LogixReceiptMark({ size = 34, color = colors.ink }: { size?: num
 const styles = StyleSheet.create({
   wrap: {
     overflow: "hidden",
-    backgroundColor: "#123A3A",
+    backgroundColor: "#141D1F",
   },
 });

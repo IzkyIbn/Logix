@@ -78,8 +78,13 @@ export function AppUpdateModal() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Tutup"
+                hitSlop={4}
                 onPress={dismissModal}
-                style={[styles.closeHit, { backgroundColor: palette.raised }]}
+                style={({ pressed }) => [
+                  styles.closeHit,
+                  { backgroundColor: palette.raised },
+                  pressed && { opacity: 0.7 },
+                ]}
               >
                 <X size={16} color={palette.textSecondary} strokeWidth={2.2} />
               </Pressable>
@@ -275,9 +280,9 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   closeHit: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
   },

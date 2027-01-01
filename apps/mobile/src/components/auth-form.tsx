@@ -14,7 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Network from "expo-network";
 import { useRouter } from "expo-router";
-import { ChevronRight, RefreshCw } from "lucide-react-native";
+import { RefreshCw } from "lucide-react-native";
 import { ScalePressable, useReducedMotion } from "@/components/logix/design-widgets";
 import { LogixLogo } from "@/components/logix/logo";
 import { ThemeBackgroundWave } from "@/components/logix/theme-reveal-overlay";
@@ -242,7 +242,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                         { color: isSignUp ? palette.onPrimary : palette.textSecondary },
                       ]}
                     >
-                      Daftar Baru
+                      Daftar baru
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -273,7 +273,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                 {!isSignUp && !offlineBootstrap && hasOwner === false ? (
                   <Callout
                     title="Belum ada akun terdaftar"
-                    message="Pilih tab Daftar Baru untuk membuat akun pertama."
+                    message="Pilih tab Daftar baru untuk membuat akun pertama."
                     tone="info"
                   />
                 ) : null}
@@ -381,12 +381,9 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                   {pending ? (
                     <ActivityIndicator color={palette.onPrimary} />
                   ) : (
-                    <>
-                      <Text style={[styles.submitText, { color: palette.onPrimary }]}>
-                        {isSignUp ? "Buat akun baru" : "Masuk ke toko"}
-                      </Text>
-                      <ChevronRight size={18} color={palette.onPrimary} strokeWidth={2.2} />
-                    </>
+                    <Text style={[styles.submitText, { color: palette.onPrimary }]}>
+                      {isSignUp ? "Buat akun baru" : "Masuk ke toko"}
+                    </Text>
                   )}
                 </ScalePressable>
               </Card>

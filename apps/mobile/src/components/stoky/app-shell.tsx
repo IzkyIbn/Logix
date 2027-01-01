@@ -223,7 +223,7 @@ export function AppShell({
                   : stickyFooter
                     ? 24
                     : hostedRootTab
-                      ? 104 + insets.bottom
+                      ? 124 + insets.bottom
                       : showBottomDock || bottomBarOverride
                         ? 28
                         : Math.max(24, insets.bottom + 16),
@@ -387,7 +387,7 @@ export function AppShell({
                     >
                       <ScanLine
                         size={22}
-                        color={palette.isDark ? palette.onCopper : "#FFFFFF"}
+                        color={palette.onCopper}
                         strokeWidth={2.4}
                       />
                     </TouchableOpacity>

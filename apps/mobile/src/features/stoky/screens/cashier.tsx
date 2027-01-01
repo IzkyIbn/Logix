@@ -22,7 +22,7 @@ import {
   X,
   XCircle,
 } from "lucide-react-native";
-import { AnimatedReveal } from "@/components/logix/design-widgets";
+import { AnimatedReveal, ScalePressable } from "@/components/logix/design-widgets";
 import { LogixReceiptMark } from "@/components/logix/logo";
 import { AppShell } from "@/components/stoky/app-shell";
 import {
@@ -124,8 +124,13 @@ function StepperControl({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Kurangi jumlah"
+        hitSlop={4}
         onPress={onMinus}
-        style={[styles.qtyButton, { borderColor: palette.borderStrong, backgroundColor: palette.elevated }]}
+        style={({ pressed }) => [
+          styles.qtyButton,
+          { borderColor: palette.borderStrong, backgroundColor: palette.elevated },
+          pressed && { opacity: 0.7 },
+        ]}
       >
         <Minus size={15} color={palette.textSecondary} strokeWidth={2.2} />
       </Pressable>
@@ -133,13 +138,15 @@ function StepperControl({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Tambah jumlah"
+        hitSlop={4}
         onPress={onPlus}
-        style={[
+        style={({ pressed }) => [
           styles.qtyButton,
           {
             borderColor: active ? palette.primary : palette.borderStrong,
             backgroundColor: active ? palette.primary : palette.elevated,
           },
+          pressed && { opacity: 0.8 },
         ]}
       >
         <Plus size={15} color={active ? palette.onPrimary : palette.textSecondary} strokeWidth={2.3} />
@@ -229,6 +236,9 @@ export function CashierScreen() {
     const part = partMap.get(id);
     return sum + (part ? part.sellPrice * qty : 0);
   }, 0);
+  const selectedItemCount =
+    Object.values(serviceQty).reduce((sum, n) => sum + n, 0) +
+    Object.values(partQty).reduce((sum, n) => sum + n, 0);
   const grossTotal = subtotalServices + subtotalParts;
   const discount = Math.min(grossTotal, parseMoney(discountText));
   const total = Math.max(0, grossTotal - discount);
@@ -357,7 +367,9 @@ export function CashierScreen() {
       stickyFooter={
         <View style={styles.cashierFooter}>
           <View style={styles.cashierFooterLeft}>
-            <Text style={[styles.cashierFooterLabel, { color: palette.caption }]}>Total tagihan</Text>
+            <Text style={[styles.cashierFooterLabel, { color: palette.caption }]}>
+              {selectedItemCount > 0 ? `Total tagihan · ${selectedItemCount} item` : "Total tagihan"}
+            </Text>
             <Text style={[styles.cashierFooterAmount, { color: palette.text }]} numberOfLines={1}>
               {formatRupiah(total)}
             </Text>
@@ -474,11 +486,36 @@ export function CashierScreen() {
         </View>
 
         {selectedModel ? (
-          <Callout
-            title={`${selectedModel.brand} ${selectedModel.model_name}`}
-            message={`Kode: ${selectedModel.model_codes || "Belum ada"} · ${compatParts.length} sparepart cocok.`}
-            tone="info"
-          />
+          <View
+            style={[
+              styles.selectedModelBanner,
+              {
+                backgroundColor: palette.tealSoft,
+                borderColor: palette.isDark ? "rgba(52,211,153,0.28)" : `${palette.primary}28`,
+              },
+            ]}
+          >
+            <Smartphone size={17} color={palette.isDark ? palette.mint : palette.primary} strokeWidth={2.1} />
+            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+              <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                {selectedModel.brand} {selectedModel.model_name}
+              </Text>
+              <Text style={[styles.sub, { color: palette.textSecondary }]} numberOfLines={1}>
+                <Text style={styles.monoCode}>{selectedModel.model_codes || "Tanpa kode"}</Text> · {compatParts.length} sparepart cocok
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Hapus pilihan tipe HP"
+              onPress={() => {
+                setSelectedModelId(undefined);
+                setModelQuery("");
+              }}
+              style={({ pressed }) => [styles.inlineClearHit, pressed && { opacity: 0.65 }]}
+            >
+              <X size={16} color={palette.textSecondary} />
+            </Pressable>
+          </View>
         ) : null}
 
         {matchingModels.length > 0 ? (
@@ -714,14 +751,18 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
         pill
         onPress={() => router.push(route("cashier"))}
       />
-      <Pressable
+      <ScalePressable
+        scaleTo={0.92}
         accessibilityRole="button"
         accessibilityLabel="Buka laporan keuangan"
         onPress={() => router.push(route("reports"))}
-        style={styles.headerIconBtn}
+        style={[
+          styles.headerIconBtn,
+          { backgroundColor: palette.elevated, borderColor: palette.border },
+        ]}
       >
-        <BarChart3 size={21} color={palette.text} strokeWidth={2} />
-      </Pressable>
+        <BarChart3 size={19} color={palette.text} strokeWidth={2} />
+      </ScalePressable>
     </>
   );
 
@@ -742,12 +783,13 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           accessibilityRole="tab"
           accessibilityState={{ selected: statusFilter === "paid" }}
           onPress={() => setStatusFilter(statusFilter === "paid" ? "all" : "paid")}
-          style={[
+          style={({ pressed }) => [
             styles.statusPill,
             {
               backgroundColor: statusFilter === "paid" ? palette.periodActiveBg : palette.elevated,
               borderColor: statusFilter === "paid" ? palette.periodActiveBg : palette.border,
             },
+            pressed && { opacity: 0.78 },
           ]}
         >
           <Text
@@ -787,14 +829,18 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           accessibilityRole="tab"
           accessibilityState={{ selected: statusFilter === "unpaid" }}
           onPress={() => setStatusFilter(statusFilter === "unpaid" ? "all" : "unpaid")}
-          style={[
+          style={({ pressed }) => [
             styles.statusPill,
             {
               backgroundColor: statusFilter === "unpaid" ? palette.periodActiveBg : palette.elevated,
               borderColor: statusFilter === "unpaid" ? palette.periodActiveBg : palette.border,
             },
+            pressed && { opacity: 0.78 },
           ]}
         >
+          {allCounts.unpaid > 0 && statusFilter !== "unpaid" ? (
+            <View style={[styles.unpaidDot, { backgroundColor: palette.copper }]} />
+          ) : null}
           <Text
             numberOfLines={1}
             style={[
@@ -832,12 +878,13 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
           accessibilityRole="button"
           accessibilityLabel={showSearch ? "Tutup pencarian transaksi" : "Cari transaksi"}
           onPress={() => setShowSearch((v) => !v)}
-          style={[
+          style={({ pressed }) => [
             styles.searchToggleBtn,
             {
               backgroundColor: showSearch ? palette.tealSoft : palette.elevated,
               borderColor: showSearch ? palette.borderStrong : palette.border,
             },
+            pressed && { opacity: 0.76 },
           ]}
         >
           <Search
@@ -881,12 +928,14 @@ export function TransactionsScreen({ initialQuery = "" }: { initialQuery?: strin
                 {formatRupiah(monthRevenue)}
               </Text>
             </View>
+            <View style={[styles.monthDivider, { backgroundColor: palette.raised }]} />
             <View style={styles.monthCol}>
               <Text style={[styles.monthColLabel, { color: palette.caption }]}>Modal</Text>
               <Text style={[styles.monthColVal, { color: palette.text }]} numberOfLines={1} adjustsFontSizeToFit>
                 {formatRupiah(monthCost)}
               </Text>
             </View>
+            <View style={[styles.monthDivider, { backgroundColor: palette.raised }]} />
             <View style={styles.monthCol}>
               <View style={styles.labaHead}>
                 <Text style={[styles.monthColLabel, { color: palette.caption }]}>Laba</Text>
@@ -1739,11 +1788,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   quantity: { flexDirection: "row", alignItems: "center", gap: 10 },
-  qtyButton: {
-    width: 36,
-    height: 36,
+  selectedModelBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingLeft: 12,
+    paddingRight: 6,
+    paddingVertical: 10,
+    borderRadius: radius.field,
     borderWidth: 1,
-    borderRadius: 18,
+  },
+  qtyButton: {
+    width: 40,
+    height: 40,
+    borderWidth: 1,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1772,6 +1831,8 @@ const styles = StyleSheet.create({
   headerIconBtn: {
     width: 42,
     height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1781,7 +1842,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   statusPill: {
-    minHeight: 38,
+    minHeight: 40,
     paddingLeft: 13,
     paddingRight: 7,
     borderRadius: radius.pill,
@@ -1789,6 +1850,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
+    flexShrink: 0,
+  },
+  unpaidDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
     flexShrink: 0,
   },
   statusPillText: { fontFamily: fonts.bold, fontSize: 13, fontWeight: "700", includeFontPadding: false },
@@ -1810,9 +1877,9 @@ const styles = StyleSheet.create({
   },
   searchToggleBtn: {
     marginLeft: "auto",
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1821,7 +1888,12 @@ const styles = StyleSheet.create({
   monthCardTitle: { fontFamily: fonts.bold, fontSize: 15, fontWeight: "700" },
   monthMetricsRow: {
     flexDirection: "row",
+    alignItems: "stretch",
     gap: 10,
+  },
+  monthDivider: {
+    width: 1,
+    marginVertical: 2,
   },
   monthCol: { flex: 1, minWidth: 0, gap: 4 },
   monthColLabel: { fontFamily: fonts.medium, fontSize: 12, fontWeight: "500" },

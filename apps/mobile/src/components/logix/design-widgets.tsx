@@ -672,7 +672,7 @@ export function DailyPulseChart({
                 setSpinTokens((prev) => ({ ...prev, [idx]: (prev[idx] ?? 0) + 1 }));
                 onSelectIndex(idx);
               }}
-              style={styles.pulseCol}
+              style={({ pressed }) => [styles.pulseCol, pressed && { opacity: 0.72 }]}
             >
               <ThreadedScrewBar
                 ratio={ratio}
@@ -779,7 +779,12 @@ export function StockHealthBar({
                     if (nextW > 0 && nextW !== safeWidth) setSafeWidth(nextW);
                   }}
                   onPress={() => onSelectStatus("Aman")}
-                  style={[styles.healthSeg, styles.safeCellClip, { flex: Math.max(safePct, 12), backgroundColor: safeCellBg }]}
+                  style={({ pressed }) => [
+                    styles.healthSeg,
+                    styles.safeCellClip,
+                    { flex: Math.max(safePct, 12), backgroundColor: safeCellBg },
+                    pressed && { opacity: 0.82 },
+                  ]}
                 >
                   {!reduced ? (
                     <Animated.View
@@ -803,7 +808,11 @@ export function StockHealthBar({
                   accessibilityRole="button"
                   accessibilityLabel={`Filter stok menipis: ${low} barang, ${lowPct} persen`}
                   onPress={() => onSelectStatus("Menipis")}
-                  style={[styles.healthSeg, { flex: Math.max(lowPct, 12), backgroundColor: lowCellBg }]}
+                  style={({ pressed }) => [
+                    styles.healthSeg,
+                    { flex: Math.max(lowPct, 12), backgroundColor: lowCellBg },
+                    pressed && { opacity: 0.82 },
+                  ]}
                 >
                   {lowPct >= 14 ? (
                     <Text style={[styles.healthSegText, { color: "#0B1112" }]}>{lowPct}%</Text>
@@ -815,9 +824,13 @@ export function StockHealthBar({
                   accessibilityRole="button"
                   accessibilityLabel={`Filter stok habis: ${out} barang, ${outPct} persen`}
                   onPress={() => onSelectStatus("Habis")}
-                  style={[styles.healthSeg, { flex: Math.max(outPct, 10), backgroundColor: outCellBg }]}
+                  style={({ pressed }) => [
+                    styles.healthSeg,
+                    { flex: Math.max(outPct, 12), backgroundColor: outCellBg },
+                    pressed && { opacity: 0.82 },
+                  ]}
                 >
-                  {outPct >= 10 ? (
+                  {outPct >= 5 ? (
                     <Text style={[styles.healthSegText, { color: "#FFFFFF" }]}>{outPct}%</Text>
                   ) : null}
                 </Pressable>
@@ -832,7 +845,7 @@ export function StockHealthBar({
         <Pressable
           accessibilityRole="button"
           onPress={() => onSelectStatus("Aman")}
-          style={styles.legendHit}
+          style={({ pressed }) => [styles.legendHit, pressed && { opacity: 0.68 }]}
         >
           <View style={[styles.legendDot, { backgroundColor: safeCellBg }]} />
           <Text style={[styles.legendText, { color: palette.textSecondary }]}>Aman ({safe})</Text>
@@ -840,7 +853,7 @@ export function StockHealthBar({
         <Pressable
           accessibilityRole="button"
           onPress={() => onSelectStatus("Menipis")}
-          style={styles.legendHit}
+          style={({ pressed }) => [styles.legendHit, pressed && { opacity: 0.68 }]}
         >
           <View style={[styles.legendDot, { backgroundColor: lowCellBg }]} />
           <Text style={[styles.legendText, { color: palette.textSecondary }]}>Menipis ({low})</Text>
@@ -848,7 +861,7 @@ export function StockHealthBar({
         <Pressable
           accessibilityRole="button"
           onPress={() => onSelectStatus("Habis")}
-          style={styles.legendHit}
+          style={({ pressed }) => [styles.legendHit, pressed && { opacity: 0.68 }]}
         >
           <View style={[styles.legendDot, { backgroundColor: outCellBg }]} />
           <Text style={[styles.legendText, { color: palette.textSecondary }]}>Habis ({out})</Text>
@@ -1074,7 +1087,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    minHeight: 36,
+    minHeight: 42,
   },
   legendDot: {
     width: 8,

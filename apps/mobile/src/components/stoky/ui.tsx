@@ -102,7 +102,11 @@ export function SectionTitle({
         ) : null}
       </View>
       {action && onAction ? (
-        <Pressable accessibilityRole="button" onPress={onAction} style={styles.linkHit}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAction}
+          style={({ pressed }) => [styles.linkHit, pressed && { opacity: 0.65 }]}
+        >
           <Text style={[styles.linkText, { color: actionColor }]}>{action}</Text>
         </Pressable>
       ) : null}
@@ -452,11 +456,12 @@ export function StatCard({
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        style={[
+        style={({ pressed }) => [
           styles.card,
           styles.statCard,
           { backgroundColor: palette.surface, borderColor: highContrast ? palette.borderStrong : palette.border },
           !highContrast && !palette.isDark && shadows.soft,
+          pressed && { opacity: 0.8 },
         ]}
       >
         {inner}
@@ -798,13 +803,13 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderRadius: radius.field,
     fontSize: 16,
   },
   passwordRow: {
     minHeight: 48,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderRadius: radius.field,
     flexDirection: "row",
     alignItems: "center",

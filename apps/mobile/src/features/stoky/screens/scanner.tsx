@@ -31,6 +31,7 @@ import {
   ShoppingBag,
   X,
   Zap,
+  ZoomIn,
 } from "lucide-react-native";
 import {
   AnimatedReveal,
@@ -69,14 +70,17 @@ import {
 } from "@/features/logix/hooks";
 import {
   formatDateTime,
+  formatRupiah,
+  statusLabel,
   type ScanResultDto,
   type SparepartDto,
 } from "@/features/logix/types";
-import { PartCard } from "@/features/stoky/shared";
 import { useAccessibility, useThemeColors } from "@/lib/accessibility-context";
 import { errorMessage, resolveMediaUrl } from "@/lib/api/client";
 import { useKeyboardScroll, type TextInputRef } from "@/lib/keyboard-scroll";
 import { fonts, radius, shadows } from "@/theme/tokens";
+
+const PRIMARY_BRAND_COUNT = 10;
 
 const POPULAR_BRAND_CHOICES = [
   "OPPO",
@@ -153,6 +157,7 @@ export function ScanCameraScreen() {
   const [cameraCloseup, setCameraCloseup] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
   const [framePortsPhoto, setFramePortsPhoto] = useState<{ uri: string; mimeType?: string | null; base64?: string | null } | null>(null);
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
+  const [showMoreBrands, setShowMoreBrands] = useState(false);
   const [modelHintInput, setModelHintInput] = useState("");
 
   const [codeInput, setCodeInput] = useState("");
@@ -243,6 +248,7 @@ export function ScanCameraScreen() {
     setCameraCloseup(null);
     setFramePortsPhoto(null);
     setSelectedBrand(null);
+    setShowMoreBrands(false);
     setModelHintInput("");
     setTorchOn(false);
     setFocusMode("off");
@@ -451,9 +457,10 @@ export function ScanCameraScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Ambil foto ulang"
+              hitSlop={4}
               disabled={uploading}
               onPress={resetCapturedPhoto}
-              style={styles.retakePill}
+              style={({ pressed }) => [styles.retakePill, pressed && { opacity: 0.78 }]}
             >
               <RotateCcw size={15} color="#FFFFFF" strokeWidth={2.2} />
               <Text style={styles.retakeText}>Ulangi</Text>
@@ -582,23 +589,33 @@ export function ScanCameraScreen() {
         <AnimatedReveal distance={10} duration={200}>
           <Card>
             <SectionTitle title="Pilih merek HP" />
-          <View style={styles.wrapRow}>
-            {POPULAR_BRAND_CHOICES.map((brand) => (
+            <View style={styles.wrapRow}>
+              {(showMoreBrands
+                ? POPULAR_BRAND_CHOICES
+                : POPULAR_BRAND_CHOICES.slice(0, PRIMARY_BRAND_COUNT)
+              ).map((brand) => (
+                <Chip
+                  key={brand}
+                  label={brand}
+                  selected={selectedBrand === brand}
+                  onPress={() => setSelectedBrand(brand)}
+                  small
+                />
+              ))}
               <Chip
-                key={brand}
-                label={brand}
-                selected={selectedBrand === brand}
-                onPress={() => setSelectedBrand(brand)}
+                label="Tidak tahu"
+                selected={selectedBrand === "Tidak tahu"}
+                onPress={() => setSelectedBrand("Tidak tahu")}
                 small
               />
-            ))}
-            <Chip
-              label="Tidak tahu"
-              selected={selectedBrand === "Tidak tahu"}
-              onPress={() => setSelectedBrand("Tidak tahu")}
-              small
-            />
-          </View>
+              {!showMoreBrands ? (
+                <Chip
+                  label={`Lainnya (+${POPULAR_BRAND_CHOICES.length - PRIMARY_BRAND_COUNT})`}
+                  onPress={() => setShowMoreBrands(true)}
+                  small
+                />
+              ) : null}
+            </View>
 
           <View style={styles.actionPair}>
             <View
@@ -630,8 +647,9 @@ export function ScanCameraScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Hapus foto dekat kamera"
+                  hitSlop={10}
                   onPress={() => setCameraCloseup(null)}
-                  style={styles.extraClear}
+                  style={({ pressed }) => [styles.extraClear, pressed && { opacity: 0.65 }]}
                 >
                   <X size={14} color={palette.caption} />
                 </Pressable>
@@ -667,8 +685,9 @@ export function ScanCameraScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Hapus foto bingkai dan port"
+                  hitSlop={10}
                   onPress={() => setFramePortsPhoto(null)}
-                  style={styles.extraClear}
+                  style={({ pressed }) => [styles.extraClear, pressed && { opacity: 0.65 }]}
                 >
                   <X size={14} color={palette.caption} />
                 </Pressable>
@@ -957,6 +976,7 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
   const [showCorrection, setShowCorrection] = useState(() =>
     Boolean(resultOverride && resultOverride.candidates.length === 0),
   );
+  const [photoZoomOpen, setPhotoZoomOpen] = useState(false);
   const [correctionSearch, setCorrectionSearch] = useState("");
   const [correctCodeInput, setCorrectCodeInput] = useState("");
   const [busyAction, setBusyAction] = useState(false);
@@ -1141,11 +1161,124 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
         result.modifications.hasSkinOrSticker ||
         result.modifications.possibleAftermarketBack),
   );
+  const scorePct = topCandidate ? Math.round(topCandidate.score * 100) : 0;
+  const meterColor =
+    isConfirmed || (!isUncertain && scorePct >= 78)
+      ? palette.success
+      : scorePct >= 60
+        ? palette.copper
+        : palette.warning;
+
+  const specItems: { label: string; value: string }[] = [];
+  if (result?.features) {
+    const camBits = [
+      result.features.cameraCount !== null ? `${result.features.cameraCount} lensa` : null,
+      result.features.cameraShape ? prettyFeature(result.features.cameraShape) : null,
+      result.features.cameraLayout ? prettyFeature(result.features.cameraLayout) : null,
+    ].filter(Boolean);
+    if (camBits.length) specItems.push({ label: "Kamera", value: camBits.join(" · ") });
+
+    if (result.features.fingerprintPosition) {
+      const fpText =
+        result.features.fingerprintPosition === "tidak_ada"
+          ? "Tanpa di belakang"
+          : result.features.fingerprintPosition === "dalam_layar"
+            ? "Di layar"
+            : result.features.fingerprintPosition === "samping_tombol_power"
+              ? "Tombol power samping"
+              : prettyFeature(result.features.fingerprintPosition);
+      specItems.push({ label: "Sidik jari", value: fpText });
+    }
+
+    const bodyBits = [
+      result.features.frameEdge ? (result.features.frameEdge === "flat" ? "Tepi datar" : "Tepi melengkung") : null,
+      result.features.backColor ? result.features.backColor : null,
+    ].filter(Boolean);
+    if (bodyBits.length) specItems.push({ label: "Bodi & warna", value: bodyBits.join(" · ") });
+
+    const portBits = [
+      result.features.portType
+        ? result.features.portType === "usb_c"
+          ? "USB-C"
+          : result.features.portType === "micro_usb"
+            ? "Micro-USB"
+            : "Lightning"
+        : null,
+      result.features.audioJack ? `Jack ${prettyFeature(result.features.audioJack).toLowerCase()}` : null,
+    ].filter(Boolean);
+    if (portBits.length) specItems.push({ label: "Port", value: portBits.join(" · ") });
+  }
+
+  // Merge twin warning and visual reasoning into one concise callout instead of stacking duplicate yellow boxes.
+  const twinListText = result?.twinModels && result.twinModels.length >= 2 ? result.twinModels.join(" / ") : "";
+  const reasonAlreadyCoversTwin = Boolean(
+    twinListText && result?.reason && result.reason.toLowerCase().includes("kembar"),
+  );
+  const unifiedCalloutMessage = [
+    result?.reason?.trim() || "",
+    twinListText && !reasonAlreadyCoversTwin
+      ? `Tipe kembar fisik (${twinListText}): pastikan lewat kode model di punggung bawah atau Tentang Ponsel.`
+      : "",
+    hasModificationWarning && result?.modifications?.note
+      ? `Catatan fisik: ${result.modifications.note}`
+      : hasModificationWarning
+        ? "Terdeteksi casing atau skin: lepaskan casing atau cek kode model tercetak."
+        : "",
+    result?.ocrText ? `Teks terbaca: ${result.ocrText}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const stickyActions =
+    result && topCandidate ? (
+      <View style={styles.resultFooterRow}>
+        {isConfirmed ? (
+          <>
+            <Button
+              label="Pindai lagi"
+              icon={Camera}
+              variant="secondary"
+              pill
+              onPress={() => router.replace(route("scan-camera"))}
+            />
+            <View style={styles.resultFooterPrimary}>
+              <Button
+                label="Buka di kasir"
+                icon={ShoppingBag}
+                pill
+                fullWidth
+                onPress={() => addToCashier()}
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <Button
+              label={showCorrection ? "Tutup koreksi" : "Bukan ini"}
+              variant="secondary"
+              pill
+              onPress={() => setShowCorrection((v) => !v)}
+            />
+            <View style={styles.resultFooterPrimary}>
+              <Button
+                label="Konfirmasi benar"
+                icon={Check}
+                pill
+                fullWidth
+                loading={busyAction}
+                onPress={() => void confirmTop()}
+              />
+            </View>
+          </>
+        )}
+      </View>
+    ) : undefined;
 
   return (
     <AppShell
       screen="scan-result"
       title={topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Hasil pindai"}
+      stickyFooter={stickyActions}
     >
       {!result && (modelQuery.isLoading || (Boolean(scanId) && historyQuery.isLoading)) ? (
         <StateView kind="loading" title="Memuat hasil pindai" />
@@ -1159,63 +1292,74 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
         />
       ) : (
         <>
-          <Card>
+          <Card style={styles.heroResultCard}>
             {photoUri ? (
-              <Image
-                source={{ uri: photoUri }}
-                style={[styles.resultPhoto, { borderColor: palette.border, backgroundColor: "#141D20" }]}
-                resizeMode="contain"
-              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Perbesar foto hasil pindai"
+                onPress={() => setPhotoZoomOpen(true)}
+                style={({ pressed }) => [
+                  styles.resultPhotoStage,
+                  { borderColor: palette.border, backgroundColor: "#141D20" },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Image source={{ uri: photoUri }} style={styles.resultPhoto} resizeMode="contain" />
+                <View style={styles.photoOverlayBadge}>
+                  <Text style={styles.photoOverlayText}>
+                    {isSavedCorrection ? "Koreksi tersimpan" : methodLabel(result.matchMethod)}
+                    {result.photoCount && result.photoCount > 1 ? ` · ${result.photoCount} foto` : ""}
+                  </Text>
+                </View>
+                <View style={styles.photoZoomHint}>
+                  <ZoomIn size={14} color="#FFFFFF" strokeWidth={2.2} />
+                  <Text style={styles.photoOverlayText}>Perbesar</Text>
+                </View>
+              </Pressable>
             ) : null}
-            <View style={styles.resultHead}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[styles.resultTitle, { color: palette.text }]}>
+
+            <View style={styles.resultTitleBlock}>
+              <View style={styles.resultTitleRow}>
+                <Text style={[styles.resultTitleLarge, { color: palette.text }]} numberOfLines={2}>
                   {topCandidate ? `${topCandidate.brand} ${topCandidate.modelName}` : "Belum dikenali"}
                 </Text>
-                <Text style={[styles.sub, { color: palette.textSecondary }]}>
-                  {result.detectedCode ? (
-                    <>
-                      Kode terbaca: <Text style={styles.monoCode}>{result.detectedCode}</Text>
-                    </>
-                  ) : topCandidate?.code ? (
-                    <>
-                      Kode katalog: <Text style={styles.monoCode}>{topCandidate.code}</Text>
-                    </>
-                  ) : (
-                    "Tanpa kode terbaca"
-                  )}
-                  {topCandidate ? ` · Yakin ${Math.round(topCandidate.score * 100)}%` : ""}
-                  {result.photoCount && result.photoCount > 1 ? ` · ${result.photoCount} foto` : ""}
-                </Text>
+                <Chip
+                  label={isConfirmed ? "Terkonfirmasi" : isUncertain ? "Belum pasti" : "Cocok"}
+                  tone={isConfirmed || !isUncertain ? "success" : "warning"}
+                  small
+                />
               </View>
-            </View>
-            <View style={styles.wrapRow}>
-              <Chip
-                label={isSavedCorrection ? "Koreksi tersimpan" : methodLabel(result.matchMethod)}
-                tone={isUncertain ? "warning" : "success"}
-                small
-              />
-              {isUncertain ? <Chip label="Belum pasti" tone="warning" small /> : null}
-              {result.brandHint ? <Chip label={`Merek: ${result.brandHint}`} selected small /> : null}
+              <Text style={[styles.sub, { color: palette.textSecondary }]}>
+                {result.detectedCode ? (
+                  <>
+                    Kode terbaca: <Text style={styles.monoCode}>{result.detectedCode}</Text>
+                  </>
+                ) : topCandidate?.code ? (
+                  <>
+                    Kode katalog: <Text style={styles.monoCode}>{topCandidate.code}</Text>
+                  </>
+                ) : (
+                  "Tanpa kode terbaca"
+                )}
+                {result.brandHint ? ` · Merek ${result.brandHint}` : ""}
+              </Text>
             </View>
 
-            {hasModificationWarning ? (
-              <Callout
-                title="Terdeteksi casing, skin, atau tutup belakang pengganti"
-                message={
-                  result.modifications?.note ||
-                  "Lepaskan casing atau cek kode model tercetak agar hasil lebih akurat."
-                }
-                tone="warning"
-              />
-            ) : null}
-
-            {result.twinModels && result.twinModels.length >= 2 ? (
-              <Callout
-                title="Tipe kembar fisik"
-                message={`${result.twinModels.join(" / ")} memiliki bentuk kamera hampir sama. Pastikan lewat kode model.`}
-                tone="warning"
-              />
+            {topCandidate ? (
+              <View style={styles.confidenceWrap}>
+                <View style={styles.confidenceHead}>
+                  <Text style={[styles.confidenceLabel, { color: palette.textSecondary }]}>Tingkat kecocokan</Text>
+                  <Text style={[styles.confidencePct, { color: meterColor }]}>{scorePct}%</Text>
+                </View>
+                <View style={[styles.confidenceTrack, { backgroundColor: palette.segmentTrack }]}>
+                  <View
+                    style={[
+                      styles.confidenceFill,
+                      { width: `${Math.max(8, Math.min(100, scorePct))}%`, backgroundColor: meterColor },
+                    ]}
+                  />
+                </View>
+              </View>
             ) : null}
 
             {confirmedNotice ? (
@@ -1224,152 +1368,43 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
                 message={confirmedNotice.message}
                 tone="success"
               />
-            ) : result.reason ? (
+            ) : unifiedCalloutMessage ? (
               <Callout
-                title={isUncertain ? "Belum pasti, perlu konfirmasi" : "Hasil pemeriksaan foto"}
-                message={
-                  result.ocrText
-                    ? `${result.reason}\nTeks terbaca: "${result.ocrText}"`
-                    : result.reason
+                title={
+                  isUncertain
+                    ? twinListText
+                      ? "Tipe kembar fisik, perlu konfirmasi"
+                      : "Belum pasti, perlu konfirmasi"
+                    : "Hasil pemeriksaan foto"
                 }
-                tone={isUncertain ? "warning" : "success"}
+                message={unifiedCalloutMessage}
+                tone={isUncertain || hasModificationWarning ? "warning" : "success"}
               />
             ) : null}
 
-            {result.features &&
-            (result.features.cameraCount !== null ||
-              result.features.cameraShape ||
-              result.features.portType ||
-              result.features.frameEdge ||
-              result.features.fingerprintPosition) ? (
-              <View style={styles.wrapRow}>
-                {result.features.cameraCount !== null ? (
-                  <Chip label={`${result.features.cameraCount} lensa`} small />
-                ) : null}
-                {result.features.cameraShape ? (
-                  <Chip label={`Modul ${prettyFeature(result.features.cameraShape)}`} small />
-                ) : null}
-                {result.features.cameraLayout ? (
-                  <Chip label={prettyFeature(result.features.cameraLayout)} small />
-                ) : null}
-                {result.features.portType ? (
-                  <Chip label={`Port ${result.features.portType === "usb_c" ? "USB-C" : result.features.portType === "micro_usb" ? "Micro-USB" : "Lightning"}`} small />
-                ) : null}
-                {result.features.audioJack ? (
-                  <Chip label={`Jack: ${prettyFeature(result.features.audioJack)}`} small />
-                ) : null}
-                {result.features.fingerprintPosition ? (
-                  <Chip
-                    label={
-                      result.features.fingerprintPosition === "tidak_ada"
-                        ? "Tanpa sidik jari belakang"
-                        : result.features.fingerprintPosition === "dalam_layar"
-                          ? "Sidik jari di layar"
-                          : result.features.fingerprintPosition === "samping_tombol_power"
-                            ? "Sidik jari samping"
-                            : `Sidik jari: ${prettyFeature(result.features.fingerprintPosition)}`
-                    }
-                    small
-                  />
-                ) : null}
-                {result.features.frameEdge ? (
-                  <Chip label={result.features.frameEdge === "flat" ? "Tepi datar" : "Tepi melengkung"} small />
-                ) : null}
+            {specItems.length > 0 ? (
+              <View style={[styles.specGrid, { borderTopColor: palette.raised }]}>
+                {specItems.map((spec) => (
+                  <View key={spec.label} style={styles.specCell}>
+                    <Text style={[styles.specLabel, { color: palette.caption }]}>{spec.label}</Text>
+                    <Text style={[styles.specValue, { color: palette.text }]} numberOfLines={2}>
+                      {spec.value}
+                    </Text>
+                  </View>
+                ))}
               </View>
             ) : null}
 
-            {result.candidates.length > 1 ? (
-              <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
-                <SectionTitle title="Kandidat terdekat lainnya" />
-                {result.candidates.slice(1).map((cand) => {
-                  const refThumb = resolveMediaUrl(cand.referencePhotoUrl);
-                  return (
-                    <Pressable
-                      key={cand.id}
-                      accessibilityRole="button"
-                      disabled={busyAction}
-                      onPress={() => void applyCorrection(cand.id, cand.brand, cand.modelName, cand.code)}
-                      style={[styles.manualResult, { borderBottomColor: palette.border }]}
-                    >
-                      {refThumb ? (
-                        <Image
-                          source={{ uri: refThumb }}
-                          style={[styles.candThumb, { borderColor: palette.border, backgroundColor: palette.surface }]}
-                          resizeMode="cover"
-                        />
-                      ) : null}
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={[styles.manualName, { color: palette.text }]}>
-                          {cand.brand} {cand.modelName} ({Math.round(cand.score * 100)}%)
-                        </Text>
-                        <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={2}>
-                          {cand.reason ?? (cand.code ? `Kode ${cand.code}` : "Ketuk jika ini tipe yang benar")}
-                        </Text>
-                      </View>
-                      <ChevronRight size={16} color={palette.primary} />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
-
-            <View style={styles.actions}>
-              {topCandidate ? (
+            {!isConfirmed && topCandidate ? (
+              <View style={styles.secondaryUtilityRow}>
                 <Button
-                  label={isConfirmed ? "Terkonfirmasi" : "Konfirmasi benar"}
-                  icon={Check}
+                  label="Langsung buka di kasir"
+                  icon={ShoppingBag}
+                  variant="ghost"
                   compact
                   pill
-                  loading={busyAction}
-                  disabled={isConfirmed}
-                  onPress={() => void confirmTop()}
+                  onPress={() => addToCashier()}
                 />
-              ) : null}
-              <Button label="Bukan ini" variant="secondary" compact pill onPress={() => setShowCorrection((v) => !v)} />
-              {topCandidate ? (
-                <Button label="Buka di kasir" icon={ShoppingBag} variant="ghost" compact pill onPress={() => addToCashier()} />
-              ) : null}
-            </View>
-
-            {showCorrection ? (
-              <View style={[styles.correctBox, { borderColor: palette.border, backgroundColor: palette.bg }]}>
-                <Text style={[styles.questionTitle, { color: palette.text }]}>Pilih tipe HP yang benar</Text>
-                <Field
-                  label="Cari merek, model, atau kode"
-                  value={correctionSearch}
-                  onChangeText={setCorrectionSearch}
-                  placeholder="Contoh: OPPO A57, Redmi Note 11, SM-A125F"
-                  returnKeyType="search"
-                  keyboardScrollOffset={170}
-                />
-                <Field
-                  label="Kode model tercetak (opsional)"
-                  value={correctCodeInput}
-                  onChangeText={setCorrectCodeInput}
-                  placeholder="Contoh: CPH2387"
-                  autoCapitalize="characters"
-                  returnKeyType="done"
-                  keyboardScrollOffset={140}
-                />
-                {filteredModels.map((model) => (
-                  <Pressable
-                    key={model.id}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      void applyCorrection(model.id, model.brand, model.model_name, model.model_codes?.split(",")[0] ?? "");
-                    }}
-                    style={[styles.manualResult, { borderBottomColor: palette.border }]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.manualName, { color: palette.text }]}>
-                        {model.brand} {model.model_name}
-                      </Text>
-                      <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>{model.model_codes ?? "Tanpa kode"}</Text>
-                    </View>
-                    <Check size={16} color={palette.primary} />
-                  </Pressable>
-                ))}
               </View>
             ) : null}
           </Card>
@@ -1382,16 +1417,21 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
               </View>
               <Text style={[styles.questionTitle, { color: palette.text }]}>{result.questions[0].text}</Text>
               {result.questions[0].options.map((option) => (
-                <Pressable
+                <ScalePressable
                   key={option}
+                  scaleTo={0.98}
                   accessibilityRole="button"
                   disabled={busyAction}
                   onPress={() => void answerQuestion(result.questions[0].id, option)}
-                  style={[styles.answer, { borderColor: palette.border, backgroundColor: palette.bg }]}
+                  style={({ pressed }) => [
+                    styles.answer,
+                    { borderColor: palette.borderStrong, backgroundColor: palette.elevated },
+                    pressed && { backgroundColor: palette.raised },
+                  ]}
                 >
                   <Text style={[styles.answerText, { color: palette.text }]}>{prettyFeature(option)}</Text>
                   <ChevronRight size={16} color={palette.primary} />
-                </Pressable>
+                </ScalePressable>
               ))}
               <Button
                 label="Lewati pertanyaan ini"
@@ -1402,32 +1442,188 @@ export function ScanResultScreen({ scanId, modelId }: { scanId?: string; modelId
             </Card>
           ) : null}
 
+          {showCorrection ? (
+            <Card>
+              <SectionTitle
+                title="Pilih tipe HP yang benar"
+                action="Tutup"
+                onAction={() => setShowCorrection(false)}
+              />
+              <Field
+                label="Cari merek, model, atau kode"
+                value={correctionSearch}
+                onChangeText={setCorrectionSearch}
+                placeholder="Contoh: OPPO A57, Redmi Note 11, SM-A125F"
+                returnKeyType="search"
+                keyboardScrollOffset={170}
+              />
+              <Field
+                label="Kode model tercetak (opsional)"
+                value={correctCodeInput}
+                onChangeText={setCorrectCodeInput}
+                placeholder="Contoh: CPH2387"
+                autoCapitalize="characters"
+                returnKeyType="done"
+                keyboardScrollOffset={140}
+              />
+              <View>
+                {filteredModels.map((model, idx) => (
+                  <Pressable
+                    key={model.id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      void applyCorrection(model.id, model.brand, model.model_name, model.model_codes?.split(",")[0] ?? "");
+                    }}
+                    style={({ pressed }) => [
+                      styles.manualResult,
+                      idx < filteredModels.length - 1
+                        ? { borderBottomColor: palette.raised }
+                        : styles.noBottomBorder,
+                      pressed && { opacity: 0.72 },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.manualName, { color: palette.text }]}>
+                        {model.brand} {model.model_name}
+                      </Text>
+                      <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>
+                        {model.model_codes ?? "Tanpa kode"}
+                      </Text>
+                    </View>
+                    <Check size={16} color={palette.primary} />
+                  </Pressable>
+                ))}
+              </View>
+            </Card>
+          ) : null}
+
+          {result.candidates.length > 1 ? (
+            <Card>
+              <SectionTitle title="Kandidat terdekat lainnya" />
+              <View>
+                {result.candidates.slice(1).map((cand, idx, list) => {
+                  const refThumb = resolveMediaUrl(cand.referencePhotoUrl);
+                  return (
+                    <Pressable
+                      key={cand.id}
+                      accessibilityRole="button"
+                      disabled={busyAction}
+                      onPress={() => void applyCorrection(cand.id, cand.brand, cand.modelName, cand.code)}
+                      style={({ pressed }) => [
+                        styles.manualResult,
+                        idx < list.length - 1
+                          ? { borderBottomColor: palette.raised }
+                          : styles.noBottomBorder,
+                        pressed && { opacity: 0.72 },
+                      ]}
+                    >
+                      {refThumb ? (
+                        <Image
+                          source={{ uri: refThumb }}
+                          style={[styles.candThumb, { borderColor: palette.border, backgroundColor: palette.surface }]}
+                          resizeMode="cover"
+                        />
+                      ) : null}
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={[styles.manualName, { color: palette.text }]} numberOfLines={1}>
+                          {cand.brand} {cand.modelName}
+                        </Text>
+                        <Text style={[styles.sub, { color: palette.caption }]} numberOfLines={2}>
+                          {cand.reason ?? (cand.code ? `Kode ${cand.code}` : "Ketuk jika ini tipe yang benar")}
+                        </Text>
+                      </View>
+                      <View style={[styles.candScorePill, { backgroundColor: palette.raised }]}>
+                        <Text style={[styles.candScoreText, { color: palette.textSecondary }]}>
+                          {Math.round(cand.score * 100)}%
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={palette.caption} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+          ) : null}
+
           <Card>
-            <SectionTitle title={`Sparepart cocok (${result.compatibleSpareparts.length})`} />
+            <SectionTitle title="Sparepart cocok" count={result.compatibleSpareparts.length} />
             {result.compatibleSpareparts.length === 0 ? (
               <BodyText muted style={{ fontSize: 13 }}>
                 Belum ada sparepart yang terhubung untuk tipe HP ini.
               </BodyText>
             ) : (
-              result.compatibleSpareparts.map((part) => (
-                <PartCard
-                  key={part.id}
-                  part={part}
-                  flat
-                  actionLabel={part.stockQty > 0 && !part.sellPriceMissing ? "Tambah ke kasir" : "Buka kartu stok"}
-                  onAction={() => {
-                    if (part.stockQty > 0 && !part.sellPriceMissing) addToCashier(part);
-                    else router.push(route("stock-card", { id: part.id }));
-                  }}
-                />
-              ))
+              <View>
+                {result.compatibleSpareparts.map((part, idx, list) => {
+                  const statusTone =
+                    part.stockStatus === "habis" ? "danger" : part.stockStatus === "menipis" ? "warning" : "success";
+                  const canAdd = part.stockQty > 0 && !part.sellPriceMissing;
+                  return (
+                    <Pressable
+                      key={part.id}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        if (canAdd) addToCashier(part);
+                        else router.push(route("stock-card", { id: part.id }));
+                      }}
+                      style={({ pressed }) => [
+                        styles.compatRow,
+                        idx < list.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                        pressed && { opacity: 0.72 },
+                      ]}
+                    >
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <Text style={[styles.manualName, { color: palette.text }]} numberOfLines={2}>
+                          {part.name}
+                        </Text>
+                        <View style={styles.compatMetaRow}>
+                          <Text style={[styles.sub, styles.monoCode, { color: palette.caption }]}>{part.sku}</Text>
+                          <Chip label={`${statusLabel(part.stockStatus)} · ${part.stockQty}`} tone={statusTone} small />
+                        </View>
+                      </View>
+                      <View style={styles.compatRight}>
+                        <Text style={[styles.compatPrice, { color: part.sellPriceMissing ? palette.caption : palette.text }]}>
+                          {part.sellPriceMissing ? "Belum diisi" : formatRupiah(part.sellPrice)}
+                        </Text>
+                        <Text style={[styles.compatAction, { color: palette.primary }]}>
+                          {canAdd ? "+ Kasir" : "Kartu stok"}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
             )}
           </Card>
 
           <View style={styles.actions}>
-            <Button label="Pindai lagi" icon={Camera} variant="secondary" compact pill onPress={() => router.replace(route("scan-camera"))} />
+            {!isConfirmed ? (
+              <Button label="Pindai lagi" icon={Camera} variant="ghost" compact pill onPress={() => router.replace(route("scan-camera"))} />
+            ) : null}
             <Button label="Riwayat pindai" icon={History} variant="ghost" compact pill onPress={() => router.push(route("scan-history"))} />
           </View>
+
+          <Modal
+            visible={photoZoomOpen && Boolean(photoUri)}
+            transparent
+            statusBarTranslucent
+            animationType="fade"
+            onRequestClose={() => setPhotoZoomOpen(false)}
+          >
+            <View style={styles.zoomBackdrop}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tutup pratinjau foto"
+                onPress={() => setPhotoZoomOpen(false)}
+                style={styles.zoomCloseBtn}
+              >
+                <X size={22} color="#FFFFFF" strokeWidth={2.3} />
+              </Pressable>
+              {photoUri ? (
+                <Image source={{ uri: photoUri }} style={styles.zoomFullImage} resizeMode="contain" />
+              ) : null}
+            </View>
+          </Modal>
         </>
       )}
     </AppShell>
@@ -1718,10 +1914,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 14,
     right: 14,
-    minHeight: 38,
-    paddingHorizontal: 12,
+    minHeight: 42,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    backgroundColor: "rgba(20,24,31,0.72)",
+    backgroundColor: "rgba(20,24,31,0.74)",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -1740,7 +1936,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   vfTopSpacer: {
-    width: 40,
+    width: 44,
   },
   vfPromptPill: {
     flexShrink: 1,
@@ -1757,9 +1953,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   vfIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: "rgba(20,24,31,0.62)",
     alignItems: "center",
     justifyContent: "center",
@@ -1957,8 +2153,196 @@ const styles = StyleSheet.create({
   extraThumb: { width: 28, height: 28, borderRadius: 6 },
   extraSlotLabel: { fontFamily: fonts.semibold, flex: 1, fontSize: 12, fontWeight: "600" },
   extraClear: { width: 26, height: 26, alignItems: "center", justifyContent: "center" },
-  resultPhoto: { width: "100%", height: 180, borderRadius: radius.field, borderWidth: 1 },
-  candThumb: { width: 42, height: 42, borderRadius: 10, borderWidth: 1, marginRight: 10 },
+  resultPhotoStage: {
+    width: "100%",
+    height: 204,
+    borderRadius: radius.row,
+    borderWidth: 1,
+    overflow: "hidden",
+    position: "relative",
+  },
+  resultPhoto: { width: "100%", height: "100%" },
+  photoOverlayBadge: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(11,17,18,0.74)",
+  },
+  photoZoomHint: {
+    position: "absolute",
+    right: 10,
+    bottom: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(11,17,18,0.74)",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  photoOverlayText: {
+    fontFamily: fonts.semibold,
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#FFFFFF",
+    includeFontPadding: false,
+  },
+  heroResultCard: {
+    gap: 14,
+  },
+  resultTitleBlock: {
+    gap: 4,
+  },
+  resultTitleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  resultTitleLarge: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: fonts.bold,
+    fontSize: 21,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+    lineHeight: 26,
+  },
+  confidenceWrap: {
+    gap: 6,
+  },
+  confidenceHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  confidenceLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+    fontWeight: "500",
+  },
+  confidencePct: {
+    fontFamily: fonts.bold,
+    fontSize: 13.5,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  confidenceTrack: {
+    height: 6,
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  confidenceFill: {
+    height: "100%",
+    borderRadius: 99,
+  },
+  specGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    borderTopWidth: 1,
+    paddingTop: 12,
+    rowGap: 10,
+    columnGap: 12,
+  },
+  specCell: {
+    width: "47%",
+    gap: 2,
+  },
+  specLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
+    fontWeight: "500",
+  },
+  specValue: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    fontWeight: "600",
+    lineHeight: 18,
+  },
+  secondaryUtilityRow: {
+    flexDirection: "row",
+    justifyContent: "flex-start",
+  },
+  resultFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  resultFooterPrimary: {
+    flex: 1,
+    minWidth: 0,
+  },
+  noBottomBorder: {
+    borderBottomWidth: 0,
+  },
+  candScorePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  candScoreText: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    includeFontPadding: false,
+  },
+  compatRow: {
+    minHeight: 62,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  compatMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  compatRight: {
+    alignItems: "flex-end",
+    gap: 3,
+    flexShrink: 0,
+  },
+  compatPrice: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  compatAction: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  zoomBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(5,9,10,0.94)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 16,
+  },
+  zoomCloseBtn: {
+    position: "absolute",
+    top: 48,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 10,
+  },
+  zoomFullImage: {
+    width: "100%",
+    height: "80%",
+  },
+  candThumb: { width: 42, height: 42, borderRadius: 10, borderWidth: 1, marginRight: 6 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   manualResult: {
     minHeight: 52,

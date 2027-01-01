@@ -81,6 +81,7 @@ describe("Dual-theme system and WCAG AA contrast", () => {
       expect(contrastRatio(palette.darkText, palette.heroBg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.darkCaption, palette.heroBg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio("#FFFFFF", palette.dangerSolid)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.copperText, palette.copperSoft.startsWith("#") ? palette.copperSoft : palette.surface)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

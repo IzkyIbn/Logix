@@ -42,13 +42,14 @@ export function Dropdown({
           Keyboard.dismiss();
           setOpen(true);
         }}
-        style={[
+        style={({ pressed }) => [
           styles.dropdownTrigger,
           compact && styles.dropdownCompact,
           {
             borderColor: active ? (palette.isDark ? "rgba(52,211,153,0.38)" : `${palette.primary}44`) : palette.borderStrong,
             backgroundColor: active ? palette.tealSoft : palette.elevated,
           },
+          pressed && { opacity: 0.78 },
         ]}
       >
         <Text
@@ -115,10 +116,11 @@ export function Dropdown({
                         onSelect(option);
                         setOpen(false);
                       }}
-                      style={[
+                      style={({ pressed }) => [
                         styles.dropdownOption,
                         { borderBottomColor: palette.raised },
                         selected && { backgroundColor: palette.tealSoft },
+                        pressed && !selected && { backgroundColor: palette.raised },
                       ]}
                     >
                       <Text
@@ -407,10 +409,12 @@ export function QuantityControl({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Kurangi jumlah"
+        hitSlop={4}
         onPress={() => onChange(Math.max(0, value - 1))}
-        style={[
+        style={({ pressed }) => [
           styles.quantityButton,
           { borderColor: palette.borderStrong, backgroundColor: palette.surface },
+          pressed && { opacity: 0.7 },
         ]}
       >
         <Minus size={15} color={palette.textSecondary} strokeWidth={2.2} />
@@ -419,6 +423,7 @@ export function QuantityControl({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Tambah jumlah"
+        hitSlop={4}
         onPress={() => {
           if (max !== undefined && value >= max) {
             onLimit?.();
@@ -426,12 +431,13 @@ export function QuantityControl({
           }
           onChange(value + 1);
         }}
-        style={[
+        style={({ pressed }) => [
           styles.quantityButton,
           {
             borderColor: value > 0 ? palette.primary : palette.borderStrong,
             backgroundColor: value > 0 ? palette.primary : palette.elevated,
           },
+          pressed && { opacity: 0.8 },
         ]}
       >
         <Plus size={15} color={value > 0 ? palette.onPrimary : palette.textSecondary} strokeWidth={2.3} />
@@ -552,9 +558,9 @@ const styles = StyleSheet.create({
   modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 },
   quantityControl: { flexDirection: "row", alignItems: "center", gap: 10 },
   quantityButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

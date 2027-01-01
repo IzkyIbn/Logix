@@ -282,7 +282,9 @@ export type ScanResultDto = {
     audioJack?: string | null;
     frameEdge?: string | null;
     backFinish?: string | null;
+    backColor?: string | null;
     backDesign?: string | null;
+    microDetails?: string | null;
     detectedBrand?: string | null;
     detectedCode: string | null;
     detectedModelName?: string | null;

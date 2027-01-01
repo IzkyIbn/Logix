@@ -485,7 +485,11 @@ export function ProfileScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => setPasswordModal(true)}
-          style={[styles.secRow, { borderBottomColor: palette.raised }]}
+          style={({ pressed }) => [
+            styles.secRow,
+            { borderBottomColor: palette.raised },
+            pressed && { opacity: 0.7 },
+          ]}
         >
           <Text style={[styles.secRowText, { color: palette.text }]}>Ganti kata sandi</Text>
           <ChevronRight size={18} color={palette.caption} />
@@ -721,9 +725,10 @@ export function ShopSettingsScreen() {
               {user?.name ?? "Pengguna"}
             </Text>
             <Text style={[styles.sub, { color: palette.textSecondary }]} numberOfLines={1}>
-              @{displayUsername(user)} · {roleLabel}
+              @{displayUsername(user)}
             </Text>
           </View>
+          <Chip label={roleLabel} tone={isOwner ? "success" : "default"} small />
           <ChevronRight size={18} color={palette.caption} />
         </TouchableOpacity>
       </Card>
@@ -935,7 +940,7 @@ export function ShopSettingsScreen() {
           accessibilityRole="switch"
           accessibilityState={{ checked: highContrast }}
           onPress={() => setHighContrast(!highContrast)}
-          style={styles.syncSwitchRow}
+          style={({ pressed }) => [styles.syncSwitchRow, pressed && { opacity: 0.75 }]}
         >
           <Text style={[styles.syncText, { color: palette.text }]}>Mode kontras tinggi</Text>
           <View style={[styles.toggle, { backgroundColor: highContrast ? palette.primary : palette.borderStrong }]}>
@@ -958,7 +963,11 @@ export function ShopSettingsScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push(route("offline-queue"))}
-          style={[styles.syncRow, { borderBottomColor: palette.raised }]}
+          style={({ pressed }) => [
+            styles.syncRow,
+            { borderBottomColor: palette.raised },
+            pressed && { opacity: 0.7 },
+          ]}
         >
           <View style={styles.syncLeft}>
             <View

@@ -46,6 +46,7 @@ import {
   DailyPulseChart,
   PRECISION_EASE,
   ProportionalSplitBar,
+  ScalePressable,
   SheetEnterView,
   StockHealthBar,
   useReducedMotion,
@@ -358,17 +359,21 @@ export function DashboardScreen() {
   );
 
   const headerRight = (
-    <Pressable
+    <ScalePressable
+      scaleTo={0.92}
       accessibilityRole="button"
       accessibilityLabel="Lihat pengingat stok dan koneksi"
       onPress={() => setAlertsOpen(true)}
-      style={styles.bellBtn}
+      style={[
+        styles.bellBtn,
+        { backgroundColor: palette.elevated, borderColor: palette.border },
+      ]}
     >
-      <Bell size={22} color={palette.text} strokeWidth={2} />
+      <Bell size={20} color={palette.text} strokeWidth={2} />
       {hasRealAlerts ? (
-        <View style={[styles.bellDot, { backgroundColor: palette.copper, borderColor: palette.bg }]} />
+        <View style={[styles.bellDot, { backgroundColor: palette.copper, borderColor: palette.elevated }]} />
       ) : null}
-    </Pressable>
+    </ScalePressable>
   );
 
   return (
@@ -385,140 +390,143 @@ export function DashboardScreen() {
         void settingsQuery.refetch();
       }}
     >
-      <View style={styles.searchOuter}>
-        <View
-          style={[
-            styles.searchPill,
-            {
-              backgroundColor: palette.elevated,
-              borderColor: highContrast ? palette.borderStrong : palette.border,
-            },
-            !highContrast && !palette.isDark && shadows.soft,
-          ]}
-        >
-          <Search size={18} color={palette.caption} strokeWidth={2} />
-          <TextInput
-            accessibilityLabel="Cari transaksi, pelanggan, atau SKU"
-            placeholder="Cari transaksi, pelanggan, atau SKU..."
-            placeholderTextColor={palette.placeholder}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            onSubmitEditing={() => {
-              const q = searchQuery.trim();
-              if (!q) return;
-              Keyboard.dismiss();
-              setSearchQuery("");
-              navigateRootTab("spareparts", { q });
-            }}
-            returnKeyType="search"
-            style={[styles.searchInput, { color: palette.text }]}
-          />
-          {searchQuery ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Hapus pencarian"
-              onPress={() => setSearchQuery("")}
-              style={styles.searchClearBtn}
+      <View style={styles.dashTopControls}>
+        <View style={styles.searchOuter}>
+          <View
+            style={[
+              styles.searchPill,
+              {
+                backgroundColor: palette.elevated,
+                borderColor: highContrast ? palette.borderStrong : palette.border,
+              },
+              !highContrast && !palette.isDark && shadows.soft,
+            ]}
+          >
+            <Search size={18} color={palette.caption} strokeWidth={2} />
+            <TextInput
+              accessibilityLabel="Cari transaksi, pelanggan, atau SKU"
+              placeholder="Cari transaksi, pelanggan, atau SKU..."
+              placeholderTextColor={palette.placeholder}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              onSubmitEditing={() => {
+                const q = searchQuery.trim();
+                if (!q) return;
+                Keyboard.dismiss();
+                setSearchQuery("");
+                navigateRootTab("spareparts", { q });
+              }}
+              returnKeyType="search"
+              style={[styles.searchInput, { color: palette.text }]}
+            />
+            {searchQuery ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hapus pencarian"
+                onPress={() => setSearchQuery("")}
+                style={({ pressed }) => [styles.searchClearBtn, pressed && { opacity: 0.65 }]}
+              >
+                <X size={16} color={palette.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {searchHits.length > 0 ? (
+            <View
+              style={[
+                styles.suggestionsCard,
+                { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+                !highContrast && !palette.isDark && shadows.card,
+              ]}
             >
-              <X size={16} color={palette.textSecondary} />
-            </Pressable>
+              {searchHits.map((hit, idx) => (
+                <Pressable
+                  key={hit.key}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setSearchQuery("");
+                    hit.onPress();
+                  }}
+                  style={({ pressed }) => [
+                    styles.suggestionRow,
+                    idx < searchHits.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                    pressed && { backgroundColor: palette.raised },
+                  ]}
+                >
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
+                      {hit.title}
+                    </Text>
+                    <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
+                      {hit.meta}
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={palette.caption} />
+                </Pressable>
+              ))}
+            </View>
           ) : null}
         </View>
 
-        {searchHits.length > 0 ? (
-          <View
-            style={[
-              styles.suggestionsCard,
-              { backgroundColor: palette.surface, borderColor: palette.borderStrong },
-              !highContrast && !palette.isDark && shadows.card,
-            ]}
-          >
-            {searchHits.map((hit, idx) => (
+        <View
+          onLayout={(event) => {
+            const nextW = Math.round(event.nativeEvent.layout.width);
+            if (nextW > 0 && nextW !== periodTrackWidth) setPeriodTrackWidth(nextW);
+          }}
+          style={[styles.periodTrack, { backgroundColor: palette.segmentTrack }]}
+        >
+          {periodThumbWidth > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.periodThumb,
+                {
+                  width: periodThumbWidth,
+                  backgroundColor: palette.periodActiveBg,
+                  transform: [{ translateX: periodThumbX }],
+                },
+              ]}
+            />
+          ) : null}
+          {(
+            [
+              ["today", "Hari Ini"],
+              ["7d", "7H"],
+              ["30d", "30H"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = periodTab === key;
+            return (
               <Pressable
-                key={hit.key}
-                accessibilityRole="button"
+                key={key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
                 onPress={() => {
-                  Keyboard.dismiss();
-                  setSearchQuery("");
-                  hit.onPress();
+                  setPeriodTab(key);
+                  setSelectedDayIndex(null);
                 }}
                 style={[
-                  styles.suggestionRow,
-                  idx < searchHits.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                  styles.periodSeg,
+                  active && periodThumbWidth === 0 && { backgroundColor: palette.periodActiveBg },
                 ]}
               >
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]} numberOfLines={1}>
-                    {hit.title}
-                  </Text>
-                  <Text style={[styles.rowSub, { color: palette.caption }]} numberOfLines={1}>
-                    {hit.meta}
-                  </Text>
-                </View>
-                <ChevronRight size={16} color={palette.caption} />
+                <Text
+                  style={[
+                    styles.periodSegText,
+                    {
+                      color: active ? palette.periodActiveText : palette.textSecondary,
+                      fontFamily: active ? fonts.bold : fonts.semibold,
+                      fontWeight: active ? "700" : "600",
+                    },
+                  ]}
+                >
+                  {label}
+                </Text>
               </Pressable>
-            ))}
-          </View>
-        ) : null}
-      </View>
-
-      <View
-        onLayout={(event) => {
-          const nextW = Math.round(event.nativeEvent.layout.width);
-          if (nextW > 0 && nextW !== periodTrackWidth) setPeriodTrackWidth(nextW);
-        }}
-        style={[styles.periodTrack, { backgroundColor: palette.segmentTrack }]}
-      >
-        {periodThumbWidth > 0 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.periodThumb,
-              {
-                width: periodThumbWidth,
-                backgroundColor: palette.periodActiveBg,
-                transform: [{ translateX: periodThumbX }],
-              },
-            ]}
-          />
-        ) : null}
-        {(
-          [
-            ["today", "Hari Ini"],
-            ["7d", "7H"],
-            ["30d", "30H"],
-          ] as const
-        ).map(([key, label]) => {
-          const active = periodTab === key;
-          return (
-            <Pressable
-              key={key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                setPeriodTab(key);
-                setSelectedDayIndex(null);
-              }}
-              style={[
-                styles.periodSeg,
-                active && periodThumbWidth === 0 && { backgroundColor: palette.periodActiveBg },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.periodSegText,
-                  {
-                    color: active ? palette.periodActiveText : palette.textSecondary,
-                    fontFamily: active ? fonts.bold : fonts.semibold,
-                    fontWeight: active ? "700" : "600",
-                  },
-                ]}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
+            );
+          })}
+        </View>
       </View>
 
       {summaryQuery.isLoading ? (
@@ -606,9 +614,10 @@ export function DashboardScreen() {
                     key={item.id}
                     accessibilityRole="button"
                     onPress={() => router.push(route("transaction-detail", { id: item.id }))}
-                    style={[
+                    style={({ pressed }) => [
                       styles.txRow,
                       idx < recentTx.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                      pressed && { opacity: 0.72 },
                     ]}
                   >
                     <View style={[styles.txIconTile, { backgroundColor: palette.raised }]}>
@@ -689,12 +698,13 @@ export function DashboardScreen() {
                         setAlertsOpen(false);
                         router.push(route("stock-card", { id: part.id }));
                       }}
-                      style={[
+                      style={({ pressed }) => [
                         styles.alertItemRow,
                         idx < Math.min(lowStockItems.length, 6) - 1 && {
                           borderBottomWidth: 1,
                           borderBottomColor: palette.raised,
                         },
+                        pressed && { opacity: 0.72 },
                       ]}
                     >
                       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -966,7 +976,7 @@ const SwipeablePartRow = memo(function SwipeablePartRow({
           }}
           onLongPress={onLongPress}
           delayLongPress={280}
-          style={styles.partRowPress}
+          style={({ pressed }) => [styles.partRowPress, pressed && { opacity: 0.76 }]}
         >
           {bulkMode ? (
             <View
@@ -1257,14 +1267,18 @@ export function SparepartsScreen({
         pill
         onPress={() => router.push(route("part-form"))}
       />
-      <Pressable
+      <ScalePressable
+        scaleTo={0.92}
         accessibilityRole="button"
         accessibilityLabel="Menu lainnya untuk stok"
         onPress={() => setMenuOpen(true)}
-        style={styles.overflowBtn}
+        style={[
+          styles.overflowBtn,
+          { backgroundColor: palette.elevated, borderColor: palette.border },
+        ]}
       >
-        <Ellipsis size={22} color={palette.text} strokeWidth={2.2} />
-      </Pressable>
+        <Ellipsis size={20} color={palette.text} strokeWidth={2.2} />
+      </ScalePressable>
     </>
   );
 
@@ -1409,13 +1423,28 @@ export function SparepartsScreen({
             />
           </ScrollView>
 
-          {sortMode !== "name" ? (
+          {category !== "Semua kategori" || brand !== "Semua merek" || status !== "Semua" || sortMode !== "name" ? (
             <View style={styles.sortMetaRow}>
-              <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
-                Urutan: {SORT_LABELS[sortMode]}
+              <Text style={[styles.rowSub, { color: palette.textSecondary }]} numberOfLines={1}>
+                {[
+                  `Menampilkan ${shown.length} barang`,
+                  sortMode !== "name" ? SORT_LABELS[sortMode] : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
-              <Pressable accessibilityRole="button" onPress={() => setSortMode("name")}>
-                <Text style={[styles.resetLink, { color: palette.primary }]}>Reset urutan</Text>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => {
+                  setCategory("Semua kategori");
+                  setBrand("Semua merek");
+                  setStatus("Semua");
+                  setSortMode("name");
+                }}
+                style={({ pressed }) => [pressed && { opacity: 0.65 }]}
+              >
+                <Text style={[styles.resetLink, { color: palette.primary }]}>Reset filter</Text>
               </Pressable>
             </View>
           ) : null}
@@ -1616,9 +1645,10 @@ export function SparepartsScreen({
                           setMenuOpen(false);
                           item.onPress();
                         }}
-                        style={[
+                        style={({ pressed }) => [
                           styles.menuRow,
                           idx < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: palette.raised },
+                          pressed && { opacity: 0.7 },
                         ]}
                       >
                         <MenuIcon size={18} color={item.color} strokeWidth={2} />
@@ -2855,17 +2885,22 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     lineHeight: 24,
   },
+  dashTopControls: {
+    gap: 10,
+  },
   bellBtn: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
   bellDot: {
     position: "absolute",
-    top: 9,
-    right: 9,
+    top: 8,
+    right: 8,
     width: 9,
     height: 9,
     borderRadius: 5,
@@ -2954,7 +2989,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: "rgba(224,137,43,0.2)",
+    borderWidth: 1,
+    borderColor: "rgba(247,186,114,0.3)",
+    backgroundColor: "rgba(224,137,43,0.18)",
     flexShrink: 0,
   },
   trendPillText: {
@@ -2966,10 +3003,10 @@ const styles = StyleSheet.create({
   },
   heroAmount: {
     color: "#FFFFFF",
-    fontSize: 30,
+    fontSize: 32,
     fontFamily: fonts.bold,
     fontWeight: "700",
-    letterSpacing: -0.6,
+    letterSpacing: -0.64,
     fontVariant: ["tabular-nums"],
   },
   heroSub: {
@@ -3025,6 +3062,8 @@ const styles = StyleSheet.create({
   overflowBtn: {
     width: 42,
     height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },

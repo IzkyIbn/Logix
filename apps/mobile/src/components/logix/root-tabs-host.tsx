@@ -21,6 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "expo-router";
 import { ArrowLeftRight, House, Package, ScanLine, Store } from "lucide-react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ScalePressable } from "@/components/logix/design-widgets";
 import {
   ROOT_TAB_ORDER,
@@ -605,6 +606,25 @@ export function RootTabsHost({
         )}
         {renderLayer("shop-settings", <ShopSettingsScreen />)}
 
+        {/* Soft bottom fade shield so scrolling content never flashes in the gap beneath the floating dock */}
+        {!hideMainDock || Boolean(activeDockOverride && !activeKeyboardVisible) ? (
+          <View
+            pointerEvents="none"
+            style={[styles.dockBottomShield, { height: 96 + insets.bottom }]}
+          >
+            <Svg width="100%" height="100%" preserveAspectRatio="none">
+              <Defs>
+                <LinearGradient id="logixDockFade" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0%" stopColor={palette.bg} stopOpacity="0" />
+                  <Stop offset="52%" stopColor={palette.bg} stopOpacity="0.88" />
+                  <Stop offset="100%" stopColor={palette.bg} stopOpacity="1" />
+                </LinearGradient>
+              </Defs>
+              <Rect x="0" y="0" width="100%" height="100%" fill="url(#logixDockFade)" />
+            </Svg>
+          </View>
+        ) : null}
+
         {/* Floating Bulk Delete Bar when active in Stok */}
         {activeDockOverride ? (
           <Animated.View
@@ -722,7 +742,7 @@ export function RootTabsHost({
                 >
                   <ScanLine
                     size={22}
-                    color={palette.isDark ? palette.onCopper : "#FFFFFF"}
+                    color={palette.onCopper}
                     strokeWidth={2.4}
                   />
                 </TouchableOpacity>
@@ -844,6 +864,13 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+  },
+  dockBottomShield: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 35,
   },
   dockFloatingWrap: {
     position: "absolute",
