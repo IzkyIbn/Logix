@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Appearance, Text } from "react-native";
+import { Animated, Appearance, Text } from "react-native";
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
@@ -24,7 +24,8 @@ import {
 } from "@/components/logix/design-widgets";
 import { ROOT_TAB_ORDER, buildAppRoute, isRootTabKey } from "@/components/logix/root-tabs-context";
 import { Chip } from "@/components/stoky/ui";
-import { formatDigitsWithDots } from "@/features/logix/types";
+import { buildDailyPulseSeries } from "@/features/logix/daily-pulse";
+import { formatDigitsWithDots, type TransactionListItem } from "@/features/logix/types";
 import { AccessibilityProvider, useAccessibility } from "@/lib/accessibility-context";
 import { colors, darkColors } from "@/theme/tokens";
 
@@ -85,6 +86,120 @@ describe("Modern Precision Workbench widgets", () => {
     expect(screen.getByText("Sel · Rp 258.000")).toBeTruthy();
     await fireEvent.press(screen.getByText("Sen"));
     expect(onSelect).toHaveBeenCalledWith(0);
+  });
+
+  it("builds distinct 7-screw Daily Pulse series for today, 7d, and 30d without dropping revenue", () => {
+    const now = new Date(2027, 0, 1, 14, 30, 0);
+    const makeTx = (id: string, hour: number, total: number, status: "paid" | "unpaid" = "paid"): TransactionListItem => ({
+      id,
+      invoice_no: `INV-${id}`,
+      client_uuid: `uuid-${id}`,
+      status,
+      subtotal_parts: 0,
+      subtotal_services: total,
+      discount: 0,
+      total,
+      payment_method: "cash",
+      paid_amount: status === "paid" ? total : 0,
+      change_amount: 0,
+      complaint: null,
+      created_at: new Date(2027, 0, 1, hour, 15, 0).toISOString(),
+      paid_at: status === "paid" ? new Date(2027, 0, 1, hour, 15, 0).toISOString() : null,
+      customer_name: null,
+      phone_number: null,
+      phone_brand: null,
+      phone_model: null,
+      technician_name: null,
+    });
+
+    const todaySeries = buildDailyPulseSeries({
+      period: "today",
+      daily: [],
+      transactions: [
+        makeTx("1", 9, 100000),
+        makeTx("2", 14, 250000),
+        makeTx("3", 14, 50000, "unpaid"),
+      ],
+      now,
+    });
+    expect(todaySeries.subtitle).toBe("Hari ini · per jam");
+    expect(todaySeries.points).toHaveLength(7);
+    expect(todaySeries.points.reduce((sum, p) => sum + p.total, 0)).toBe(350000);
+    expect(todaySeries.points[0].total).toBe(100000);
+    expect(todaySeries.points[3].total).toBe(250000);
+    expect(todaySeries.defaultIndex).toBe(3);
+
+    const thirtyDays = Array.from({ length: 30 }, (_, idx) => {
+      const d = new Date(Date.UTC(2026, 11, 3 + idx));
+      return {
+        day: d.toISOString().slice(0, 10),
+        total: (idx + 1) * 10000,
+        count: 1,
+      };
+    });
+    const expectedSum30 = thirtyDays.reduce((sum, d) => sum + d.total, 0);
+
+    const sevenSeries = buildDailyPulseSeries({ period: "7d", daily: thirtyDays });
+    expect(sevenSeries.subtitle).toBe("7 hari terakhir");
+    expect(sevenSeries.points).toHaveLength(7);
+    expect(sevenSeries.points.reduce((sum, p) => sum + p.total, 0)).toBe(
+      thirtyDays.slice(-7).reduce((sum, d) => sum + d.total, 0),
+    );
+
+    const thirtySeries = buildDailyPulseSeries({ period: "30d", daily: thirtyDays });
+    expect(thirtySeries.subtitle).toBe("30 hari terakhir");
+    expect(thirtySeries.points).toHaveLength(7);
+    expect(thirtySeries.points.reduce((sum, p) => sum + p.total, 0)).toBe(expectedSum30);
+    expect(thirtySeries.points.reduce((sum, p) => sum + p.count, 0)).toBe(30);
+  });
+
+  it("animates every screw bar on mount and when switching Daily Pulse period", async () => {
+    const timingSpy = jest.spyOn(Animated, "timing");
+    try {
+      const onSelect = jest.fn();
+      const seriesA = [
+        { day: "2026-12-26", label: "09", pillLabel: "00-09", total: 100000, count: 1 },
+        { day: "2026-12-27", label: "11", pillLabel: "10-11", total: 0, count: 0 },
+        { day: "2026-12-28", label: "13", pillLabel: "12-13", total: 200000, count: 2 },
+      ];
+      const seriesB = [
+        { day: "2026-12-26", label: "Sen", pillLabel: "Sen", total: 100000, count: 1 },
+        { day: "2026-12-27", label: "Sel", pillLabel: "Sel", total: 0, count: 0 },
+        { day: "2026-12-28", label: "Rab", pillLabel: "Rab", total: 150000, count: 1 },
+      ];
+
+      const view = await render(
+        <DailyPulseChart
+          title="Daily Pulse"
+          subtitle="Hari ini · per jam"
+          data={seriesA}
+          selectedIndex={2}
+          onSelectIndex={onSelect}
+          animationKey="today"
+        />,
+      );
+      // Every screw bar runs GPU-driven timing animations on mount (including 0-value bars).
+      expect(timingSpy.mock.calls.length).toBeGreaterThanOrEqual(9);
+      for (const [, config] of timingSpy.mock.calls) {
+        expect((config as { useNativeDriver?: boolean }).useNativeDriver).toBe(true);
+      }
+
+      timingSpy.mockClear();
+      await view.rerender(
+        <DailyPulseChart
+          title="Daily Pulse"
+          subtitle="7 hari terakhir"
+          data={seriesB}
+          selectedIndex={2}
+          onSelectIndex={onSelect}
+          animationKey="7d"
+        />,
+      );
+      // Switching period triggers animations on ALL 3 screws (even those whose ratio stayed identical).
+      expect(timingSpy.mock.calls.length).toBeGreaterThanOrEqual(9);
+    } finally {
+      timingSpy.mockRestore();
+    }
   });
 
   it("triggers status filter callbacks from StockHealthBar legend and segments", async () => {

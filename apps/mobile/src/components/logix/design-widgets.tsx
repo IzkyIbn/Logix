@@ -13,6 +13,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Polygon } from "react-native-svg";
+import type { DailyPulsePoint } from "@/features/logix/daily-pulse";
 import { formatRupiah } from "@/features/logix/types";
 import { useThemeColors } from "@/lib/accessibility-context";
 import { fonts, radius } from "@/theme/tokens";
@@ -357,7 +358,9 @@ function shortDayName(isoDay: string) {
 const SCREW_MIN_SHAFT = 12;
 const SCREW_MAX_SHAFT = 60;
 const SCREW_HEAD_H = 8;
-const SCREW_WELL_H = SCREW_MAX_SHAFT + SCREW_HEAD_H;
+const SCREW_WELL_TOP_PAD = 4;
+const SCREW_WELL_H = SCREW_MAX_SHAFT + SCREW_HEAD_H + SCREW_WELL_TOP_PAD;
+const SEATED_ASSEMBLY_Y = SCREW_WELL_TOP_PAD + (SCREW_MAX_SHAFT - SCREW_MIN_SHAFT);
 const THREAD_PITCH = 6;
 const THREAD_CENTER_Y = -120;
 const THREAD_SVG_H = 300;
@@ -379,68 +382,129 @@ function ThreadedScrewBar({
   ratio,
   active,
   reduced,
+  columnIndex,
+  animationKey,
   spinToken,
 }: {
   ratio: number;
   active: boolean;
   reduced: boolean;
+  columnIndex: number;
+  animationKey?: string;
   spinToken: number;
 }) {
   const palette = useThemeColors();
   const targetShaft = Math.round(
     SCREW_MIN_SHAFT + Math.max(0, Math.min(1, ratio)) * (SCREW_MAX_SHAFT - SCREW_MIN_SHAFT),
   );
-  const targetAssemblyY = SCREW_MAX_SHAFT - targetShaft;
+  const targetAssemblyY = SCREW_WELL_TOP_PAD + (SCREW_MAX_SHAFT - targetShaft);
 
-  const [assemblyYAnim] = useState(() => new Animated.Value(targetAssemblyY));
+  const [assemblyYAnim] = useState(() => new Animated.Value(reduced ? targetAssemblyY : SEATED_ASSEMBLY_Y));
   const [threadYAnim] = useState(() => new Animated.Value(THREAD_CENTER_Y));
   const [slotXAnim] = useState(() => new Animated.Value(0));
 
-  const prevShaftRef = useRef(targetShaft);
+  const mountedRef = useRef(false);
+  const prevShaftRef = useRef(SCREW_MIN_SHAFT);
+  const prevAnimKeyRef = useRef(animationKey);
   const threadOffsetRef = useRef(THREAD_CENTER_Y);
   const slotXRef = useRef(0);
   const prevSpinRef = useRef(spinToken);
 
   useEffect(() => {
+    const isInitialMount = !mountedRef.current;
+    const periodChanged = !isInitialMount && animationKey !== prevAnimKeyRef.current;
     const delta = targetShaft - prevShaftRef.current;
+    mountedRef.current = true;
     prevShaftRef.current = targetShaft;
-    if (delta === 0) return;
+    prevAnimKeyRef.current = animationKey;
 
     if (reduced) {
       assemblyYAnim.setValue(targetAssemblyY);
+      slotXAnim.setValue(0);
+      slotXRef.current = 0;
       return;
     }
 
+    if (!isInitialMount && !periodChanged && delta === 0) return;
+
+    const staggerDelay = isInitialMount || periodChanged ? columnIndex * 42 : 0;
     const baseThread = normalizeThreadOffset(threadOffsetRef.current, threadYAnim);
-    const travel = Math.max(18, Math.abs(delta) * 1.6);
-    const nextThread = delta > 0 ? baseThread - travel : baseThread + travel;
-    const nextSlot = delta > 0 ? -6 : 6;
+
+    if (delta !== 0) {
+      const travel = Math.max(24, Math.abs(delta) * 2.2);
+      const nextThread = delta > 0 ? baseThread - travel : baseThread + travel;
+      const nextSlot = delta > 0 ? -6 : 6;
+      threadOffsetRef.current = nextThread;
+      slotXRef.current = nextSlot;
+
+      const anim = Animated.sequence([
+        ...(staggerDelay > 0 ? [Animated.delay(staggerDelay)] : []),
+        Animated.parallel([
+          Animated.timing(assemblyYAnim, {
+            toValue: targetAssemblyY,
+            duration: 650,
+            easing: PRECISION_EASE,
+            useNativeDriver: true,
+          }),
+          Animated.timing(threadYAnim, {
+            toValue: nextThread,
+            duration: 650,
+            easing: PRECISION_EASE,
+            useNativeDriver: true,
+          }),
+          Animated.timing(slotXAnim, {
+            toValue: nextSlot,
+            duration: 650,
+            easing: PRECISION_EASE,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]);
+      anim.start();
+      return () => anim.stop();
+    }
+
+    // Even screws whose height matches the previous period perform a subtle staggered torque turn so all 7 respond.
+    const nextThread = baseThread + (isInitialMount ? 15 : -15);
+    const nextSlot = slotXRef.current >= 0 ? -5 : 5;
     threadOffsetRef.current = nextThread;
     slotXRef.current = nextSlot;
+    const liftY = Math.max(0, targetAssemblyY - 3);
 
-    const anim = Animated.parallel([
-      Animated.timing(assemblyYAnim, {
-        toValue: targetAssemblyY,
-        duration: 650,
-        easing: PRECISION_EASE,
-        useNativeDriver: true,
-      }),
-      Animated.timing(threadYAnim, {
-        toValue: nextThread,
-        duration: 650,
-        easing: PRECISION_EASE,
-        useNativeDriver: true,
-      }),
-      Animated.timing(slotXAnim, {
-        toValue: nextSlot,
-        duration: 650,
-        easing: PRECISION_EASE,
-        useNativeDriver: true,
-      }),
+    const anim = Animated.sequence([
+      ...(staggerDelay > 0 ? [Animated.delay(staggerDelay)] : []),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(assemblyYAnim, {
+            toValue: liftY,
+            duration: 180,
+            easing: PRECISION_EASE,
+            useNativeDriver: true,
+          }),
+          Animated.timing(assemblyYAnim, {
+            toValue: targetAssemblyY,
+            duration: 280,
+            easing: PRECISION_EASE,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.timing(threadYAnim, {
+          toValue: nextThread,
+          duration: 460,
+          easing: PRECISION_EASE,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slotXAnim, {
+          toValue: nextSlot,
+          duration: 460,
+          easing: PRECISION_EASE,
+          useNativeDriver: true,
+        }),
+      ]),
     ]);
     anim.start();
     return () => anim.stop();
-  }, [assemblyYAnim, reduced, slotXAnim, targetAssemblyY, targetShaft, threadYAnim]);
+  }, [animationKey, assemblyYAnim, columnIndex, reduced, slotXAnim, targetAssemblyY, targetShaft, threadYAnim]);
 
   useEffect(() => {
     if (spinToken === prevSpinRef.current) return;
@@ -448,28 +512,43 @@ function ThreadedScrewBar({
     if (reduced || spinToken === 0) return;
 
     const baseThread = normalizeThreadOffset(threadOffsetRef.current, threadYAnim);
-    const nextThread = baseThread - 6;
-    // Micro-turn slot by +4px while keeping it cleanly inside the 20px screw head [-6, +6].
-    const rawSlot = slotXRef.current + 4;
-    const nextSlot = rawSlot > 6 ? rawSlot - 12 : rawSlot;
+    const nextThread = baseThread - 15;
+    const nextSlot = slotXRef.current >= 0 ? -5 : 5;
+    const liftY = Math.max(0, targetAssemblyY - 4);
     threadOffsetRef.current = nextThread;
     slotXRef.current = nextSlot;
 
-    Animated.parallel([
+    const anim = Animated.parallel([
+      Animated.sequence([
+        Animated.timing(assemblyYAnim, {
+          toValue: liftY,
+          duration: 140,
+          easing: PRECISION_EASE,
+          useNativeDriver: true,
+        }),
+        Animated.timing(assemblyYAnim, {
+          toValue: targetAssemblyY,
+          duration: 220,
+          easing: PRECISION_EASE,
+          useNativeDriver: true,
+        }),
+      ]),
       Animated.timing(threadYAnim, {
         toValue: nextThread,
-        duration: 320,
+        duration: 360,
         easing: PRECISION_EASE,
         useNativeDriver: true,
       }),
       Animated.timing(slotXAnim, {
         toValue: nextSlot,
-        duration: 320,
+        duration: 360,
         easing: PRECISION_EASE,
         useNativeDriver: true,
       }),
-    ]).start();
-  }, [reduced, slotXAnim, spinToken, threadYAnim]);
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [assemblyYAnim, reduced, slotXAnim, spinToken, targetAssemblyY, threadYAnim]);
 
   const barColor = active ? palette.copper : palette.screwInactiveHead;
   const shaftGapColor = active
@@ -482,7 +561,6 @@ function ThreadedScrewBar({
     <View style={styles.screwStage}>
       <View style={styles.screwWell}>
         <Animated.View
-          renderToHardwareTextureAndroid
           style={[styles.screwAssembly, { transform: [{ translateY: assemblyYAnim }] }]}
         >
           <View style={[styles.screwHead, { backgroundColor: barColor }]}>
@@ -533,12 +611,14 @@ export function DailyPulseChart({
   onSelectIndex,
   title,
   subtitle,
+  animationKey,
 }: {
-  data: { day: string; total: number; count: number }[];
+  data: DailyPulsePoint[];
   selectedIndex: number;
   onSelectIndex: (index: number) => void;
   title?: string;
   subtitle?: string;
+  animationKey?: string;
 }) {
   const palette = useThemeColors();
   const reduced = useReducedMotion();
@@ -549,6 +629,8 @@ export function DailyPulseChart({
   const [spinTokens, setSpinTokens] = useState<Record<number, number>>({});
 
   if (!visible.length) return null;
+
+  const pickedLabel = picked ? (picked.pillLabel ?? picked.label ?? shortDayName(picked.day)) : "";
 
   return (
     <View style={styles.pulseWrap}>
@@ -567,7 +649,7 @@ export function DailyPulseChart({
           {picked ? (
             <View style={[styles.pulsePill, { backgroundColor: palette.copper }]}>
               <Text style={[styles.pulsePillText, { color: palette.onCopper }]} numberOfLines={1}>
-                {shortDayName(picked.day)} · {formatRupiah(picked.total)}
+                {pickedLabel} · {formatRupiah(picked.total)}
               </Text>
             </View>
           ) : null}
@@ -578,13 +660,14 @@ export function DailyPulseChart({
         {visible.map((item, idx) => {
           const active = idx === safeIndex;
           const ratio = item.total > 0 ? Math.max(0.18, item.total / maxVal) : 0;
-          const dayLabel = shortDayName(item.day);
+          const axisLabel = item.label ?? shortDayName(item.day);
+          const pillLabel = item.pillLabel ?? axisLabel;
           return (
             <Pressable
-              key={item.day}
+              key={`slot-${idx}`}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={`${dayLabel}: ${formatRupiah(item.total)}, ${item.count} transaksi`}
+              accessibilityLabel={`${pillLabel}: ${formatRupiah(item.total)}, ${item.count} transaksi`}
               onPress={() => {
                 setSpinTokens((prev) => ({ ...prev, [idx]: (prev[idx] ?? 0) + 1 }));
                 onSelectIndex(idx);
@@ -595,9 +678,12 @@ export function DailyPulseChart({
                 ratio={ratio}
                 active={active}
                 reduced={reduced}
+                columnIndex={idx}
+                animationKey={animationKey}
                 spinToken={spinTokens[idx] ?? 0}
               />
               <Text
+                numberOfLines={1}
                 style={[
                   styles.pulseDay,
                   {
@@ -607,7 +693,7 @@ export function DailyPulseChart({
                   },
                 ]}
               >
-                {dayLabel}
+                {axisLabel}
               </Text>
             </Pressable>
           );
@@ -926,7 +1012,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   pulseDay: {
-    fontSize: 12,
+    fontSize: 11.5,
+    fontVariant: ["tabular-nums"],
   },
   healthWrap: {
     gap: 10,

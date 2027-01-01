@@ -34,6 +34,7 @@ import {
   StatCard,
   StateView,
 } from "@/components/stoky/ui";
+import { buildDailyPulseSeries } from "@/features/logix/daily-pulse";
 import { logixApi } from "@/features/logix/api";
 import {
   useDashboardSummary,
@@ -66,7 +67,7 @@ function formatTimeOnly(iso: string | null | undefined) {
 export function ReportsScreen() {
   const palette = useThemeColors();
   const [period, setPeriod] = useState<"7d" | "30d" | "month">("30d");
-  const [selectedDay, setSelectedDay] = useState(6);
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const dashQuery = useDashboardSummary(period);
   const profitQuery = useProfitReport(period);
@@ -75,7 +76,12 @@ export function ReportsScreen() {
   const dash = dashQuery.data;
   const profit = profitQuery.data;
   const stock = stockQuery.data;
-  const bars = (dash?.daily ?? []).slice(-7);
+  const pulse = buildDailyPulseSeries({
+    period,
+    daily: dash?.daily ?? [],
+  });
+  const activeBarIndex =
+    selectedDay !== null && selectedDay < pulse.points.length ? selectedDay : pulse.defaultIndex;
   const hasSales = (profit?.transactionCount ?? 0) > 0;
 
   async function handleExport(type: "spareparts" | "transactions" | "movements" | "profit", title: string) {
@@ -115,7 +121,15 @@ export function ReportsScreen() {
             ["month", "Bulan ini"],
           ] as const
         ).map(([key, label]) => (
-          <Chip key={key} label={label} selected={period === key} onPress={() => setPeriod(key)} />
+          <Chip
+            key={key}
+            label={label}
+            selected={period === key}
+            onPress={() => {
+              setPeriod(key);
+              setSelectedDay(null);
+            }}
+          />
         ))}
       </View>
 
@@ -163,14 +177,15 @@ export function ReportsScreen() {
             <KeyValue label="Laba kotor" value={formatRupiah(profit?.grossProfit ?? 0)} mono />
           </Card>
 
-          {hasSales && bars.length > 0 ? (
+          {hasSales && pulse.points.length > 0 ? (
             <Card>
               <DailyPulseChart
                 title="Penjualan harian"
-                subtitle="7 hari terakhir"
-                data={bars}
-                selectedIndex={Math.min(selectedDay, bars.length - 1)}
+                subtitle={pulse.subtitle}
+                data={pulse.points}
+                selectedIndex={activeBarIndex}
                 onSelectIndex={setSelectedDay}
+                animationKey={period}
               />
             </Card>
           ) : null}

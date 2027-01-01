@@ -67,6 +67,7 @@ import {
   StateView,
   formatDigitsWithDots,
 } from "@/components/stoky/ui";
+import { buildDailyPulseSeries } from "@/features/logix/daily-pulse";
 import { logixApi } from "@/features/logix/api";
 import {
   useDashboardSummary,
@@ -313,16 +314,22 @@ export function DashboardScreen() {
   const heroHeading =
     periodTab === "today" ? "Omzet hari ini" : periodTab === "7d" ? "Omzet 7 hari" : "Omzet 30 hari";
 
-  const daily = summary?.daily ?? [];
-  const lastSeven = daily.slice(-7);
-  const defaultDayIdx = useMemo(() => {
-    if (!lastSeven.length) return 0;
-    for (let i = lastSeven.length - 1; i >= 0; i--) {
-      if (lastSeven[i].total > 0) return i;
-    }
-    return lastSeven.length - 1;
-  }, [lastSeven]);
-  const activeDayIndex = selectedDayIndex !== null && selectedDayIndex < lastSeven.length ? selectedDayIndex : defaultDayIdx;
+  const daily = useMemo(() => summary?.daily ?? [], [summary?.daily]);
+  const lastSeven = useMemo(() => daily.slice(-7), [daily]);
+  const pulseSeries = useMemo(
+    () =>
+      buildDailyPulseSeries({
+        period: periodTab,
+        daily,
+        transactions: allTx,
+        todayFallback: summary?.today,
+      }),
+    [periodTab, daily, allTx, summary?.today],
+  );
+  const activeDayIndex =
+    selectedDayIndex !== null && selectedDayIndex < pulseSeries.points.length
+      ? selectedDayIndex
+      : pulseSeries.defaultIndex;
 
   // Real day-over-day comparison badge only when both today and yesterday have recorded paid sales.
   const trendBadge = useMemo(() => {
@@ -334,7 +341,8 @@ export function DashboardScreen() {
     return `${pct >= 0 ? "+" : ""}${pct}%`;
   }, [periodTab, lastSeven]);
 
-  const hasPeriodSales = (summary?.transactions ?? 0) > 0;
+  const hasAnyPaidSales =
+    (summary?.transactions ?? 0) > 0 || allTx.some((tx) => tx.status === "paid");
   const displayName = (session?.user.name ?? settingsQuery.data?.shop_name ?? "Toko").split(" ")[0] || "Toko";
 
   const headerLeft = (
@@ -550,15 +558,16 @@ export function DashboardScreen() {
             </Card>
           </AnimatedReveal>
 
-          {hasPeriodSales ? (
+          {hasAnyPaidSales ? (
             <AnimatedReveal delay={70} distance={10}>
               <Card>
                 <DailyPulseChart
                   title="Daily Pulse"
-                  subtitle="7 hari terakhir"
-                  data={lastSeven}
+                  subtitle={pulseSeries.subtitle}
+                  data={pulseSeries.points}
                   selectedIndex={activeDayIndex}
                   onSelectIndex={setSelectedDayIndex}
+                  animationKey={periodTab}
                 />
               </Card>
             </AnimatedReveal>
